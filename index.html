@@ -565,19 +565,19 @@
     const spark = new SparkRenderer({
       renderer,
       preUpdate: true,
-      sortRadial: true,
-      minSortIntervalMs: 0,
+      sortRadial: false,
+      minSortIntervalMs: 32,
       maxStdDev: Math.sqrt(4.5),
       maxPixelRadius: 120,
-      minAlpha: 2.0 / 255,
+      minAlpha: 4.0 / 255,
       clipXY: 1.30,
       lodSplatCount: 400_000,
       lodRenderScale: 1.05,
-      coneFov0: 100,
-      coneFov: 155,
-      coneFoveate: 0.92,
-      outsideFoveate: 0.42,
-      behindFoveate: 0.22,
+      coneFov0: 120,
+      coneFov: 170,
+      coneFoveate: 1.0,
+      outsideFoveate: 1.0,
+      behindFoveate: 1.0,
       focalAdjustment: 1.95,
       preBlurAmount: 0.0,
       blurAmount: 0.18,
@@ -817,22 +817,23 @@
     }
     function applyVRSettings() {
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
-      spark.preUpdate = false; spark.sortRadial = true; spark.minSortIntervalMs = 0;
+      spark.preUpdate = true; spark.sortRadial = false; spark.minSortIntervalMs = 32;
       spark.lodSplatCount = splatBudget; spark.lodRenderScale = p.lodScale;
-      spark.maxStdDev = Math.sqrt(4.5); spark.maxPixelRadius = 88; spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.24; spark.focalAdjustment = 1.95; spark.preBlurAmount = 0.0; spark.blurAmount = 0.18;
-      spark.coneFov0 = 100; spark.coneFov = 155; spark.coneFoveate = 0.92; spark.outsideFoveate = 0.42; spark.behindFoveate = 0.22;
+      spark.maxStdDev = Math.sqrt(4.5); spark.maxPixelRadius = 96; spark.minAlpha = Math.max(4.0 / 255, p.minAlpha);
+      spark.clipXY = 1.28; spark.focalAdjustment = 1.95; spark.preBlurAmount = 0.0; spark.blurAmount = 0.18;
+      spark.coneFov0 = 120; spark.coneFov = 170; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 1.0;
       setSplatsMaxSh(p.maxSh);
       try { renderer.xr.setFoveation(p.foveation); } catch (_) {}
     }
     function applyDesktopSettings() {
-      spark.preUpdate = true; spark.sortRadial = true; spark.minSortIntervalMs = 0;
+      spark.preUpdate = true; spark.sortRadial = false; spark.minSortIntervalMs = 24;
       spark.lodSplatCount = splatBudget; spark.lodRenderScale = 1.05;
-      spark.maxStdDev = Math.sqrt(4.5); spark.maxPixelRadius = 140; spark.minAlpha = 1.5 / 255;
+      spark.maxStdDev = Math.sqrt(4.5); spark.maxPixelRadius = 140; spark.minAlpha = 4.0 / 255;
       spark.clipXY = 1.35; spark.focalAdjustment = 1.95; spark.preBlurAmount = 0.0; spark.blurAmount = 0.18;
-      spark.coneFov0 = 104; spark.coneFov = 158; spark.coneFoveate = 0.92; spark.outsideFoveate = 0.44; spark.behindFoveate = 0.24;
+      spark.coneFov0 = 120; spark.coneFov = 170; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 1.0;
       setSplatsMaxSh(null);
     }
+
     applyDesktopSettings();
 
     function applyPerfTier(tier) {
@@ -1328,6 +1329,7 @@
     lookAtBtn.onclick = () => { const cur = APP.ik?.isLookAtEnabled ? APP.ik.isLookAtEnabled() : true; APP.ik?.setLookAtEnabled?.(!cur); syncModeButtonsUI(); };
 
     function setGizmoMode(mode) {
+      if (mode !== 'off' && !editMode) mode = 'off';
       gizmoMode = mode;
       document.querySelectorAll('.gizmo-row button').forEach(b => b.classList.toggle('active', b.dataset.gizmo === mode));
       if (mode === 'off' || !selectedItem) { transformControls.detach(); gizmoHelper.visible = false; }
@@ -1857,6 +1859,10 @@
       const targetH = Number.isFinite(opts.targetHeight) ? opts.targetHeight : (classification === 'object' ? (inferRealWorldModelHeight(filename) || null) : null);
       const finalObj = (itemType === 'VSPLAT') ? rawObj : normalizeAndPivot(rawObj, targetH);
       contentRoot.add(finalObj);
+      finalObj.traverse((n) => {
+        if (n instanceof SplatMesh || classification === 'scene') n.renderOrder = -10;
+        else if (classification === 'character') n.renderOrder = 10;
+      });
 
       const { splats, tris } = countStats(finalObj);
       const item = {
@@ -2202,21 +2208,20 @@
       return m ? { owner: m[1], repo: m[2], branch: 'main' } : null;
     }
     async function fetchGHAssetsModal(owner, repo, branch) {
-      const listDir = async (dir) => {
-        const url = `https://api.github.com/repos/${owner}/${repo}/contents${dir ? '/' + dir : ''}?ref=${encodeURIComponent(branch)}`;
-        const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
-        if (!res.ok) throw new Error(`GitHub ${res.status}`); return await res.json();
-      };
-      const root = await listDir(''), out = [];
-      const addF = (f, kindOv) => {
-        if (f.type !== 'file' || !f.download_url) return;
-        const ext = f.name.split('.').pop().toLowerCase(); if (!GH_ASSET_EXT.has(ext)) return;
-        out.push({ name: f.name, url: f.download_url, kind: kindOv || (ext === 'vsplat' ? 'character' : 'scene') });
-      };
-      root.forEach(f => addF(f));
-      for (const dir of root.filter(f => f.type === 'dir' && ['scenes', 'characters', 'assets'].includes(f.name.toLowerCase()))) {
-        const k = dir.name.toLowerCase() === 'characters' ? 'character' : (dir.name.toLowerCase() === 'scenes' ? 'scene' : null);
-        (await listDir(dir.path)).forEach(f => addF(f, k));
+      const headers = APP.repo.pat ? { Authorization: `Bearer ${APP.repo.pat}`, Accept: 'application/vnd.github+json' } : { Accept: 'application/vnd.github+json' };
+      const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1&t=${Date.now()}`;
+      const res = await fetch(url, { headers });
+      if (!res.ok) throw new Error(`GitHub ${res.status}`);
+      const data = await res.json();
+      const out = [];
+      for (const it of (data.tree || [])) {
+        if (it.type !== 'blob') continue;
+        const name = it.path.split('/').pop(), ext = name.split('.').pop().toLowerCase();
+        if (!GH_ASSET_EXT.has(ext)) continue;
+        const parts = it.path.split('/');
+        const folder = parts.length > 1 ? parts.slice(0, -1).join('/') : '/';
+        const kind = /character/i.test(folder) || ext === 'vsplat' ? 'character' : (/object|prop/i.test(folder) ? 'object' : 'scene');
+        out.push({ name, path: it.path, folder, url: `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${it.path.split('/').map(encodeURIComponent).join('/')}`, kind });
       }
       return out;
     }
@@ -2230,18 +2235,30 @@
       ghStatusEl.textContent = `Fetching ${p.owner}/${p.repo}...`; ghListEl.innerHTML = '';
       try {
         const assets = await fetchGHAssetsModal(p.owner, p.repo, p.branch);
-        ghStatusEl.textContent = `${assets.length} asset(s) found.`;
-        for (const a of assets) {
-          const row = document.createElement('div'); row.className = 'gh-row';
-          row.innerHTML = `<span class="gh-row-name">${a.name}</span><span class="gh-tag">${a.kind}</span><button class="btn active">Spawn</button>`;
-          row.querySelector('button').onclick = async () => {
-            ghModal.classList.remove('open'); scenePanel.classList.remove('collapsed');
-            await loadSingleSource(a.url, a.name, true, { classification: a.kind });
-          };
-          ghListEl.appendChild(row);
+        const folders = new Map();
+        for (const a of assets) { if (!folders.has(a.folder)) folders.set(a.folder, []); folders.get(a.folder).push(a); }
+        ghStatusEl.textContent = `${assets.length} asset(s) in ${folders.size} folder(s).`;
+        for (const [folderName, items] of Array.from(folders.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+          const hdr = document.createElement('div');
+          hdr.style.cssText = 'font-size:11px;font-weight:800;color:var(--accent);padding:6px 4px 2px;border-bottom:1px solid rgba(255,255,255,0.1);';
+          hdr.textContent = `📁 ${folderName} (${items.length})`;
+          ghListEl.appendChild(hdr);
+          for (const a of items) {
+            const row = document.createElement('div'); row.className = 'gh-row';
+            const nameEl = document.createElement('span'); nameEl.className = 'gh-row-name'; nameEl.textContent = a.name;
+            const tagEl = document.createElement('span'); tagEl.className = 'gh-tag'; tagEl.textContent = a.kind;
+            const spawnBtn = document.createElement('button'); spawnBtn.className = 'btn active'; spawnBtn.textContent = 'Spawn';
+            spawnBtn.onclick = async () => {
+              ghModal.classList.remove('open'); scenePanel.classList.remove('collapsed');
+              await loadSingleSource(a.url, a.name, true, { classification: a.kind });
+            };
+            row.append(nameEl, tagEl, spawnBtn);
+            ghListEl.appendChild(row);
+          }
         }
       } catch (e) { ghStatusEl.textContent = e.message; }
     };
+
 
     // =========================================================================
     // 10. WEBXR INPUTS, HAND TRACKING, 3D POKE, & DESKTOP CAMERA/GRAB
@@ -2276,18 +2293,32 @@
       let handedness = idx === 0 ? 'left' : 'right';
       ctrl.addEventListener('connected', (e) => {
         handedness = (e.data.handedness && e.data.handedness !== 'none') ? e.data.handedness : handedness;
+        ctrl.userData.xrSource = e.data;
+        ctrl.userData.handedness = handedness;
         const slot = APP.hands[handedness] || APP.hands.right;
-        slot.xrController = ctrl; slot.xrHand = hand; slot.isController = !e.data.hand; slot.isHand = !!e.data.hand;
-        slot.gamepad = e.data.gamepad || null; slot.active = true; slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
+        slot.xrController = ctrl; slot.xrHand = hand;
+        slot.isController = !e.data.hand; slot.isHand = !!e.data.hand;
+        if (e.data.gamepad) slot.gamepad = e.data.gamepad;
+        else if (e.data.hand) slot.gamepad = null;
+        slot.active = true; slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
       });
       ctrl.addEventListener('disconnected', () => {
-        isSelectDown[idx] = false; isSqueezeDown[idx] = false; const slot = APP.hands[handedness];
-        if (slot) { slot.active = false; slot.trigger = false; slot.pinching = false; slot.gripping = false; slot.hasPrevPos = false; slot.vel.set(0, 0, 0); slot.rayLine.visible = false; slot.hitDot.visible = false; }
+        isSelectDown[idx] = false; isSqueezeDown[idx] = false;
+        ctrl.userData.xrSource = null;
+        const slot = APP.hands[handedness];
+        const otherOwns = xrControllers.some((o) => o.ctrl !== ctrl && o.ctrl.userData.xrSource && o.ctrl.userData.handedness === handedness);
+        if (slot && slot.xrController === ctrl && !otherOwns) {
+          slot.active = false; slot.isHand = false; slot.isController = false;
+          slot.trigger = false; slot.pinching = false; slot.gripping = false;
+          slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
+          slot.rayLine.visible = false; slot.hitDot.visible = false;
+        }
       });
       ctrl.addEventListener('selectstart', () => { isSelectDown[idx] = true; }); ctrl.addEventListener('selectend', () => { isSelectDown[idx] = false; });
       ctrl.addEventListener('squeezestart', () => { isSqueezeDown[idx] = true; }); ctrl.addEventListener('squeezeend', () => { isSqueezeDown[idx] = false; });
-      return { idx, ctrl, grip, hand, getHandedness: () => handedness };
+      return { idx, ctrl, grip, hand, getHandedness: () => ctrl.userData.handedness || handedness };
     });
+
 
     const raycaster = new THREE.Raycaster(), pointerNDC = new THREE.Vector2();
     let pointerMode = 'none', grabDistance = 1.1;
@@ -2879,10 +2910,14 @@
       APP.hands.dhand.active = false; APP.hands.dhand.hasPrevPos = false;
       for (const entry of xrControllers) {
         const slot = APP.hands[entry.getHandedness()] || APP.hands.right;
+        const srcData = entry.ctrl.userData.xrSource;
         const prevPinch = slot.pinching, prevGrip = slot.gripping, prevTrig = slot.trigger;
-        const jIndex = entry.hand?.joints?.['index-finger-tip'], handTrackedNow = !!(jIndex && jIndex.visible);
+        const jIndex = entry.hand?.joints?.['index-finger-tip'];
+        const handTrackedNow = !!(jIndex && jIndex.visible && (!srcData || srcData.hand));
+
         if (handTrackedNow) {
           const jW = entry.hand.joints['wrist'], jT = entry.hand.joints['thumb-tip'], jM = entry.hand.joints['middle-finger-tip'], jR = entry.hand.joints['ring-finger-tip'], jP = entry.hand.joints['pinky-finger-tip'];
+          slot.xrController = entry.ctrl; slot.xrHand = entry.hand;
           slot.active = true; slot.isHand = true; slot.isController = false;
           jIndex.getWorldPosition(slot.fingerTips.index);
           if (jT) jT.getWorldPosition(slot.fingerTips.thumb); if (jM) jM.getWorldPosition(slot.fingerTips.middle);
@@ -2893,13 +2928,22 @@
           else { slot.rayOrigin.copy(slot.pos); slot.rayQuat.copy(slot.quat); slot.dir.set(0, 0, -1).applyQuaternion(slot.quat).normalize(); slot.rayDir.copy(slot.dir); }
           slot.pinching = slot.fingerTips.index.distanceTo(slot.fingerTips.thumb) < 0.028 || isSelectDown[entry.idx]; slot.trigger = slot.pinching;
           slot.gripping = (slot.fingerTips.middle.distanceTo(slot.wristPos) < 0.085) || isSqueezeDown[entry.idx];
-        } else if (entry.ctrl && (entry.ctrl.visible || slot.active)) {
+        } else if (entry.ctrl && (srcData?.gamepad || entry.ctrl.visible)) {
+          slot.xrController = entry.ctrl;
           slot.isHand = false; slot.isController = true; slot.active = true;
+          if (srcData?.gamepad) slot.gamepad = srcData.gamepad;
           entry.ctrl.updateMatrixWorld(true); entry.ctrl.getWorldPosition(slot.pos); entry.ctrl.getWorldQuaternion(slot.quat);
           slot.rayQuat.copy(slot.quat); slot.dir.set(0, 0, -1).applyQuaternion(slot.quat).normalize(); slot.rayOrigin.copy(slot.pos); slot.rayDir.copy(slot.dir);
           const src = slot.gamepad;
           slot.trigger = !!(src?.buttons?.[0] && (src.buttons[0].pressed || src.buttons[0].value > 0.35)) || isSelectDown[entry.idx]; slot.pinching = slot.trigger;
           slot.gripping = !!(src?.buttons?.[1] && (src.buttons[1].pressed || src.buttons[1].value > 0.35)) || isSqueezeDown[entry.idx];
+        } else {
+          if (slot.xrController === entry.ctrl) {
+            slot.active = false; slot.isHand = false; slot.isController = false;
+            slot.trigger = false; slot.pinching = false; slot.gripping = false;
+            slot.rayLine.visible = false; slot.hitDot.visible = false;
+          }
+          continue;
         }
         updateSlotVelocity(slot, dt);
         slot.justPinched = slot.pinching && !prevPinch; slot.justTriggered = slot.trigger && !prevTrig; slot.justGripped = slot.gripping && !prevGrip;

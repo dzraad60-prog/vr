@@ -56,31 +56,9 @@
     return (APP.entities || []).filter((e) => e && e.group?.parent && e.group.visible !== false && !e._drawingInProgress);
   }
 
-  function getSelectedEntity() {
-    const list = getSelectableEntities();
-    if (studioState.selectedEntity && list.includes(studioState.selectedEntity)) {
-      return studioState.selectedEntity;
-    }
-    studioState.selectedEntity = list.length ? list[list.length - 1] : null;
-    return studioState.selectedEntity;
-  }
-
-  function selectEntity(ent) {
-    studioState.selectedEntity = ent || null;
-    APP.selectedEntity = studioState.selectedEntity;
-    APP.emit?.('entity:selected', studioState.selectedEntity);
-    syncState();
-    return studioState.selectedEntity;
-  }
-
-  function cycleSelectedEntity(dir = 1) {
-    const list = getSelectableEntities();
-    if (!list.length) return selectEntity(null);
-    const cur = getSelectedEntity();
-    const idx = cur ? list.indexOf(cur) : -1;
-    const nextIdx = idx === -1 ? 0 : (idx + dir + list.length) % list.length;
-    return selectEntity(list[nextIdx]);
-  }
+  function getSelectedEntity() { return APP.modes?.getSelectedItem?.()?.entity || studioState.selectedEntity; }
+  function selectEntity(ent) { const it = ent?.sceneItem || (APP.modes?.getSceneItems?.() || []).find(i => i.entity === ent); if (it) APP.modes.selectItem(it); studioState.selectedEntity = ent || null; syncState(); return ent; }
+  function cycleSelectedEntity(dir = 1) { APP.modes?.cycleSelectedItem?.(dir); syncState(); return getSelectedEntity(); }
 
   function inferEntityClass(ent) {
     if (!ent) return 'none';
@@ -110,36 +88,9 @@
     return next;
   }
 
-  function setEditMode(v) {
-    studioState.editMode = !!v;
-    if (studioState.editMode) {
-      studioState.ikMode = false;
-      studioState.animMode = false;
-      APP.ik?.setIKMode?.(false);
-    }
-    APP.editMode = studioState.editMode;
-    syncState();
-  }
-
-  function setIKMode(v) {
-    studioState.ikMode = !!v;
-    if (studioState.ikMode) {
-      studioState.editMode = false;
-      studioState.animMode = false;
-    }
-    APP.ik?.setIKMode?.(studioState.ikMode);
-    syncState();
-  }
-
-  function setAnimMode(v) {
-    studioState.animMode = !!v;
-    if (studioState.animMode) {
-      studioState.editMode = false;
-      studioState.ikMode = false;
-      APP.ik?.setIKMode?.(false);
-    }
-    syncState();
-  }
+  function setEditMode(v) { APP.modes?.setEditMode?.(v); studioState.editMode = !!APP.modes?.getEditMode?.(); syncState(); }
+  function setIKMode(v) { APP.modes?.setIKMode?.(v); studioState.ikMode = !!APP.modes?.getIKMode?.(); syncState(); }
+  function setAnimMode(v) { APP.modes?.setAnimMode?.(v); studioState.animMode = !!APP.modes?.getAnimMode?.(); syncState(); }
 
   function setLookAtEnabled(v) {
     studioState.lookAtEnabled = !!v;
@@ -147,32 +98,8 @@
     syncState();
   }
 
-  function getActiveTimeScale() {
-    if (studioState.timeScope === 'selected') {
-      const sel = getSelectedEntity();
-      if (sel?.meta && typeof sel.meta.timeScale === 'number') return sel.meta.timeScale;
-    }
-    return studioState.globalTimeScale;
-  }
-
-  function setTimeScale(val) {
-    const clamped = clamp(Number(val) || 0, -2.0, 2.0);
-    if (studioState.timeScope === 'selected') {
-      const sel = getSelectedEntity();
-      if (sel) {
-        sel.meta = sel.meta || {};
-        sel.meta.timeScale = clamped;
-        if (sel.meta.mixer) sel.meta.mixer.timeScale = clamped;
-      }
-    } else {
-      studioState.globalTimeScale = clamped;
-      for (const ent of APP.entities || []) {
-        if (ent?.meta?.mixer) ent.meta.mixer.timeScale = clamped;
-      }
-    }
-    if (APP.chronos) APP.chronos.frozen = (clamped === 0);
-    syncState();
-  }
+  function getActiveTimeScale() { return APP.modes?.getActiveTimeScale ? APP.modes.getActiveTimeScale() : 1.0; }
+  function setTimeScale(val) { APP.modes?.setTimeScale?.(val); syncState(); }
 
   function cycleSelectedClip(dir = 1) {
     const sel = getSelectedEntity();
@@ -293,44 +220,12 @@
 
   // Single-AI Brain Assignment (Only ONE AI active in the scene: Robot OR Selected Character)
   function assignAIBrainToEntity(targetEnt) {
-    if (targetEnt && inferEntityClass(targetEnt) !== 'character') {
-      targetEnt.meta = targetEnt.meta || {};
-      targetEnt.meta.userClass = 'character';
-    }
-
-    if (!targetEnt || studioState.aiBrainEntity === targetEnt) {
-      // Restore default robot brain
-      studioState.aiBrainEntity = null;
-      APP.activeAIEntity = null;
-      if (APP.bot) {
-        if (typeof APP.bot.setBrainHost === 'function') APP.bot.setBrainHost(null);
-        if (typeof APP.bot.setEnabled === 'function' && !APP.bot.isEnabled?.()) {
-          APP.bot.setEnabled(true);
-        }
-      }
-      APP.emit?.('ai:brain_assigned', { host: 'robot', entity: null });
-      APP.ui?.toast?.('🧠 تم إرجاع عقل Gemini Live إلى أطلس (الروبوت).', 2500);
-      syncState();
-      return null;
-    }
-
-    // Transfer single AI brain to selected character & silence default robot
-    studioState.aiBrainEntity = targetEnt;
-    APP.activeAIEntity = targetEnt;
-    if (APP.bot) {
-      if (typeof APP.bot.setBrainHost === 'function') {
-        APP.bot.setBrainHost(targetEnt);
-      } else {
-        // Ensure only ONE AI exists in the scene
-        if (typeof APP.bot.setEnabled === 'function' && APP.bot.isEnabled?.()) {
-          APP.bot.setEnabled(false);
-        }
-      }
-    }
-    APP.emit?.('ai:brain_assigned', { host: 'character', entity: targetEnt });
-    APP.ui?.toast?.(`🧠 تم نقل عقل Gemini Live إلى "${targetEnt.name}" (ذكاء واحد فقط في المشهد).`, 2800);
+    const item = targetEnt?.sceneItem || (APP.modes?.getSceneItems?.() || []).find(i => i.entity === targetEnt) || null;
+    const nextItem = (item && APP.bot?.getActiveAICharacter?.() === item) ? null : item;
+    const res = APP.bot?.setActiveAICharacter?.(nextItem);
+    studioState.aiBrainEntity = nextItem ? nextItem.entity : null;
+    if (!res?.ok && res?.error) APP.ui?.toast?.(res.error, 2500);
     syncState();
-    return targetEnt;
   }
 
   async function toggleXRMode(reason = 'toolbar') {
@@ -541,8 +436,12 @@
       releasedFrames.set(key, count);
       if (!forceAll && count < 2) continue;
 
-      if (hand.gamepad?.buttons?.length || (hand.isHand && hand.fingerTips?.thumb && hand.fingerTips?.index)) {
-        hand.trigger = false; hand.gripping = false; hand.pinching = false;
+      if (forceAll === true) {
+        hand.trigger = false;
+        hand.gripping = false;
+        hand.pinching = false;
+      } else if (!hand.isHand && hand.gamepad?.buttons?.length) {
+        hand.gripping = false;
       }
 
       const grabKeys = ['grabbed', 'held', 'heldEntity', 'holding', 'grabTarget', 'attachedEntity'];
@@ -1370,6 +1269,8 @@
       grp.position.set(s * (W * 0.5 + 0.012), -H * 0.5 - 0.010, 0.012);
       const mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.72, metalness: 0.25, roughness: 0.28 });
       const pill = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.042, 6, 12), mat);
+      pill.renderOrder = 950;
+      pill.material.depthTest = false;
       pill.rotation.z = s * 0.65;
       const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false, colorWrite: false }));
       grp.add(pill, hitSphere);
@@ -1406,7 +1307,10 @@
       const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), makeHoloMaterial(tex));
+      screenMesh.renderOrder = 950;
+      screenMesh.material.depthTest = false;
       const cursorRing = new THREE.Mesh(new THREE.RingGeometry(0.008, 0.014, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false }));
+      cursorRing.material.depthTest = false;
       cursorRing.renderOrder = 999; cursorRing.visible = false;
       return { cv, ctx, tex, screenMesh, cursorRing, width, height, canvasW, canvasH };
     }
@@ -1443,8 +1347,10 @@
 
     const orbGroup = new THREE.Group();
     orbGroup.visible = false;
-    const orbMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.044, 1), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x34d399, emissiveIntensity: 0.9, roughness: 0.2 }));
-    const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.005, 10, 32), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.9 }));
+    const orbMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.044, 1), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x34d399, emissiveIntensity: 0.9, roughness: 0.2, depthTest: false }));
+    orbMesh.renderOrder = 950;
+    const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.005, 10, 32), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.9, depthTest: false }));
+    orbRing.renderOrder = 951;
     orbGroup.add(orbMesh, orbRing);
     root.add(orbGroup);
 
@@ -1961,7 +1867,7 @@
       }
 
       // 1) EDIT MODE: Strictly transforms selected entity
-      if (studioState.editMode && sel?.group) {
+      if (APP.modes?.getEditMode?.() && studioState.editMode && sel?.group) {
         if (lTrig && rTrig && lHand?.pos && rHand?.pos) {
           blockLocomotion = true;
           const curDist = Math.max(0.04, lHand.pos.distanceTo(rHand.pos));
@@ -2087,15 +1993,7 @@
       prevCtrlState.left.trig = lTrig; prevCtrlState.left.grip = lGrip;
       prevCtrlState.right.trig = rTrig; prevCtrlState.right.grip = rGrip;
 
-      // Update animation mixers for entities with custom clips
-      const ts = studioState.globalTimeScale;
-      for (const ent of APP.entities || []) {
-        if (ent?.meta?.mixer) {
-          const entTs = studioState.timeScope === 'selected' && typeof ent.meta.timeScale === 'number' ? ent.meta.timeScale : ts;
-          ent.meta.mixer.timeScale = entTs;
-          ent.meta.mixer.update(dt);
-        }
-      }
+      // Mixers are updated once per frame by index.html; do not update them here.
 
       return blockLocomotion;
     }

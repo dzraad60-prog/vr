@@ -1295,10 +1295,10 @@
             if (isMovable) {
               const stepDelta = iter === 0 ? handDelta : zeroVecTmp;
               const backToHand = applyContactPhysics(ent, hitTmp, vHand, stepDelta, compliance, allInteractive, subDt, gentleGrab);
-              const pushScale = gentleGrab ? 0.45 : 0.88;
-              vW.addScaledVector(hitTmp.normal, Math.min(0.035, backToHand * pushScale + 0.0001));
+              const surfacePush = Math.max(backToHand * (gentleGrab ? 0.65 : 0.92), hitTmp.pen * 0.55);
+              vW.addScaledVector(hitTmp.normal, Math.min(0.038, surfacePush));
             } else {
-              vW.addScaledVector(hitTmp.normal, Math.min(0.035, hitTmp.pen * 0.92 + 0.0001));
+              vW.addScaledVector(hitTmp.normal, Math.min(0.038, hitTmp.pen * 0.95 + 0.0005));
             }
           }
         }
@@ -1461,16 +1461,16 @@
       let shouldRelease = false;
 
       if (g.mode === 'pinch') {
-        if (!slot.pinching && rp.thumbIndexDist > 0.070 && rp.curl < 0.16) shouldRelease = true;
-        else if (!slot.pinching && rp.thumbIndexDist > 0.058 && rp.curl < 0.18) {
+        if (!slot.pinching && rp.thumbIndexDist > 0.056 && rp.curl < 0.22) shouldRelease = true;
+        else if (!slot.pinching && rp.thumbIndexDist > 0.048 && rp.curl < 0.24) {
           g.releaseFrames++;
-          if (g.releaseFrames >= 4) shouldRelease = true;
+          if (g.releaseFrames >= 2) shouldRelease = true;
         } else g.releaseFrames = 0;
       } else {
-        if (rp.curl < 0.075 && !isPinching) shouldRelease = true;
-        else if (rp.curl < 0.115 && !isPinching) {
+        if (rp.curl < 0.18 && !isPinching) shouldRelease = true;
+        else if (rp.curl < 0.22 && !isPinching) {
           g.releaseFrames++;
-          if (g.releaseFrames >= 4) shouldRelease = true;
+          if (g.releaseFrames >= 2) shouldRelease = true;
         } else g.releaseFrames = 0;
       }
 

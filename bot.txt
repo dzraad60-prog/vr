@@ -1403,6 +1403,12 @@
     // Detach non-AI IK from the chosen character so there is ZERO double solving
     APP.ik?.detachNonAICharacter?.(item);
 
+    // Ensure AI is enabled and character stays visible
+    botEnabled = true;
+    item.object.visible = true;
+    if (item.mixer) item.mixer.stopAllAction();
+    item.playing = false;
+
     item.isAICharacter = true;
     robot.activeAIItem = item;
     robot.isVsplatAI = (item.type === 'VSPLAT');
@@ -1699,9 +1705,18 @@
     botEnabled = !!val;
     if (APP.robotModel) APP.robotModel.visible = botEnabled;
     APP.appearance?.setVisible?.(botEnabled);
-    if (!botEnabled) { C.fn.setHandlesVisible?.(false); C.fn.hideMagicAura?.(); C.fn.disconnectLive?.(); APP.setRobotPhysicsBodiesEnabled?.(false); }
-    else if (robot.ready) APP.setRobotPhysicsBodiesEnabled?.(true);
-    APP.emit?.('bot:state_changed', botEnabled); APP.toolbar?.syncState?.(); return botEnabled;
+    if (!botEnabled) {
+      C.fn.setHandlesVisible?.(false);
+      C.fn.hideMagicAura?.();
+      C.fn.interruptRobotSpeech?.(); // Stop TTS & Gemini Live audio immediately
+      C.fn.disconnectLive?.();       // Close Gemini Live WebSocket & mic
+      APP.setRobotPhysicsBodiesEnabled?.(false);
+    } else if (robot.ready) {
+      APP.setRobotPhysicsBodiesEnabled?.(true);
+    }
+    APP.emit?.('bot:state_changed', botEnabled);
+    APP.toolbar?.syncState?.();
+    return botEnabled;
   }
 
   const unsubUpdate = APP.onUpdate((dt) => {
@@ -1715,9 +1730,15 @@
 
     const activeItem = robot.activeAIItem;
     if (robot.ready && botEnabled) {
-      if (activeItem && APP.modes?.getEditMode?.() && APP.modes?.getSelectedItem?.() === activeItem) {
-        robot.worldPos.copy(activeItem.object.position);
-        robot.bodyYaw = activeItem.object.rotation.y;
+      if (activeItem) {
+        if (APP.modes?.getEditMode?.() && APP.modes?.getSelectedItem?.() === activeItem) {
+          robot.worldPos.copy(activeItem.object.position);
+          robot.bodyYaw = activeItem.object.rotation.y;
+        } else {
+          activeItem.object.position.set(robot.worldPos.x, robot.worldPos.y, robot.worldPos.z);
+          activeItem.object.rotation.y = robot.bodyYaw;
+          activeItem.object.updateMatrixWorld(true);
+        }
       }
       checkMountSupportIntegrity();
       if (robot.bodyGrabs.left || robot.bodyGrabs.right || robot.handshakeTask || (robot.touchState?.active && robot.touchState.kind !== 'shove' && (nowMs - robot.touchState.lastTouchMs) < 1600)) {
@@ -1733,13 +1754,6 @@
     C.fn.updateIKFrame?.(safeDt, nowMs);
 
     if (robot.ready && botEnabled) {
-      if (activeItem) {
-        if (!(APP.modes?.getEditMode?.() && APP.modes?.getSelectedItem?.() === activeItem)) {
-          activeItem.object.position.set(robot.worldPos.x, robot.worldPos.y, robot.worldPos.z);
-          activeItem.object.rotation.y = robot.bodyYaw;
-          activeItem.object.updateMatrixWorld(true);
-        }
-      }
       updateEmbodiedSelf(safeDt, nowMs);
       APP.syncRobotPhysicsBodies?.(safeDt);
       APP.appearance?.update?.(safeDt, nowMs * 0.001);
