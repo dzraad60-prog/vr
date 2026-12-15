@@ -1,17 +1,17 @@
 
 
 # ======================================================================
-# toolbar.txt — Unified Kid-Friendly Toybox Toolbar (Merged v6.1)
-#   - Removed blue floor selection ring under objects
-#   - Model List selector + Add Anim (.fbx/.glb) & Audio (.mp3/.wav) inside VR
+# toolbar.txt — Final Unified Kid-Friendly Toybox Toolbar (v6.2)
+#   - Comfortable 0.92m distance (never stuck to face, zero hover shake)
+#   - Edit Mode pointer-ray selects any pointed model + Delete Selected btn
+#   - Model List + Add Anim (.fbx/.glb) & Audio (.mp3/.wav) inside VR
 #   - Direct In-Session AR <-> VR Switching (Button B + HUD Toggle)
-#   - Multi-Brush 3D Drawing, Verlet Ropes, Compound Tube Colliders,
-#     Edit / IK / Anim Modes, VR Locomotion, & Full GitHub .txt Editor
+#   - Multi-Brush 3D Drawing, Verlet Ropes, VR Locomotion, & GitHub Editor
 # ======================================================================
 
 @ability: toolbar_hud_and_github
 @autorun
-@desc: Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with multi-brush 3D drawing, Edit/IK/Anim modes, Model List, Anim/Audio pickers in VR, direct AR/VR switching, VR locomotion, and GitHub .txt editor.
+@desc: Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with comfortable non-shaky placement, Edit Mode pointer selection, Delete Selected button, Model List, Anim/Audio pickers in VR, direct AR/VR switching, and GitHub .txt editor.
 @match: toolbar | vr menu | spatial menu | github editor | edit scripts | open menu | draw tool | القائمة | محرر جيتهب | الشريط
 @code:
 (function () {
@@ -32,9 +32,9 @@
   // ====================================================================
   const LITE_SPLAT_OPTS = {
     liteMode: false,
-    maxSplats: 1000000,
+    maxSplats: 400000,
     halfPrecision: false,
-    sortThrottleMs: 36,
+    sortThrottleMs: 32,
     alphaCutoff: 0.01
   };
 
@@ -113,6 +113,24 @@
   function getActiveTimeScale() { return APP.modes?.getActiveTimeScale ? APP.modes.getActiveTimeScale() : 1.0; }
   function setTimeScale(val) { APP.modes?.setTimeScale?.(val); syncState(); }
 
+  function deleteSelectedEntity() {
+    if (APP.modes?.deleteSelectedTarget?.()) {
+      studioState.selectedEntity = APP.modes?.getSelectedItem?.()?.entity || null;
+      syncState();
+      return true;
+    }
+    const sel = getSelectedEntity();
+    if (sel) {
+      APP.removeEntity?.(sel, false);
+      studioState.selectedEntity = null;
+      APP.ui?.toast?.(`🗑️ تم حذف ${sel.name}`, 1600);
+      syncState();
+      return true;
+    }
+    APP.ui?.toast?.('لا يوجد مجسم محدد لحذفه.', 1500);
+    return false;
+  }
+
   function cycleSelectedClip(dir = 1) {
     const sel = getSelectedEntity();
     const sItem = sel?.sceneItem;
@@ -145,7 +163,7 @@
 
   function snapEntityToCenter(ent = getSelectedEntity()) {
     if (!ent?.group) return;
-    const pos = APP.getSpawnPosition ? APP.getSpawnPosition(1.25, true) : new V3(0, 0, -1.25);
+    const pos = APP.getSpawnPosition ? APP.getSpawnPosition(1.35, true) : new V3(0, 0, -1.35);
     ent.group.position.set(pos.x, Math.max(APP.getFloorYAt ? APP.getFloorYAt(pos.x, pos.z) : 0, pos.y), pos.z);
     APP.syncEntityToCannonBody?.(ent, true);
   }
@@ -156,19 +174,10 @@
     APP.syncEntityToCannonBody?.(ent, true);
   }
 
-  function toggleFloorCollisions() {
-    studioState.collisionsEnabled = !studioState.collisionsEnabled;
-    APP.modes?.setCollisionsEnabled?.(studioState.collisionsEnabled);
-    APP.ui?.toast?.('التصادم / الأرضية: ' + (studioState.collisionsEnabled ? 'نعم' : 'لا'), 1400);
-    syncState();
-  }
-
   function openModelSelectorList() {
-    if (APP.xrMode !== 'none' || APP.xrUI) {
-      if (APP.xrMode !== 'none') {
-        APP.xrUI?.openSceneList?.();
-        return;
-      }
+    if (APP.xrMode !== 'none' && APP.xrUI?.openSceneList) {
+      APP.xrUI.openSceneList();
+      return;
     }
     const panel = document.getElementById('scenePanel');
     if (panel && panel.classList.contains('collapsed')) panel.classList.remove('collapsed');
@@ -352,12 +361,8 @@
     }
     for (const ent of APP.entities || []) {
       if (!ent || !ent.group?.parent) continue;
-      if (ent.heldBy === key || ent.grabbedBy === key || ent.holder === key || ent.grabHand === key || ent.attachedHandKey === key) {
-        return ent;
-      }
-      if ((ent.isHeld || ent.isGrabbed) && hand?.pos && ent.group.position.distanceTo(hand.pos) < 0.35) {
-        return ent;
-      }
+      if (ent.heldBy === key || ent.grabbedBy === key || ent.holder === key || ent.grabHand === key || ent.attachedHandKey === key) return ent;
+      if ((ent.isHeld || ent.isGrabbed) && hand?.pos && ent.group.position.distanceTo(hand.pos) < 0.35) return ent;
     }
     return null;
   }
@@ -369,9 +374,7 @@
     const isInVR = !!(APP.renderer?.xr?.isPresenting);
 
     let movedOrTurned = false;
-    let walkForwardInput = 0;
-    let walkStrafeInput = 0;
-    let turnYawInput = 0;
+    let walkForwardInput = 0, walkStrafeInput = 0, turnYawInput = 0;
 
     for (const [key, hand] of Object.entries(hands)) {
       if (!hand || !hand.active) continue;
@@ -384,15 +387,12 @@
         const g = heldEnt.group;
         if (g.parent && g.parent !== APP.scene) {
           tmpJoyDir.copy(g.position);
-          if (tmpJoyDir.lengthSq() < 0.0001) tmpJoyDir.set(0, 0, -1);
-          else tmpJoyDir.normalize();
-          const nextDist = clamp(g.position.length() + deltaDist, 0.08, 4.5);
-          g.position.copy(tmpJoyDir).multiplyScalar(nextDist);
+          if (tmpJoyDir.lengthSq() < 0.0001) tmpJoyDir.set(0, 0, -1); else tmpJoyDir.normalize();
+          g.position.copy(tmpJoyDir).multiplyScalar(clamp(g.position.length() + deltaDist, 0.08, 4.5));
         } else {
           if (hand.rayDir && hand.rayDir.lengthSq() > 0.01) tmpJoyDir.copy(hand.rayDir).normalize();
           else if (APP.headFwd) tmpJoyDir.copy(APP.headFwd).normalize();
           else tmpJoyDir.set(0, 0, -1);
-
           g.position.addScaledVector(tmpJoyDir, deltaDist);
           if (typeof heldEnt.grabDistance === 'number') heldEnt.grabDistance = clamp(heldEnt.grabDistance + deltaDist, 0.12, 4.5);
           if (typeof hand.grabDistance === 'number') hand.grabDistance = clamp(hand.grabDistance + deltaDist, 0.12, 4.5);
@@ -402,13 +402,8 @@
 
       if (blockLocomotion || (!isInVR && !rig)) continue;
       const lowKey = key.toLowerCase();
-      if (lowKey.includes('left')) {
-        walkStrafeInput += ax.x;
-        walkForwardInput += -ax.y;
-      } else {
-        turnYawInput += -ax.x;
-        walkForwardInput += -ax.y;
-      }
+      if (lowKey.includes('left')) { walkStrafeInput += ax.x; walkForwardInput += -ax.y; }
+      else { turnYawInput += -ax.x; walkForwardInput += -ax.y; }
     }
 
     if (rig && !blockLocomotion && (Math.abs(walkForwardInput) > 0 || Math.abs(walkStrafeInput) > 0)) {
@@ -427,13 +422,8 @@
 
     if (rig && !blockLocomotion && Math.abs(turnYawInput) > 0) {
       const yawDelta = turnYawInput * 1.9 * safeDt;
-      const hp = new V3();
-      if (APP.headPos && isFinite(APP.headPos.x)) hp.copy(APP.headPos);
-      else if (APP.camera) APP.camera.getWorldPosition(hp);
-      else hp.copy(rig.position);
-
-      const dx = rig.position.x - hp.x;
-      const dz = rig.position.z - hp.z;
+      const hp = APP.headPos && isFinite(APP.headPos.x) ? APP.headPos.clone() : rig.position.clone();
+      const dx = rig.position.x - hp.x, dz = rig.position.z - hp.z;
       const c = Math.cos(yawDelta), s = Math.sin(yawDelta);
       rig.position.x = hp.x + (dx * c + dz * s);
       rig.position.z = hp.z + (-dx * s + dz * c);
@@ -446,28 +436,21 @@
 
   function getRawHandState(key, hand) {
     const prev = rawInputState.get(key) || { trig: false, grip: false, pinch: false };
-    let trig = !!hand.trigger;
-    let grip = !!hand.gripping;
-    let pinch = !!hand.pinching;
-
+    let trig = !!hand.trigger, grip = !!hand.gripping, pinch = !!hand.pinching;
     const btns = hand.gamepad && hand.gamepad.buttons;
     if (btns && btns.length > 0) {
       const b0 = btns[0], b1 = btns[1];
       trig = !!(b0 && (b0.pressed || b0.value > 0.35));
       grip = b1 ? !!(b1.pressed || b1.value > 0.35) : false;
     }
-
     if (hand.isHand && hand.fingerTips?.index && hand.fingerTips?.thumb) {
       const d = hand.fingerTips.index.distanceTo(hand.fingerTips.thumb);
-      if (d > 0.036) pinch = false;
-      else if (d < 0.021) pinch = true;
+      if (d > 0.036) pinch = false; else if (d < 0.021) pinch = true;
     }
-
     const justTrig = (trig && !prev.trig) || !!hand.justTriggered;
     const justGrip = (grip && !prev.grip) || !!hand.justGripped;
     const justPinch = (pinch && !prev.pinch) || !!hand.justPinched;
     rawInputState.set(key, { trig, grip, pinch });
-
     return { trig, grip, pinch, justTrig, justGrip, justPinch };
   }
 
@@ -482,29 +465,18 @@
       releasedFrames.set(key, count);
       if (!forceAll && count < 2) continue;
 
-      if (forceAll === true) {
-        hand.trigger = false;
-        hand.gripping = false;
-        hand.pinching = false;
-      } else if (!hand.isHand && hand.gamepad?.buttons?.length) {
-        hand.gripping = false;
-      }
+      if (forceAll === true) { hand.trigger = false; hand.gripping = false; hand.pinching = false; }
+      else if (!hand.isHand && hand.gamepad?.buttons?.length) hand.gripping = false;
 
       const grabKeys = ['grabbed', 'held', 'heldEntity', 'holding', 'grabTarget', 'attachedEntity'];
       for (const gk of grabKeys) {
         if (hand[gk]) {
           const target = hand[gk];
-          if (target.group && target.group.parent && target.group.parent !== APP.scene) {
-            try { APP.scene.attach(target.group); } catch (_) {}
-          }
+          if (target.group && target.group.parent && target.group.parent !== APP.scene) { try { APP.scene.attach(target.group); } catch (_) {} }
           hand[gk] = null;
         }
       }
-
-      if (forceAll || count === 2) {
-        try { APP.releaseGrab?.(key); } catch (_) {}
-        try { APP.dropHeld?.(key); } catch (_) {}
-      }
+      if (forceAll || count === 2) { try { APP.releaseGrab?.(key); } catch (_) {} try { APP.dropHeld?.(key); } catch (_) {} }
 
       for (const ent of APP.entities || []) {
         if (!ent) continue;
@@ -512,21 +484,12 @@
         if (ownedByThis || (forceAll && (ent.isHeld || ent.isGrabbed))) {
           ent.heldBy = null; ent.grabbedBy = null; ent.holder = null; ent.grabHand = null; ent.attachedHandKey = null;
           ent.isHeld = false; ent.isGrabbed = false; ent.grabbedByHand = false;
-          if (ent.group && ent.group.parent && ent.group.parent !== APP.scene) {
-            try { APP.scene.attach(ent.group); } catch (_) {}
-          }
+          if (ent.group && ent.group.parent && ent.group.parent !== APP.scene) { try { APP.scene.attach(ent.group); } catch (_) {} }
           if (ent.physics) {
             const wantGrav = ent.meta?.isStatic ? false : (ent.meta?.defaultGravity !== undefined ? ent.meta.defaultGravity : true);
             const wantPhys = ent.meta?.defaultPhysicsEnabled !== undefined ? ent.meta.defaultPhysicsEnabled : ent.physics.enabled;
-            ent.hasGravity = wantGrav;
-            ent.physics.enabled = wantPhys;
-            ent.physics.gravity = wantGrav;
-            if (ent.physics.body) {
-              ent.physics.body.collisionResponse = true;
-              ent.physics.body.collisionFilterMask = -1;
-              ent.physics.body.gravityScale = wantGrav ? 1 : 0;
-              ent.physics.body.wakeUp?.();
-            }
+            ent.hasGravity = wantGrav; ent.physics.enabled = wantPhys; ent.physics.gravity = wantGrav;
+            if (ent.physics.body) { ent.physics.body.collisionResponse = true; ent.physics.body.collisionFilterMask = -1; ent.physics.body.gravityScale = wantGrav ? 1 : 0; ent.physics.body.wakeUp?.(); }
           }
         }
       }
@@ -544,82 +507,33 @@
     { id: 'glass', label: '💎 زجاج', short: 'زجاج' },
     { id: 'smoke', label: '💨 دخان', short: 'دخان' }
   ];
-  const DRAW_SIZE_MIN = 0.004;
-  const DRAW_SIZE_MAX = 0.060;
+  const DRAW_SIZE_MIN = 0.004, DRAW_SIZE_MAX = 0.060;
 
   let DRAW_GOLD_TEXTURES = null;
   function getDrawingGoldTextures() {
     if (DRAW_GOLD_TEXTURES) return DRAW_GOLD_TEXTURES;
     const size = 256;
-    const cCan = document.createElement('canvas');
-    const bCan = document.createElement('canvas');
-    const rCan = document.createElement('canvas');
-    const mCan = document.createElement('canvas');
+    const cCan = document.createElement('canvas'), bCan = document.createElement('canvas'), rCan = document.createElement('canvas'), mCan = document.createElement('canvas');
     cCan.width = cCan.height = bCan.width = bCan.height = rCan.width = rCan.height = mCan.width = mCan.height = size;
-
     const cCtx = cCan.getContext('2d'), bCtx = bCan.getContext('2d'), rCtx = rCan.getContext('2d'), mCtx = mCan.getContext('2d');
     const cImg = cCtx.createImageData(size, size), bImg = bCtx.createImageData(size, size), rImg = rCtx.createImageData(size, size), mImg = mCtx.createImageData(size, size);
-
     let seed = 0x7a9b35d1;
     const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-
     for (let y = 0; y < size; y++) {
-      const brushRow = Math.sin(y * 1.45) * 4.0 + Math.sin(y * 3.8) * 2.4;
-      const rowOff = y * size;
+      const brushRow = Math.sin(y * 1.45) * 4.0 + Math.sin(y * 3.8) * 2.4, rowOff = y * size;
       for (let x = 0; x < size; x++) {
-        const i = (rowOff + x) * 4;
-        const fine = rand() - 0.5;
-        const brushed = brushRow + Math.sin(x * 0.14 + y * 0.65) * 3.5 + fine * 8.0;
-        const patina = Math.sin(x * 0.065) * Math.cos(y * 0.075) * 8.0;
-
-        cImg.data[i]     = Math.round(clamp(250 + brushed * 0.45 + patina * 0.35, 224, 255));
-        cImg.data[i + 1] = Math.round(clamp(206 + brushed * 0.65 + patina * 0.55, 174, 232));
-        cImg.data[i + 2] = Math.round(clamp(88 + brushed * 0.40 + patina * 0.45, 58, 132));
-        cImg.data[i + 3] = 255;
-
+        const i = (rowOff + x) * 4, fine = rand() - 0.5, brushed = brushRow + Math.sin(x * 0.14 + y * 0.65) * 3.5 + fine * 8.0, patina = Math.sin(x * 0.065) * Math.cos(y * 0.075) * 8.0;
+        cImg.data[i] = Math.round(clamp(250 + brushed * 0.45 + patina * 0.35, 224, 255)); cImg.data[i + 1] = Math.round(clamp(206 + brushed * 0.65 + patina * 0.55, 174, 232)); cImg.data[i + 2] = Math.round(clamp(88 + brushed * 0.40 + patina * 0.45, 58, 132)); cImg.data[i + 3] = 255;
         const microPit = Math.max(0, Math.sin(x * 1.12 + y * 0.77) * Math.sin(y * 1.38 - x * 0.58) - 0.68) * 2.8;
-        const bumpVal = Math.round(clamp(134 + brushed * 1.6 - microPit * 38 + fine * 16, 20, 245));
-        bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bumpVal; bImg.data[i + 3] = 255;
-
-        const roughVal = Math.round(clamp(54 + microPit * 65 + Math.abs(fine) * 26 - brushed * 0.5, 36, 165));
-        rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = roughVal; rImg.data[i + 3] = 255;
-
-        const metVal = Math.round(clamp(242 - microPit * 32 + fine * 8, 185, 252));
-        mImg.data[i] = mImg.data[i + 1] = mImg.data[i + 2] = metVal; mImg.data[i + 3] = 255;
+        bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = Math.round(clamp(134 + brushed * 1.6 - microPit * 38 + fine * 16, 20, 245)); bImg.data[i + 3] = 255;
+        rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = Math.round(clamp(54 + microPit * 65 + Math.abs(fine) * 26 - brushed * 0.5, 36, 165)); rImg.data[i + 3] = 255;
+        mImg.data[i] = mImg.data[i + 1] = mImg.data[i + 2] = Math.round(clamp(242 - microPit * 32 + fine * 8, 185, 252)); mImg.data[i + 3] = 255;
       }
     }
-
     cCtx.putImageData(cImg, 0, 0); bCtx.putImageData(bImg, 0, 0); rCtx.putImageData(rImg, 0, 0); mCtx.putImageData(mImg, 0, 0);
-
-    for (let i = 0; i < 190; i++) {
-      const x = rand() * size, y = rand() * size;
-      const ang = (rand() - 0.5) * 0.55 + (rand() > 0.72 ? (rand() - 0.5) * 2.1 : 0);
-      const len = 5 + rand() * 28;
-      const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
-
-      cCtx.strokeStyle = rand() > 0.35 ? 'rgba(255,244,195,0.65)' : 'rgba(182,132,38,0.55)';
-      cCtx.lineWidth = 0.6 + rand() * 0.9;
-      cCtx.beginPath(); cCtx.moveTo(x, y); cCtx.lineTo(x2, y2); cCtx.stroke();
-
-      bCtx.strokeStyle = 'rgba(16,16,16,0.92)'; bCtx.lineWidth = 1.1 + rand() * 0.85;
-      bCtx.beginPath(); bCtx.moveTo(x, y); bCtx.lineTo(x2, y2); bCtx.stroke();
-      bCtx.strokeStyle = 'rgba(255,255,255,0.82)'; bCtx.lineWidth = 0.7;
-      bCtx.beginPath(); bCtx.moveTo(x, y + 1.1); bCtx.lineTo(x2, y2 + 1.1); bCtx.stroke();
-
-      rCtx.strokeStyle = 'rgba(175,175,175,0.72)'; rCtx.lineWidth = 1.0;
-      rCtx.beginPath(); rCtx.moveTo(x, y); rCtx.lineTo(x2, y2); rCtx.stroke();
-
-      mCtx.strokeStyle = 'rgba(205,205,205,0.65)'; mCtx.lineWidth = 0.9;
-      mCtx.beginPath(); mCtx.moveTo(x, y); mCtx.lineTo(x2, y2); mCtx.stroke();
-    }
-
     const mkTex = (canvas, isSRGB) => {
-      const t = new THREE.CanvasTexture(canvas);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-      t.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      t.needsUpdate = true;
-      return t;
+      const t = new THREE.CanvasTexture(canvas); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true;
+      t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; return t;
     };
     DRAW_GOLD_TEXTURES = { map: mkTex(cCan, true), bump: mkTex(bCan, false), rough: mkTex(rCan, false), metal: mkTex(mCan, false) };
     return DRAW_GOLD_TEXTURES;
@@ -628,54 +542,34 @@
   let DRAW_ROPE_TEXTURES = null;
   function getDrawingRopeTextures() {
     if (DRAW_ROPE_TEXTURES) return DRAW_ROPE_TEXTURES;
-    const size = 192;
-    const cCan = document.createElement('canvas'), bCan = document.createElement('canvas');
+    const size = 192, cCan = document.createElement('canvas'), bCan = document.createElement('canvas');
     cCan.width = cCan.height = bCan.width = bCan.height = size;
-    const cCtx = cCan.getContext('2d'), bCtx = bCan.getContext('2d');
-    const cImg = cCtx.createImageData(size, size), bImg = bCtx.createImageData(size, size);
-    let seed = 0x1a2b3c4d;
-    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const i = (y * size + x) * 4, u = x / size, v = y / size;
-        const strandCrest = Math.pow(0.5 + 0.5 * Math.sin((u * 3.0 + v * 3.0) * Math.PI * 2), 0.7);
-        const subYarn = 0.5 + 0.5 * Math.sin((u * 18.0 - v * 6.0) * Math.PI * 2);
-        const fuzz = (rand() - 0.5) * 22;
-        const baseShade = 108 + strandCrest * 98 + subYarn * 24 + fuzz;
-        cImg.data[i] = Math.round(clamp(baseShade * 1.06, 40, 245));
-        cImg.data[i + 1] = Math.round(clamp(baseShade * 0.87, 30, 215));
-        cImg.data[i + 2] = Math.round(clamp(baseShade * 0.58, 20, 165));
-        cImg.data[i + 3] = 255;
-        bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = Math.round(clamp(40 + strandCrest * 170 + subYarn * 32 + fuzz, 0, 255));
-        bImg.data[i + 3] = 255;
-      }
+    const cCtx = cCan.getContext('2d'), bCtx = bCan.getContext('2d'), cImg = cCtx.createImageData(size, size), bImg = bCtx.createImageData(size, size);
+    let seed = 0x1a2b3c4d; const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4, u = x / size, v = y / size;
+      const strandCrest = Math.pow(0.5 + 0.5 * Math.sin((u * 3.0 + v * 3.0) * Math.PI * 2), 0.7), subYarn = 0.5 + 0.5 * Math.sin((u * 18.0 - v * 6.0) * Math.PI * 2), fuzz = (rand() - 0.5) * 22;
+      const baseShade = 108 + strandCrest * 98 + subYarn * 24 + fuzz;
+      cImg.data[i] = Math.round(clamp(baseShade * 1.06, 40, 245)); cImg.data[i + 1] = Math.round(clamp(baseShade * 0.87, 30, 215)); cImg.data[i + 2] = Math.round(clamp(baseShade * 0.58, 20, 165)); cImg.data[i + 3] = 255;
+      bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = Math.round(clamp(40 + strandCrest * 170 + subYarn * 32 + fuzz, 0, 255)); bImg.data[i + 3] = 255;
     }
     cCtx.putImageData(cImg, 0, 0); bCtx.putImageData(bImg, 0, 0);
     const map = new THREE.CanvasTexture(cCan), bump = new THREE.CanvasTexture(bCan);
     for (const t of [map, bump]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; }
     map.colorSpace = THREE.SRGBColorSpace; bump.colorSpace = THREE.NoColorSpace;
-    DRAW_ROPE_TEXTURES = { map, bump };
-    return DRAW_ROPE_TEXTURES;
+    DRAW_ROPE_TEXTURES = { map, bump }; return DRAW_ROPE_TEXTURES;
   }
 
   let SMOKE_PUFF_TEX = null;
   function getSmokePuffTexture() {
     if (SMOKE_PUFF_TEX) return SMOKE_PUFF_TEX;
-    const size = 128, cv = document.createElement('canvas');
-    cv.width = cv.height = size;
-    const ctx = cv.getContext('2d');
+    const size = 128, cv = document.createElement('canvas'); cv.width = cv.height = size; const ctx = cv.getContext('2d');
     for (const [bx, by, br, alpha] of [[64, 64, 54, 0.55], [50, 56, 36, 0.35], [78, 58, 34, 0.32], [62, 76, 34, 0.30]]) {
       const gr = ctx.createRadialGradient(bx, by, 2, bx, by, br);
-      gr.addColorStop(0, `rgba(255,255,255,${alpha})`);
-      gr.addColorStop(0.45, `rgba(230,236,245,${alpha * 0.65})`);
-      gr.addColorStop(1, 'rgba(200,210,225,0)');
-      ctx.fillStyle = gr;
-      ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+      gr.addColorStop(0, `rgba(255,255,255,${alpha})`); gr.addColorStop(0.45, `rgba(230,236,245,${alpha * 0.65})`); gr.addColorStop(1, 'rgba(200,210,225,0)');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
     }
-    SMOKE_PUFF_TEX = new THREE.CanvasTexture(cv);
-    SMOKE_PUFF_TEX.colorSpace = THREE.SRGBColorSpace;
-    return SMOKE_PUFF_TEX;
+    SMOKE_PUFF_TEX = new THREE.CanvasTexture(cv); SMOKE_PUFF_TEX.colorSpace = THREE.SRGBColorSpace; return SMOKE_PUFF_TEX;
   }
 
   function makeGlassRimMaterial(tintHex) {
@@ -688,59 +582,34 @@
   }
 
   function scaleGeometryUVs(geo, repU, repV) {
-    const uv = geo?.attributes?.uv;
-    if (!uv) return;
-    const arr = uv.array;
+    const uv = geo?.attributes?.uv; if (!uv) return; const arr = uv.array;
     for (let i = 0; i < arr.length; i += 2) { arr[i] *= repU; arr[i + 1] *= repV; }
     uv.needsUpdate = true;
   }
 
   const LIGHT_POOL = [];
-  function ensureLightPool() {
-    if (LIGHT_POOL.length) return;
-    for (let i = 0; i < 3; i++) {
-      const pl = new THREE.PointLight(0x7ef7d4, 0, 2.6, 1.8);
-      pl.userData.inUse = false;
-      APP.scene.add(pl);
-      LIGHT_POOL.push(pl);
-    }
-  }
-  function acquirePooledLight(colorObj) {
-    ensureLightPool();
-    const free = LIGHT_POOL.find((l) => !l.userData.inUse);
-    if (!free) return null;
-    free.userData.inUse = true; free.color.copy(colorObj); free.intensity = 1.35;
-    return free;
-  }
-  function releasePooledLight(pl) {
-    if (!pl) return;
-    pl.intensity = 0; pl.userData.inUse = false;
-  }
+  function ensureLightPool() { if (LIGHT_POOL.length) return; for (let i = 0; i < 3; i++) { const pl = new THREE.PointLight(0x7ef7d4, 0, 2.6, 1.8); pl.userData.inUse = false; APP.scene.add(pl); LIGHT_POOL.push(pl); } }
+  function acquirePooledLight(colorObj) { ensureLightPool(); const free = LIGHT_POOL.find((l) => !l.userData.inUse); if (!free) return null; free.userData.inUse = true; free.color.copy(colorObj); free.intensity = 1.35; return free; }
+  function releasePooledLight(pl) { if (!pl) return; pl.intensity = 0; pl.userData.inUse = false; }
 
   function buildStrokeVisuals(style, hexColor, radius) {
     const grp = new THREE.Group(), colorObj = new THREE.Color(hexColor), disposables = [];
     let mat = null, mesh = null, secondaryMesh = null, pooledLight = null;
-
     if (style === 'metal') {
-      const base = getDrawingGoldTextures();
-      const tint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xffffff) : new THREE.Color(0xffffff).lerp(colorObj, 0.62);
+      const base = getDrawingGoldTextures(), tint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xffffff) : new THREE.Color(0xffffff).lerp(colorObj, 0.62);
       mat = new THREE.MeshPhysicalMaterial({ color: tint, map: base.map, bumpMap: base.bump, bumpScale: 0.014, roughnessMap: base.rough, roughness: 1.0, metalnessMap: base.metal, metalness: 0.92, clearcoat: 0.28, clearcoatRoughness: 0.18, envMapIntensity: 1.75 });
-      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; mesh.castShadow = true; mesh.receiveShadow = true;
-      grp.add(mesh); disposables.push(mat);
+      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; grp.add(mesh); disposables.push(mat);
     } else if (style === 'rope') {
-      const base = getDrawingRopeTextures();
-      const tint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xf6efe4) : new THREE.Color(0xf6efe4).lerp(colorObj, 0.45);
+      const base = getDrawingRopeTextures(), tint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xf6efe4) : new THREE.Color(0xf6efe4).lerp(colorObj, 0.45);
       mat = new THREE.MeshPhysicalMaterial({ color: tint, map: base.map, bumpMap: base.bump, bumpScale: 0.016, roughness: 0.90, metalness: 0.0, sheen: 0.65, sheenRoughness: 0.85, sheenColor: new THREE.Color(0xfff5e4) });
-      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; mesh.castShadow = true; mesh.receiveShadow = true;
-      grp.add(mesh); disposables.push(mat);
+      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; grp.add(mesh); disposables.push(mat);
     } else if (style === 'light') {
       const coreColor = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xffdf70) : colorObj;
       mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: coreColor, emissiveIntensity: 2.6, roughness: 0.14, metalness: 0.05, toneMapped: false });
       mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; grp.add(mesh);
       const haloMat = new THREE.MeshBasicMaterial({ color: coreColor, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false });
       secondaryMesh = new THREE.Mesh(new THREE.BufferGeometry(), haloMat); secondaryMesh.visible = false; grp.add(secondaryMesh);
-      pooledLight = acquirePooledLight(coreColor);
-      disposables.push(mat, haloMat);
+      pooledLight = acquirePooledLight(coreColor); disposables.push(mat, haloMat);
     } else if (style === 'glass') {
       const glassTint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xdcf5ff) : colorObj;
       mat = new THREE.MeshPhysicalMaterial({ color: glassTint, transparent: true, opacity: 0.36, roughness: 0.04, metalness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.02, ior: 1.52, reflectivity: 1.0, envMapIntensity: 2.3, depthWrite: false });
@@ -749,38 +618,29 @@
       secondaryMesh = new THREE.Mesh(new THREE.BufferGeometry(), rimMat); secondaryMesh.visible = false; secondaryMesh.renderOrder = 5; grp.add(secondaryMesh);
       disposables.push(mat, rimMat);
     } else if (style === 'smoke') {
-      const puffTex = getSmokePuffTexture();
-      const smokeCol = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xdbe3ec) : colorObj.clone().lerp(new THREE.Color(0xdbe3ec), 0.45);
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(900 * 3), 3));
-      geo.setDrawRange(0, 0);
+      const puffTex = getSmokePuffTexture(), smokeCol = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xdbe3ec) : colorObj.clone().lerp(new THREE.Color(0xdbe3ec), 0.45);
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(900 * 3), 3)); geo.setDrawRange(0, 0);
       mat = new THREE.PointsMaterial({ color: smokeCol, map: puffTex, size: Math.max(0.055, radius * 5.2), sizeAttenuation: true, transparent: true, opacity: 0.68, depthWrite: false });
-      mesh = new THREE.Points(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 6; grp.add(mesh);
-      disposables.push(mat);
+      mesh = new THREE.Points(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 6; grp.add(mesh); disposables.push(mat);
     }
     return { grp, mesh, secondaryMesh, mat, pooledLight, disposables };
   }
 
   // ====================================================================
-  // 3. VERLET ROPE SOFT-BODY ONLY (Rigidbodies handled by index.html cannon-es)
+  // 3. VERLET ROPE SOFT-BODY ONLY
   // ====================================================================
-  const _ropeHit = { point: new V3(), normal: new V3(), pen: 0 };
-  const _ropeBox = new THREE.Box3();
-  const _ropeClosest = new V3();
-
+  const _ropeHit = { point: new V3(), normal: new V3(), pen: 0 }, _ropeBox = new THREE.Box3(), _ropeClosest = new V3();
   function isSolidForRope(ent) {
-    if (!ent || !ent.group?.parent || ent.group.visible === false) return false;
-    if (ent._drawingInProgress || ent._drawingLocked || ent._noHandCollision) return false;
+    if (!ent || !ent.group?.parent || ent.group.visible === false || ent._drawingInProgress || ent._drawingLocked || ent._noHandCollision) return false;
     const cat = ent.category || '';
-    if (cat === 'world_fx' || cat === 'portal' || cat === 'sign' || cat === 'fluid' || cat === 'fluid_pool' || cat === 'cloth') return false;
+    if (['world_fx', 'portal', 'sign', 'fluid', 'fluid_pool', 'cloth'].includes(cat)) return false;
     if (ent.meta?.brushStyle === 'smoke' || ent.meta?.verletRope) return false;
     return true;
   }
-
   function queryRopeFloorAndPlanes(ptW, radius, outHit) {
-    let bestPen = 0;
-    const bestPt = new V3(), bestN = new V3();
-    if (ptW.y < radius) { bestPen = radius - ptW.y; bestPt.set(ptW.x, 0, ptW.z); bestN.set(0, 1, 0); }
+    let bestPen = 0; const bestPt = new V3(), bestN = new V3();
+    const fy = APP.getFloorYAt ? APP.getFloorYAt(ptW.x, ptW.z) : 0;
+    if (ptW.y < fy + radius) { bestPen = (fy + radius) - ptW.y; bestPt.set(ptW.x, fy, ptW.z); bestN.set(0, 1, 0); }
     const T = APP.TABLE;
     if (T && ptW.x >= T.minX - radius && ptW.x <= T.maxX + radius && ptW.z >= T.minZ - radius && ptW.z <= T.maxZ + radius) {
       const dy = ptW.y - T.topY;
@@ -793,49 +653,30 @@
       }
     }
     if (bestPen <= 0) return false;
-    outHit.pen = bestPen; outHit.point.copy(bestPt); outHit.normal.copy(bestN);
-    return true;
+    outHit.pen = bestPen; outHit.point.copy(bestPt); outHit.normal.copy(bestN); return true;
   }
-
   function testRopeEntityFallback(ptW, rad, ent, outHit) {
     if (typeof APP.bvh?.testMeshContactFast === 'function') return APP.bvh.testMeshContactFast(ptW, rad, ent, outHit, true);
-    _ropeBox.setFromObject(ent.group);
-    if (_ropeBox.isEmpty()) return false;
-    _ropeBox.clampPoint(ptW, _ropeClosest);
-    const dSq = ptW.distanceToSquared(_ropeClosest);
-    if (dSq >= rad * rad) return false;
-    const d = Math.sqrt(dSq);
-    outHit.pen = rad - d; outHit.point.copy(_ropeClosest);
-    if (d > 1e-5) outHit.normal.subVectors(ptW, _ropeClosest).divideScalar(d);
-    else outHit.normal.set(0, 1, 0);
+    _ropeBox.setFromObject(ent.group); if (_ropeBox.isEmpty()) return false;
+    _ropeBox.clampPoint(ptW, _ropeClosest); const dSq = ptW.distanceToSquared(_ropeClosest); if (dSq >= rad * rad) return false;
+    const d = Math.sqrt(dSq); outHit.pen = rad - d; outHit.point.copy(_ropeClosest);
+    if (d > 1e-5) outHit.normal.subVectors(ptW, _ropeClosest).divideScalar(d); else outHit.normal.set(0, 1, 0);
     return true;
   }
-
   function stepVerletRope(ent, rope, solidEnts, dt) {
-    const nodes = rope.nodes, n = nodes.length;
-    if (n < 2) return;
-    const damp = 0.985, gravStep = -9.81 * dt * dt;
-    let pinnedIdx = -1;
-    const pinW = new V3();
-    if (ent.isHeld && ent.heldBy?.pos) {
-      pinW.copy(ent.heldBy.pos);
-      let bestD = Infinity;
-      for (let i = 0; i < n; i++) { const d = nodes[i].pos.distanceToSquared(pinW); if (d < bestD) { bestD = d; pinnedIdx = i; } }
-    }
+    const nodes = rope.nodes, n = nodes.length; if (n < 2) return;
+    const damp = 0.985, gravStep = -9.81 * dt * dt; let pinnedIdx = -1; const pinW = new V3();
+    if (ent.isHeld && ent.heldBy?.pos) { pinW.copy(ent.heldBy.pos); let bestD = Infinity; for (let i = 0; i < n; i++) { const d = nodes[i].pos.distanceToSquared(pinW); if (d < bestD) { bestD = d; pinnedIdx = i; } } }
     let maxMoveSq = 0;
     for (let i = 0; i < n; i++) {
-      const nd = nodes[i];
-      if (i === pinnedIdx) { nd.pos.copy(pinW); nd.prev.copy(pinW); continue; }
+      const nd = nodes[i]; if (i === pinnedIdx) { nd.pos.copy(pinW); nd.prev.copy(pinW); continue; }
       const vx = (nd.pos.x - nd.prev.x) * damp, vy = (nd.pos.y - nd.prev.y) * damp, vz = (nd.pos.z - nd.prev.z) * damp;
-      nd.prev.copy(nd.pos);
-      nd.pos.x += vx; nd.pos.y += vy + gravStep; nd.pos.z += vz;
-      maxMoveSq = Math.max(maxMoveSq, vx * vx + vy * vy + vz * vz);
+      nd.prev.copy(nd.pos); nd.pos.x += vx; nd.pos.y += vy + gravStep; nd.pos.z += vz; maxMoveSq = Math.max(maxMoveSq, vx * vx + vy * vy + vz * vz);
     }
     const segLens = rope.segLens, rad = rope.radius;
     for (let iter = 0; iter < 5; iter++) {
       for (let i = 0; i < n - 1; i++) {
-        const a = nodes[i].pos, b = nodes[i + 1].pos;
-        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        const a = nodes[i].pos, b = nodes[i + 1].pos, dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
         const dist = Math.hypot(dx, dy, dz) || 1e-5, diff = (dist - segLens[i]) / dist;
         if (i === pinnedIdx) { b.x -= dx * diff; b.y -= dy * diff; b.z -= dz * diff; }
         else if (i + 1 === pinnedIdx) { a.x += dx * diff; a.y += dy * diff; a.z += dz * diff; }
@@ -843,33 +684,26 @@
       }
       if (iter >= 3) {
         for (let i = 0; i < n; i++) {
-          if (i === pinnedIdx) continue;
-          const nd = nodes[i];
+          if (i === pinnedIdx) continue; const nd = nodes[i];
           let hit = queryRopeFloorAndPlanes(nd.pos, rad, _ropeHit), hitEnt = null, bestPen = hit ? _ropeHit.pen : 0;
           const bestN = hit ? _ropeHit.normal.clone() : new V3();
           for (let ci = 0; ci < solidEnts.length; ci++) {
-            const cEnt = solidEnts[ci];
-            if (cEnt === ent) continue;
-            if (testRopeEntityFallback(nd.pos, rad, cEnt, _ropeHit) && _ropeHit.pen > bestPen) {
-              bestPen = _ropeHit.pen; bestN.copy(_ropeHit.normal); hitEnt = cEnt; hit = true;
-            }
+            const cEnt = solidEnts[ci]; if (cEnt === ent) continue;
+            if (testRopeEntityFallback(nd.pos, rad, cEnt, _ropeHit) && _ropeHit.pen > bestPen) { bestPen = _ropeHit.pen; bestN.copy(_ropeHit.normal); hitEnt = cEnt; hit = true; }
           }
           if (hit && bestPen > 0) {
             const isDynHit = hitEnt && !hitEnt.meta?.isStatic && !hitEnt.isHeld && !hitEnt.heldBy && !!hitEnt.physics?.enabled;
             if (isDynHit && hitEnt.physics?.vel) { nd.pos.addScaledVector(bestN, bestPen * 0.72); hitEnt.physics.vel.addScaledVector(bestN, -0.18); }
             else nd.pos.addScaledVector(bestN, bestPen);
-            const vx = nd.pos.x - nd.prev.x, vy = nd.pos.y - nd.prev.y, vz = nd.pos.z - nd.prev.z;
-            const vn = vx * bestN.x + vy * bestN.y + vz * bestN.z;
+            const vx = nd.pos.x - nd.prev.x, vy = nd.pos.y - nd.prev.y, vz = nd.pos.z - nd.prev.z, vn = vx * bestN.x + vy * bestN.y + vz * bestN.z;
             nd.prev.set(nd.pos.x - (vx - vn * bestN.x) * 0.22, nd.pos.y - (vy - vn * bestN.y) * 0.22, nd.pos.z - (vz - vn * bestN.z) * 0.22);
           }
         }
       }
     }
     if (maxMoveSq > 1e-7 || pinnedIdx >= 0 || !rope.meshBuiltOnce) {
-      rope.meshBuiltOnce = true;
-      const center = new V3();
-      for (let i = 0; i < n; i++) center.add(nodes[i].pos);
-      center.multiplyScalar(1 / n);
+      rope.meshBuiltOnce = true; const center = new V3();
+      for (let i = 0; i < n; i++) center.add(nodes[i].pos); center.multiplyScalar(1 / n);
       ent.group.position.copy(center); ent.group.quaternion.identity();
       const curve = new THREE.CatmullRomCurve3(nodes.map((nd) => nd.pos.clone().sub(center)));
       const newGeo = new THREE.TubeGeometry(curve, Math.min(180, n * 5), rad, 10, false);
@@ -877,30 +711,23 @@
       rope.mesh.geometry.dispose(); rope.mesh.geometry = newGeo;
     }
   }
-
   function stepVerletRopesOnly(dt) {
     if (APP.chronos?.frozen) return;
-    const safeDt = clamp(dt || 0.016, 0.004, 0.035);
-    const entities = APP.entities || [];
-    const ropeEnts = [], solidEnts = [];
+    const safeDt = clamp(dt || 0.016, 0.004, 0.035), entities = APP.entities || [], ropeEnts = [], solidEnts = [];
     for (let i = 0; i < entities.length; i++) {
       if (entities[i]?.meta?.verletRope && entities[i].group?.parent) ropeEnts.push(entities[i]);
       else if (isSolidForRope(entities[i])) solidEnts.push(entities[i]);
     }
     for (let i = 0; i < ropeEnts.length; i++) stepVerletRope(ropeEnts[i], ropeEnts[i].meta.verletRope, solidEnts, safeDt);
   }
-
   function animateSmokeRibbons(elapsed) {
     for (const ent of vrDraw.strokes) {
-      const sm = ent?.meta?.smokeData;
-      if (!sm || !ent.group?.parent || !sm.count) continue;
-      const { basePositions, phases, count, geo, riseDrift } = sm;
-      const arr = geo.attributes.position.array;
-      const amp = 0.014 + Math.min(0.025, (ent.meta.brushRadius || 0.012) * 1.4);
-      const t = elapsed * 1.85;
+      const sm = ent?.meta?.smokeData; if (!sm || !ent.group?.parent || !sm.count) continue;
+      const { basePositions, phases, count, geo, riseDrift } = sm, arr = geo.attributes.position.array;
+      const amp = 0.014 + Math.min(0.025, (ent.meta.brushRadius || 0.012) * 1.4), t = elapsed * 1.85;
       for (let i = 0; i < count; i++) {
         const i3 = i * 3, ph = phases[i];
-        arr[i3]     = basePositions[i3]     + Math.sin(t + ph) * amp + Math.cos(t * 0.7 + ph * 1.7) * amp * 0.5;
+        arr[i3] = basePositions[i3] + Math.sin(t + ph) * amp + Math.cos(t * 0.7 + ph * 1.7) * amp * 0.5;
         arr[i3 + 1] = basePositions[i3 + 1] + Math.cos(t * 1.15 + ph * 1.3) * amp * 0.85 + riseDrift[i];
         arr[i3 + 2] = basePositions[i3 + 2] + Math.sin(t * 0.92 + ph * 2.1) * amp;
       }
@@ -912,15 +739,8 @@
   // 4. NATIVE 3D VR DRAWING TOOL
   // ====================================================================
   const vrDraw = {
-    enabled: false,
-    colorIdx: 0,
-    brushStyle: 'metal',
-    brushRadius: 0.012,
-    strokes: [],
-    activeByHand: new Map(),
-    sessionByHand: new Map(),
-    sessionEntities: new Map(),
-    nextSessionId: 1,
+    enabled: false, colorIdx: 0, brushStyle: 'metal', brushRadius: 0.012, strokes: [],
+    activeByHand: new Map(), sessionByHand: new Map(), sessionEntities: new Map(), nextSessionId: 1,
 
     getColor() { return DRAW_COLORS[this.colorIdx % DRAW_COLORS.length]; },
     getRadius() { return this.brushRadius; },
@@ -935,71 +755,43 @@
       if (typeof APP.setDrawingMode === 'function') { try { APP.setDrawingMode(this.enabled); } catch (_) {} }
       APP.ui?.toast?.('الرسم (' + this.getStyleMeta().short + '): ' + (this.enabled ? 'شغّال' : 'متوقف'), 2200);
     },
-
     startStroke(handKey, pt, sessionId = null) {
-      if (!sessionId) {
-        sessionId = 'draw-session-' + this.nextSessionId++;
-        this.sessionByHand.set(handKey, sessionId);
-        this.sessionEntities.set(sessionId, []);
-      }
-      const style = this.brushStyle || 'metal', radius = this.getRadius();
-      const vis = buildStrokeVisuals(style, this.getColor(), radius);
-      vis.grp.name = `VR_Stroke_${style}_${this.strokes.length + 1}`;
-      APP.scene.add(vis.grp);
-
+      if (!sessionId) { sessionId = 'draw-session-' + this.nextSessionId++; this.sessionByHand.set(handKey, sessionId); this.sessionEntities.set(sessionId, []); }
+      const style = this.brushStyle || 'metal', radius = this.getRadius(), vis = buildStrokeVisuals(style, this.getColor(), radius);
+      vis.grp.name = `VR_Stroke_${style}_${this.strokes.length + 1}`; APP.scene.add(vis.grp);
       const ent = APP.registerEntity ? APP.registerEntity(vis.grp, {
         name: vis.grp.name, category: 'drawing', isPen: false, grabbable: false, holdable: false, hasGravity: false,
         physics: { enabled: false, gravity: false, bounce: 0.28, friction: 0.68 }
       }) : { group: vis.grp, category: 'drawing', grabbable: false, holdable: false, physics: { enabled: false, gravity: false } };
-
-      ent.group = ent.group || vis.grp; ent.category = 'drawing';
-      ent.grabbable = false; ent.holdable = false;
+      ent.group = ent.group || vis.grp; ent.category = 'drawing'; ent.grabbable = false; ent.holdable = false;
       ent._drawingInProgress = true; ent._drawingLocked = true; ent._noHandCollision = true; ent._drawingSessionId = sessionId;
       ent.meta = Object.assign(ent.meta || {}, { brushStyle: style, brushRadius: radius, pooledLight: vis.pooledLight, isStatic: false, defaultGravity: false, defaultPhysicsEnabled: false });
-
-      if (style === 'smoke') {
-        ent.meta.smokeData = { geo: vis.mesh.geometry, basePositions: new Float32Array(900 * 3), phases: new Float32Array(900), riseDrift: new Float32Array(900), count: 0, max: 900 };
-      }
+      if (style === 'smoke') ent.meta.smokeData = { geo: vis.mesh.geometry, basePositions: new Float32Array(900 * 3), phases: new Float32Array(900), riseDrift: new Float32Array(900), count: 0, max: 900 };
       if (Array.isArray(APP.entities) && !APP.entities.includes(ent)) APP.entities.push(ent);
       if (!this.sessionEntities.has(sessionId)) this.sessionEntities.set(sessionId, []);
       this.sessionEntities.get(sessionId).push(ent);
-
       this.activeByHand.set(handKey, { style, group: vis.grp, mesh: vis.mesh, secondaryMesh: vis.secondaryMesh, mat: vis.mat, pooledLight: vis.pooledLight, ent, radius, points: [pt.clone()], sessionId });
       if (style === 'smoke') this._appendSmokePuffs(this.activeByHand.get(handKey), pt, radius);
     },
-
     _appendSmokePuffs(st, pt, radius) {
-      const sm = st.ent?.meta?.smokeData;
-      if (!sm || sm.count >= sm.max) return;
+      const sm = st.ent?.meta?.smokeData; if (!sm || sm.count >= sm.max) return;
       const spread = Math.max(0.015, radius * 1.45);
       for (let k = 0; k < 7 && sm.count < sm.max; k++) {
         const idx = sm.count++, i3 = idx * 3;
-        sm.basePositions[i3] = pt.x + (Math.random() - 0.5) * spread;
-        sm.basePositions[i3 + 1] = pt.y + (Math.random() - 0.5) * spread;
-        sm.basePositions[i3 + 2] = pt.z + (Math.random() - 0.5) * spread;
+        sm.basePositions[i3] = pt.x + (Math.random() - 0.5) * spread; sm.basePositions[i3 + 1] = pt.y + (Math.random() - 0.5) * spread; sm.basePositions[i3 + 2] = pt.z + (Math.random() - 0.5) * spread;
         sm.phases[idx] = Math.random() * Math.PI * 2; sm.riseDrift[idx] = 0;
-        sm.geo.attributes.position.array[i3] = sm.basePositions[i3];
-        sm.geo.attributes.position.array[i3 + 1] = sm.basePositions[i3 + 1];
-        sm.geo.attributes.position.array[i3 + 2] = sm.basePositions[i3 + 2];
+        sm.geo.attributes.position.array[i3] = sm.basePositions[i3]; sm.geo.attributes.position.array[i3 + 1] = sm.basePositions[i3 + 1]; sm.geo.attributes.position.array[i3 + 2] = sm.basePositions[i3 + 2];
       }
-      sm.geo.setDrawRange(0, sm.count);
-      sm.geo.attributes.position.needsUpdate = true;
+      sm.geo.setDrawRange(0, sm.count); sm.geo.attributes.position.needsUpdate = true;
     },
-
     extendStroke(handKey, pt) {
-      const st = this.activeByHand.get(handKey);
-      if (!st) return;
-      const last = st.points[st.points.length - 1];
-      const minStep = st.style === 'smoke' ? Math.max(0.008, st.radius * 0.8) : Math.max(0.0055, st.radius * 0.72);
+      const st = this.activeByHand.get(handKey); if (!st) return;
+      const last = st.points[st.points.length - 1], minStep = st.style === 'smoke' ? Math.max(0.008, st.radius * 0.8) : Math.max(0.0055, st.radius * 0.72);
       if (last.distanceTo(pt) < minStep) return;
       st.points.push(pt.clone());
-
       if (st.style === 'smoke') {
         this._appendSmokePuffs(st, pt, st.radius);
-        if (st.points.length >= 115) {
-          const tail = pt.clone(), sessionId = st.sessionId;
-          this.finishStroke(handKey, true); this.startStroke(handKey, tail, sessionId);
-        }
+        if (st.points.length >= 115) { const tail = pt.clone(), sessionId = st.sessionId; this.finishStroke(handKey, true); this.startStroke(handKey, tail, sessionId); }
         return;
       }
       if (st.points.length > 240) {
@@ -1009,36 +801,27 @@
         st.points = decimated;
       }
       if (st.points.length >= 2) {
-        const curve = new THREE.CatmullRomCurve3(st.points), segs = Math.min(180, st.points.length * 4);
-        const newGeo = new THREE.TubeGeometry(curve, segs, st.radius, 11, false);
+        const curve = new THREE.CatmullRomCurve3(st.points), segs = Math.min(180, st.points.length * 4), newGeo = new THREE.TubeGeometry(curve, segs, st.radius, 11, false);
         const scaleUnit = st.style === 'rope' ? Math.max(0.05, st.radius * 8.5) : 0.16;
         scaleGeometryUVs(newGeo, Math.max(0.06, curve.getLength() / scaleUnit), clamp((2 * Math.PI * st.radius) / scaleUnit, 0.35, 3.0));
         st.mesh.geometry.dispose(); st.mesh.geometry = newGeo; st.mesh.visible = true;
-        if (st.secondaryMesh) {
-          const haloGeo = new THREE.TubeGeometry(curve, segs, st.style === 'light' ? st.radius * 2.15 : st.radius * 1.04, 9, false);
-          st.secondaryMesh.geometry.dispose(); st.secondaryMesh.geometry = haloGeo; st.secondaryMesh.visible = true;
-        }
+        if (st.secondaryMesh) { const haloGeo = new THREE.TubeGeometry(curve, segs, st.style === 'light' ? st.radius * 2.15 : st.radius * 1.04, 9, false); st.secondaryMesh.geometry.dispose(); st.secondaryMesh.geometry = haloGeo; st.secondaryMesh.visible = true; }
         if (st.pooledLight) st.pooledLight.position.copy(st.points[Math.floor(st.points.length * 0.5)]);
         if (st.ent?.group?.userData) delete st.ent.group.userData._handCol;
       }
     },
-
     finishStroke(handKey, keepSession = false) {
-      const st = this.activeByHand.get(handKey);
-      this.activeByHand.delete(handKey);
+      const st = this.activeByHand.get(handKey); this.activeByHand.delete(handKey);
       const sessionId = st?.sessionId || this.sessionByHand.get(handKey);
-
       if (st) {
         if (st.points.length < 2) {
           if (st.pooledLight) releasePooledLight(st.pooledLight);
           if (APP.removeEntity && st.ent?.id) APP.removeEntity(st.ent, false);
           else { st.mesh.geometry?.dispose(); st.secondaryMesh?.geometry?.dispose(); st.mat?.dispose(); if (st.group.parent) st.group.parent.remove(st.group); }
-          const list = this.sessionEntities.get(sessionId);
-          if (list) { const idx = list.indexOf(st.ent); if (idx >= 0) list.splice(idx, 1); }
+          const list = this.sessionEntities.get(sessionId); if (list) { const idx = list.indexOf(st.ent); if (idx >= 0) list.splice(idx, 1); }
         } else {
           if (st.style !== 'smoke') {
-            const box = new THREE.Box3().setFromObject(st.group), center = new V3();
-            box.getCenter(center);
+            const box = new THREE.Box3().setFromObject(st.group), center = new V3(); box.getCenter(center);
             st.mesh.geometry.translate(-center.x, -center.y, -center.z);
             if (st.secondaryMesh) st.secondaryMesh.geometry.translate(-center.x, -center.y, -center.z);
             st.group.position.copy(center); st.group.updateMatrixWorld(true);
@@ -1056,45 +839,36 @@
               center.divideScalar(sm.count);
               for (let i = 0; i < sm.count; i++) {
                 sm.basePositions[i * 3] -= center.x; sm.basePositions[i * 3 + 1] -= center.y; sm.basePositions[i * 3 + 2] -= center.z;
-                sm.geo.attributes.position.array[i * 3] = sm.basePositions[i * 3];
-                sm.geo.attributes.position.array[i * 3 + 1] = sm.basePositions[i * 3 + 1];
-                sm.geo.attributes.position.array[i * 3 + 2] = sm.basePositions[i * 3 + 2];
+                sm.geo.attributes.position.array[i * 3] = sm.basePositions[i * 3]; sm.geo.attributes.position.array[i * 3 + 1] = sm.basePositions[i * 3 + 1]; sm.geo.attributes.position.array[i * 3 + 2] = sm.basePositions[i * 3 + 2];
               }
-              sm.geo.attributes.position.needsUpdate = true;
-              st.group.position.copy(center); st.group.updateMatrixWorld(true);
+              sm.geo.attributes.position.needsUpdate = true; st.group.position.copy(center); st.group.updateMatrixWorld(true);
             }
           }
           if (st.ent.group?.userData) { delete st.ent.group.userData._handCol; delete st.ent.group.userData._geoLocal; delete st.ent.group.userData._boundsCache; }
           if (!this.strokes.includes(st.ent)) this.strokes.push(st.ent);
         }
       }
-
       if (!keepSession && sessionId) {
         const makeDynamic = !!APP.drawingGravity;
         for (const ent of this.sessionEntities.get(sessionId) || []) {
           const style = ent.meta?.brushStyle || 'metal';
           ent._drawingInProgress = false; ent._drawingLocked = false; ent._noHandCollision = false;
           if (style === 'smoke') {
-            ent.grabbable = false; ent.holdable = false; ent.meta.isStatic = false;
-            ent.meta.defaultGravity = false; ent.meta.defaultPhysicsEnabled = false;
+            ent.grabbable = false; ent.holdable = false; ent.meta.isStatic = false; ent.meta.defaultGravity = false; ent.meta.defaultPhysicsEnabled = false;
             if (ent.physics) { ent.physics.enabled = false; ent.physics.gravity = false; }
             continue;
           }
-          ent.grabbable = true; ent.holdable = false; ent.meta.isStatic = !makeDynamic;
-          ent.meta.defaultGravity = makeDynamic; ent.meta.defaultPhysicsEnabled = true;
+          ent.grabbable = true; ent.holdable = false; ent.meta.isStatic = !makeDynamic; ent.meta.defaultGravity = makeDynamic; ent.meta.defaultPhysicsEnabled = true;
           if (style === 'rope' && makeDynamic && ent.meta.worldPoints?.length >= 2) {
             const curve = new THREE.CatmullRomCurve3(ent.meta.worldPoints);
             const nodeCount = clamp(Math.round(Math.max(0.08, curve.getLength()) / 0.045) + 1, 6, 26), nodes = [];
             for (let i = 0; i < nodeCount; i++) { const p = curve.getPoint(i / (nodeCount - 1)); nodes.push({ pos: p.clone(), prev: p.clone() }); }
-            const segLens = [];
-            for (let i = 0; i < nodeCount - 1; i++) segLens.push(nodes[i].pos.distanceTo(nodes[i + 1].pos));
+            const segLens = []; for (let i = 0; i < nodeCount - 1; i++) segLens.push(nodes[i].pos.distanceTo(nodes[i + 1].pos));
             let meshRef = null; ent.group.traverse((c) => { if (!meshRef && c.isMesh) meshRef = c; });
             ent.meta.verletRope = { nodes, segLens, radius: ent.meta.brushRadius || 0.012, mesh: meshRef, meshBuiltOnce: true };
-            ent.hasGravity = false; ent.meta.defaultGravity = false; ent.meta.defaultPhysicsEnabled = false;
-            ent.physics.enabled = false; ent.physics.gravity = false;
+            ent.hasGravity = false; ent.meta.defaultGravity = false; ent.meta.defaultPhysicsEnabled = false; ent.physics.enabled = false; ent.physics.gravity = false;
           } else {
-            const r = ent.meta.brushRadius || 0.012, L = ent.meta.strokeLength || 0.25;
-            const density = style === 'metal' ? 6800 : (style === 'glass' ? 2400 : 1200);
+            const r = ent.meta.brushRadius || 0.012, L = ent.meta.strokeLength || 0.25, density = style === 'metal' ? 6800 : (style === 'glass' ? 2400 : 1200);
             ent.hasGravity = makeDynamic; ent.physics.enabled = true; ent.physics.gravity = makeDynamic;
             ent.physics.mass = makeDynamic ? clamp(0.28 + Math.PI * r * r * L * density, 0.28, 9.0) : 0;
             ent.physics.bounce = style === 'glass' ? 0.34 : 0.22; ent.physics.friction = 0.68;
@@ -1102,11 +876,9 @@
             APP.rebuildEntityPhysics?.(ent);
           }
         }
-        this.sessionEntities.delete(sessionId); this.sessionByHand.delete(handKey);
-        APP._drawingGrabBlockUntil = Date.now() + 260;
+        this.sessionEntities.delete(sessionId); this.sessionByHand.delete(handKey); APP._drawingGrabBlockUntil = Date.now() + 260;
       }
     },
-
     undo() {
       const last = this.strokes.pop();
       if (last) {
@@ -1116,7 +888,6 @@
         APP.ui?.toast?.('تم التراجع عن آخر رسم.', 1600);
       } else { try { APP.undoDrawing?.(); } catch (_) {} }
     },
-
     clearAll() {
       for (const hk of Array.from(this.activeByHand.keys())) this.finishStroke(hk, false);
       while (this.strokes.length) {
@@ -1129,7 +900,6 @@
       try { APP.clearDrawings?.(); } catch (_) {}
       APP.ui?.toast?.('تم مسح الرسومات.', 1600);
     },
-
     spawnPen() {
       if (typeof APP.executeCommand === 'function') { try { APP.executeCommand('make a pen', 'vr_menu'); return; } catch (_) {} }
       const penG = new THREE.Group(); penG.name = 'VR_3D_Pen';
@@ -1140,43 +910,28 @@
       APP.scene.add(penG);
       APP.registerEntity?.(penG, { name: 'قلم ثلاثي الأبعاد', category: 'tool', isPen: true, grabbable: true, holdable: true, snapToHand: true, physics: { enabled: false } });
     },
-
     hasAnyHeldObject() {
-      for (const ent of APP.entities || []) {
-        if (ent && (ent.isHeld || ent.isGrabbed || ent.heldBy || ent.grabbedBy || ent.holder || ent.grabHand || ent.attachedHandKey)) return true;
-      }
-      for (const [hk, hand] of Object.entries(APP.hands || {})) {
-        if (findHeldEntityForHand(hk, hand)) return true;
-      }
+      for (const ent of APP.entities || []) if (ent && (ent.isHeld || ent.isGrabbed || ent.heldBy || ent.grabbedBy || ent.holder || ent.grabHand || ent.attachedHandKey)) return true;
+      for (const [hk, hand] of Object.entries(APP.hands || {})) if (findHeldEntityForHand(hk, hand)) return true;
       return false;
     },
-
     update(isMenuBlockedFn, dt, elapsed) {
-      APP._drawingHands = APP._drawingHands || new Set();
-      APP._drawingHands.clear();
-      animateSmokeRibbons(elapsed || performance.now() * 0.001);
-      stepVerletRopesOnly(dt || 0.016);
-      for (const ent of this.strokes) {
-        if (ent?.meta?.pooledLight && ent.group?.parent) ent.meta.pooledLight.position.copy(ent.group.position);
-      }
+      APP._drawingHands = APP._drawingHands || new Set(); APP._drawingHands.clear();
+      animateSmokeRibbons(elapsed || performance.now() * 0.001); stepVerletRopesOnly(dt || 0.016);
+      for (const ent of this.strokes) if (ent?.meta?.pooledLight && ent.group?.parent) ent.meta.pooledLight.position.copy(ent.group.position);
       if (!this.enabled) return;
       const objectIsHeld = this.hasAnyHeldObject();
       for (const [hk, hand] of Object.entries(APP.hands || {})) {
         if (!hand || !hand.active || (isMenuBlockedFn && isMenuBlockedFn(hk))) { this.finishStroke(hk, false); continue; }
-        const raw = getRawHandState(hk, hand);
-        const drawingNow = !objectIsHeld && (hand.isHand ? raw.pinch : raw.trig);
+        const raw = getRawHandState(hk, hand), drawingNow = !objectIsHeld && (hand.isHand ? raw.pinch : raw.trig);
         let tipPt = null;
         if (hand.isHand && hand.fingerTips?.index) tipPt = hand.fingerTips.index;
         else if (hand.rayOrigin && hand.rayDir) tipPt = hand.rayOrigin.clone().addScaledVector(hand.rayDir.clone().normalize(), hk === 'dhand' ? 0.65 : 0.06);
         else if (hand.pos) tipPt = hand.pos;
-
         if (drawingNow && tipPt) {
           APP._drawingHands.add(hk);
-          if (!this.activeByHand.has(hk)) this.startStroke(hk, tipPt);
-          else this.extendStroke(hk, tipPt);
-        } else {
-          this.finishStroke(hk, false);
-        }
+          if (!this.activeByHand.has(hk)) this.startStroke(hk, tipPt); else this.extendStroke(hk, tipPt);
+        } else this.finishStroke(hk, false);
       }
     }
   };
@@ -1194,35 +949,24 @@
     { id: 'optics',  label: '✨ المنظر', title: '✨ تغيير الجو والمنظر',      accent: '#a78bfa', fill: '#5b21b6' },
     { id: 'pins',    label: '⚡ أدوات',  title: '⚡ أدواتي السريعة والذكاء',  accent: '#fbbf24', fill: '#92400e' }
   ];
-
-  const UI_STATE = {
-    activeMini: null,
-    pinsPage: 0,
-    dofOn: true,
-    motionBlurOn: true,
-    smokeOn: true
-  };
-
+  const UI_STATE = { activeMini: null, pinsPage: 0, dofOn: true, motionBlurOn: true, smokeOn: true };
   function getPinnedList() {
     if (typeof APP.getPinnedAbilities === 'function') return APP.getPinnedAbilities();
     if (APP.abilities instanceof Map) return Array.from(APP.abilities.values()).filter((a) => a && a.pin);
     return [];
   }
-
   function applyLegacyDockState() {
     for (const id of ['inst4-hud', 'inst1-portal-splat-hud', 'wxr-env-picker-btn', 'wxr-realism-toggle-btn']) {
-      const el = document.getElementById(id);
-      if (el) el.classList.add('nxr-docked-hidden');
+      const el = document.getElementById(id); if (el) el.classList.add('nxr-docked-hidden');
     }
   }
 
   // ====================================================================
-  // 6. UNIFIED KID-FRIENDLY TOYBOX 3D TOOLBAR + EDIT / IK / ANIM INTERACTIONS
+  // 6. NON-SHAKY 3D TOOLBAR + POINTER-SELECT EDIT MODE + DELETE SELECTED
   // ====================================================================
   function injectToolbarCSS() {
     if (document.getElementById('wxrmr-tb-css')) return;
-    const style = document.createElement('style');
-    style.id = 'wxrmr-tb-css';
+    const style = document.createElement('style'); style.id = 'wxrmr-tb-css';
     style.textContent = [
       '.nxr-docked-hidden{display:none !important;opacity:0 !important;pointer-events:none !important;}',
       '#bottom-hud-mount{width:min(96vw,880px);margin:0 auto;display:flex;flex-direction:column;gap:8px;direction:rtl;}',
@@ -1259,10 +1003,11 @@
     systemRoot.userData.skipRealism = true;
     APP.scene.add(systemRoot);
 
+    // Edit Mode Selection/Move Anchor Marker ONLY (no blue floor circle!)
     const anchorGroup = new THREE.Group();
     anchorGroup.visible = false; anchorGroup.userData.skipRealism = true;
-    const anchorCore = new THREE.Mesh(new THREE.SphereGeometry(0.030, 14, 14), new THREE.MeshBasicMaterial({ color: 0xf59e0b, depthTest: false, transparent: true, opacity: 0.95 }));
-    const anchorHalo = new THREE.Mesh(new THREE.RingGeometry(0.052, 0.072, 28), new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }));
+    const anchorCore = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 12), new THREE.MeshBasicMaterial({ color: 0xf59e0b, depthTest: false, transparent: true, opacity: 0.95 }));
+    const anchorHalo = new THREE.Mesh(new THREE.RingGeometry(0.048, 0.068, 24), new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }));
     anchorHalo.rotation.x = -Math.PI / 2;
     anchorCore.renderOrder = 999; anchorHalo.renderOrder = 999;
     anchorGroup.add(anchorCore, anchorHalo);
@@ -1292,12 +1037,8 @@
       if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
       else {
         const rr = Math.min(r, w * 0.5, h * 0.5);
-        ctx.moveTo(x + rr, y);
-        ctx.arcTo(x + w, y, x + w, y + h, rr);
-        ctx.arcTo(x + w, y + h, x, y + h, rr);
-        ctx.arcTo(x, y + h, x, y, rr);
-        ctx.arcTo(x, y, x + w, y, rr);
-        ctx.closePath();
+        ctx.moveTo(x + rr, y); ctx.arcTo(x + w, y, x + w, y + h, rr); ctx.arcTo(x + w, y + h, x, y + h, rr);
+        ctx.arcTo(x, y + h, x, y, rr); ctx.arcTo(x, y, x + w, y, rr); ctx.closePath();
       }
       if (fill) { ctx.fillStyle = fill; ctx.fill(); }
       if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineW; ctx.stroke(); }
@@ -1306,28 +1047,22 @@
     function drawText(ctx, text, x, y, align = 'center', maxW = null) {
       const str = String(text || '');
       ctx.direction = /[\u0600-\u06FF]/.test(str) ? 'rtl' : 'ltr';
-      ctx.textAlign = align;
-      ctx.textBaseline = 'middle';
-      if (maxW) ctx.fillText(str, x, y, maxW);
-      else ctx.fillText(str, x, y);
+      ctx.textAlign = align; ctx.textBaseline = 'middle';
+      if (maxW) ctx.fillText(str, x, y, maxW); else ctx.fillText(str, x, y);
     }
 
     function buildCornerHandle(side, W, H) {
-      const grp = new THREE.Group();
-      const s = side === 'L' ? -1 : 1;
+      const grp = new THREE.Group(), s = side === 'L' ? -1 : 1;
       grp.position.set(s * (W * 0.5 + 0.012), -H * 0.5 - 0.010, 0.012);
       const mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.72, metalness: 0.25, roughness: 0.28 });
       const pill = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.042, 6, 12), mat);
-      pill.renderOrder = 950;
-      pill.material.depthTest = false;
-      pill.rotation.z = s * 0.65;
+      pill.renderOrder = 950; pill.material.depthTest = false; pill.rotation.z = s * 0.65;
       const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false, colorWrite: false }));
       grp.add(pill, hitSphere);
       return { grp, mat, hitSphere };
     }
 
     const HOLO_UNIFORMS = { uTime: { value: 0 }, uTint: { value: new THREE.Color(0x38e8ff) } };
-
     function makeHoloMaterial(tex) {
       return new THREE.ShaderMaterial({
         uniforms: { map: { value: tex }, uTime: HOLO_UNIFORMS.uTime, uTint: HOLO_UNIFORMS.uTint },
@@ -1336,13 +1071,10 @@
           'uniform sampler2D map; uniform float uTime; uniform vec3 uTint; varying vec2 vUv;',
           'void main() {',
           '  vec4 c = texture2D(map, vUv);',
-          '  float scan = 0.90 + 0.10 * sin(vUv.y * 520.0 + uTime * 3.0);',
-          '  float flicker = 0.97 + 0.03 * sin(uTime * 41.0);',
-          '  float band = exp(-pow((vUv.y - fract(uTime * 0.10)) * 14.0, 2.0));',
           '  float edgeD = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));',
-          '  float rim = (1.0 - smoothstep(0.0, 0.030, edgeD)) * 0.85;',
-          '  vec3 rgb = c.rgb * scan * flicker + uTint * (band * 0.22 + rim + 0.035);',
-          '  float a = c.a * (0.90 + 0.10 * band) + rim * 0.55;',
+          '  float rim = (1.0 - smoothstep(0.0, 0.025, edgeD)) * 0.72;',
+          '  vec3 rgb = c.rgb + uTint * (rim + 0.025);',
+          '  float a = max(c.a, rim * 0.55);',
           '  gl_FragColor = vec4(rgb, clamp(a, 0.0, 1.0));',
           '  #include <colorspace_fragment>',
           '}'
@@ -1356,104 +1088,74 @@
       const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), makeHoloMaterial(tex));
-      screenMesh.renderOrder = 950;
-      screenMesh.material.depthTest = false;
+      screenMesh.renderOrder = 950; screenMesh.material.depthTest = false;
       const cursorRing = new THREE.Mesh(new THREE.RingGeometry(0.008, 0.014, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false }));
-      cursorRing.material.depthTest = false;
-      cursorRing.renderOrder = 999; cursorRing.visible = false;
+      cursorRing.material.depthTest = false; cursorRing.renderOrder = 999; cursorRing.visible = false;
       return { cv, ctx, tex, screenMesh, cursorRing, width, height, canvasW, canvasH };
     }
 
-    const MAIN_W = 0.62, MAIN_H = 0.27, MAIN_CW = 1024, MAIN_CH = 446;
-    const MINI_W = 0.60, MINI_H = 0.295, MINI_CW = 980, MINI_CH = 478;
-    const FOLLOW_DIST = 0.62, FOLLOW_DROP = 0.16, FOLLOW_MAX_YAW = 0.50;
+    // Comfortable distance (0.92m, never stuck to user's face!)
+    const MAIN_W = 0.66, MAIN_H = 0.285, MAIN_CW = 1024, MAIN_CH = 446;
+    const MINI_W = 0.64, MINI_H = 0.31, MINI_CW = 980, MINI_CH = 478;
+    const FOLLOW_DIST = 0.92, FOLLOW_DROP = 0.20, FOLLOW_MAX_YAW = 1.30; // ~75° deadzone so looking at buttons never triggers follow!
 
     const root = new THREE.Group();
-    root.name = 'NXR_Toybox_Toolbar';
-    root.visible = false;
-    root.userData.skipRealism = true;
+    root.name = 'NXR_Toybox_Toolbar'; root.visible = false; root.userData.skipRealism = true;
+    APP.scene.add(systemRoot);
     systemRoot.add(root);
 
-    const panelGroup = new THREE.Group();
-    root.add(panelGroup);
-
+    const panelGroup = new THREE.Group(); root.add(panelGroup);
     const mainSurf = makeCanvasSurface(MAIN_W, MAIN_H, MAIN_CW, MAIN_CH);
     mainSurf.screenMesh.position.z = 0.004; mainSurf.cursorRing.position.z = 0.008;
     panelGroup.add(mainSurf.screenMesh, mainSurf.cursorRing);
 
-    const cL = buildCornerHandle('L', MAIN_W, MAIN_H);
-    const cR = buildCornerHandle('R', MAIN_W, MAIN_H);
+    const cL = buildCornerHandle('L', MAIN_W, MAIN_H), cR = buildCornerHandle('R', MAIN_W, MAIN_H);
     panelGroup.add(cL.grp, cR.grp);
 
     const miniDrawerGroup = new THREE.Group();
     miniDrawerGroup.position.set(0, MAIN_H * 0.5 + MINI_H * 0.5 + 0.022, 0.008);
-    miniDrawerGroup.visible = false;
-    panelGroup.add(miniDrawerGroup);
+    miniDrawerGroup.visible = false; panelGroup.add(miniDrawerGroup);
 
     const miniSurf = makeCanvasSurface(MINI_W, MINI_H, MINI_CW, MINI_CH);
     miniSurf.screenMesh.position.z = 0.004; miniSurf.cursorRing.position.z = 0.008;
     miniDrawerGroup.add(miniSurf.screenMesh, miniSurf.cursorRing);
 
-    const orbGroup = new THREE.Group();
-    orbGroup.visible = false;
+    const orbGroup = new THREE.Group(); orbGroup.visible = false;
     const orbMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.044, 1), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x34d399, emissiveIntensity: 0.9, roughness: 0.2, depthTest: false }));
     orbMesh.renderOrder = 950;
     const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.005, 10, 32), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.9, depthTest: false }));
-    orbRing.renderOrder = 951;
-    orbGroup.add(orbMesh, orbRing);
-    root.add(orbGroup);
+    orbRing.renderOrder = 951; orbGroup.add(orbMesh, orbRing); root.add(orbGroup);
 
+    let _redrawDirty = false;
     const board = {
-      id: 'toybox_unified',
-      width: MAIN_W, height: MAIN_H, canvasW: MAIN_CW, canvasH: MAIN_CH,
+      id: 'toybox_unified', width: MAIN_W, height: MAIN_H, canvasW: MAIN_CW, canvasH: MAIN_CH,
       root, panelGroup, screenMesh: mainSurf.screenMesh, orbMesh, cL, cR,
       minimized: false, openAnim: 0, miniAnim: 0, placedOnce: false, followLock: false,
-      hoverCorner: null, lastActionAt: 0,
-      mainZones: [], miniZones: [],
-      hoveredMainId: null, hoveredMiniId: null,
-
-      addMainZone(zid, x, y, w, h, action, allowHold = false) {
-        board.mainZones.push({ id: zid, u0: x / MAIN_CW, u1: (x + w) / MAIN_CW, v0: 1 - (y + h) / MAIN_CH, v1: 1 - y / MAIN_CH, action, allowHold });
-      },
-      addMiniZone(zid, x, y, w, h, action, allowHold = false) {
-        board.miniZones.push({ id: zid, u0: x / MINI_CW, u1: (x + w) / MINI_CW, v0: 1 - (y + h) / MINI_CH, v1: 1 - y / MINI_CH, action, allowHold });
-      },
-      redraw() { drawMainToybox(); drawMiniToybox(); },
+      hoverCorner: null, lastActionAt: 0, mainZones: [], miniZones: [], hoveredMainId: null, hoveredMiniId: null,
+      addMainZone(zid, x, y, w, h, action, allowHold = false) { board.mainZones.push({ id: zid, u0: x / MAIN_CW, u1: (x + w) / MAIN_CW, v0: 1 - (y + h) / MAIN_CH, v1: 1 - y / MAIN_CH, action, allowHold }); },
+      addMiniZone(zid, x, y, w, h, action, allowHold = false) { board.miniZones.push({ id: zid, u0: x / MINI_CW, u1: (x + w) / MINI_CW, v0: 1 - (y + h) / MINI_CH, v1: 1 - y / MINI_CH, action, allowHold }); },
+      redraw() { _redrawDirty = true; },
+      flushRedraw() { if (!_redrawDirty) return; _redrawDirty = false; drawMainToybox(); drawMiniToybox(); },
       setOpen(show, placeFn) {
         root.visible = !!show;
-        if (show) {
-          board.openAnim = 0.05;
-          if (!board.placedOnce && typeof placeFn === 'function') { placeFn(board); board.placedOnce = true; }
-          board.redraw();
-        }
+        if (show) { board.openAnim = 0.05; if (!board.placedOnce && typeof placeFn === 'function') { placeFn(board); board.placedOnce = true; } _redrawDirty = true; board.flushRedraw(); }
         syncPokeTargets();
       },
-      setMinimized(val) {
-        board.minimized = !!val;
-        orbGroup.visible = board.minimized;
-        panelGroup.visible = !board.minimized;
-        if (!board.minimized) board.redraw();
-        syncPokeTargets();
-      }
+      setMinimized(val) { board.minimized = !!val; orbGroup.visible = board.minimized; panelGroup.visible = !board.minimized; if (!board.minimized) { _redrawDirty = true; board.flushRedraw(); } syncPokeTargets(); }
     };
 
+    // Fast zero-shadowBlur button painter (no CPU stall when hovering in VR!)
     function paintToyBtn(ctx, addZoneFn, hoveredId, id, x, y, w, h, label, opts = {}) {
       const isHov = hoveredId === id;
-      let fill = opts.fill || 'rgba(8, 44, 70, 0.78)', stroke = opts.stroke || 'rgba(56, 232, 255, 0.50)', txtCol = '#f8fafc';
-      if (opts.active) { fill = opts.activeFill || 'rgba(0, 170, 190, 0.55)'; stroke = opts.activeStroke || '#a5fff6'; txtCol = '#ffffff'; }
-      if (opts.warn) { fill = 'rgba(190, 18, 60, 0.52)'; stroke = 'rgba(253, 164, 175, 0.85)'; txtCol = '#fff1f2'; }
-      if (isHov) { fill = opts.warn ? 'rgba(225, 29, 72, 0.75)' : (opts.active ? 'rgba(0, 200, 220, 0.75)' : 'rgba(20, 96, 130, 0.85)'); stroke = '#e0fbff'; }
+      let fill = opts.fill || 'rgba(10, 42, 68, 0.88)', stroke = opts.stroke || 'rgba(56, 232, 255, 0.55)', txtCol = '#f8fafc';
+      if (opts.active) { fill = opts.activeFill || 'rgba(0, 160, 180, 0.72)'; stroke = opts.activeStroke || '#a5fff6'; txtCol = '#ffffff'; }
+      if (opts.warn) { fill = 'rgba(190, 18, 60, 0.65)'; stroke = 'rgba(253, 164, 175, 0.90)'; txtCol = '#fff1f2'; }
+      if (isHov) { fill = opts.warn ? 'rgba(225, 29, 72, 0.88)' : (opts.active ? 'rgba(0, 195, 215, 0.88)' : 'rgba(22, 98, 134, 0.92)'); stroke = '#ffffff'; }
 
-      ctx.save();
-      if (isHov || opts.active) {
-        ctx.shadowColor = opts.warn ? 'rgba(251, 113, 133, 0.9)' : 'rgba(56, 232, 255, 0.95)';
-        ctx.shadowBlur = isHov ? 22 : 12;
-      }
-      drawRoundRect(ctx, x, y, w, h, opts.radius || 22, fill, stroke, isHov ? 4.0 : 2.2);
-      ctx.restore();
+      drawRoundRect(ctx, x, y, w, h, opts.radius || 22, fill, stroke, isHov ? 4.2 : 2.2);
       ctx.fillStyle = txtCol;
       ctx.font = `bold ${opts.fontSize || 23}px system-ui, sans-serif`;
-      drawText(ctx, label, x + w / 2, y + h / 2, 'center', w - 18);
+      drawText(ctx, label, x + w / 2, y + h / 2, 'center', w - 16);
       addZoneFn(id, x, y, w, h, opts.action, opts.allowHold);
     }
 
@@ -1463,14 +1165,14 @@
       ctx.clearRect(0, 0, W, H);
 
       const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, 'rgba(6, 30, 52, 0.62)'); bg.addColorStop(1, 'rgba(3, 14, 28, 0.74)');
+      bg.addColorStop(0, 'rgba(6, 28, 48, 0.88)'); bg.addColorStop(1, 'rgba(3, 14, 28, 0.94)');
       const borderCol = studioState.editMode ? '#f59e0b' : (studioState.animMode ? '#c084fc' : (studioState.ikMode ? '#38bdf8' : 'rgba(56, 232, 255, 0.85)'));
       drawRoundRect(ctx, 6, 6, W - 12, H - 12, 36, bg, borderCol, 3.5);
       drawRoundRect(ctx, 18, 18, W - 36, H - 36, 28, null, 'rgba(56, 232, 255, 0.18)', 2);
 
       const sel = getSelectedEntity();
-      const selTag = sel ? `${sel.name.slice(0, 12)} (${inferEntityClass(sel).toUpperCase()})` : 'لا يوجد تحديد';
-      ctx.fillStyle = '#9ff3ff'; ctx.font = 'bold 23px system-ui, sans-serif';
+      const selTag = sel ? `${sel.name.slice(0, 14)} (${inferEntityClass(sel).toUpperCase()})` : 'لا يوجد تحديد';
+      ctx.fillStyle = '#9ff3ff'; ctx.font = 'bold 22px system-ui, sans-serif';
       drawText(ctx, `🧸 لوحة التحكم · ${selTag}`, W - 34, 42, 'right', 640);
 
       paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_min', 24, 18, 128, 46, '— تصغير', { fontSize: 20, radius: 16, action: () => board.setMinimized(true) });
@@ -1544,7 +1246,7 @@
       ctx.clearRect(0, 0, W, H);
 
       const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, 'rgba(6, 30, 52, 0.62)'); bg.addColorStop(1, 'rgba(3, 14, 28, 0.74)');
+      bg.addColorStop(0, 'rgba(6, 28, 48, 0.88)'); bg.addColorStop(1, 'rgba(3, 14, 28, 0.94)');
       drawRoundRect(ctx, 6, 6, W - 12, H - 12, 34, bg, def.accent, 3.5);
       drawRoundRect(ctx, 18, 18, W - 36, H - 36, 26, null, 'rgba(56, 232, 255, 0.18)', 2);
 
@@ -1557,8 +1259,7 @@
       if (id === 'draw') {
         const swD = 62, swGap = 24, sx0 = 48;
         DRAW_COLORS.forEach((hex, idx) => {
-          const cx = sx0 + idx * (swD + swGap) + swD * 0.5, cy = 114;
-          const sel = vrDraw.colorIdx === idx, hov = board.hoveredMiniId === 'md_col_' + idx;
+          const cx = sx0 + idx * (swD + swGap) + swD * 0.5, cy = 114, sel = vrDraw.colorIdx === idx, hov = board.hoveredMiniId === 'md_col_' + idx;
           ctx.beginPath(); ctx.arc(cx, cy, swD * 0.5, 0, Math.PI * 2); ctx.fillStyle = hex; ctx.fill();
           ctx.lineWidth = sel ? 6 : (hov ? 4 : 2); ctx.strokeStyle = sel ? '#ffffff' : (hov ? '#bae6fd' : '#0f172a'); ctx.stroke();
           board.addMiniZone('md_col_' + idx, cx - swD * 0.5 - 6, cy - swD * 0.5 - 6, swD + 12, swD + 12, () => vrDraw.setColor(idx));
@@ -1586,13 +1287,10 @@
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_undo', px + (bw4 + g), 348, bw4, 96, '↶ تراجع', { fontSize: 22, action: () => vrDraw.undo() });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_clr', px, 348, bw4, 96, '🗑️ امسح الرسم', { warn: true, fontSize: 21, action: () => vrDraw.clearAll() });
       } else if (id === 'portals') {
-        const i1 = APP._inst1;
-        const trigOn = !!i1?.state?.portalTriggerMode;
+        const i1 = APP._inst1, trigOn = !!i1?.state?.portalTriggerMode;
         const cat = i1?.catalog || { img360: [], splatScenes: [], glbScenes: [], splatModels: [] };
         const pOpts = [...(cat.img360 || []), ...(cat.splatScenes || []), ...(cat.glbScenes || [])];
-        for (const model of cat.splatModels || []) {
-          if (!pOpts.some((option) => option.type === 'splat_scene' && option.cleanName === model.cleanName)) pOpts.push({ ...model, type: 'splat_scene' });
-        }
+        for (const model of cat.splatModels || []) if (!pOpts.some((o) => o.type === 'splat_scene' && o.cleanName === model.cleanName)) pOpts.push({ ...model, type: 'splat_scene' });
         const curPortalItem = pOpts.length ? pOpts[(i1.state.selectedPortalIdx || 0) % pOpts.length] : null;
         const curModel = cat.splatModels?.length ? cat.splatModels[(i1.state.selectedModelIdx || 0) % cat.splatModels.length] : null;
         const curScene = cat.splatScenes?.length ? cat.splatScenes[(i1.state.selectedSceneIdx || 0) % cat.splatScenes.length] : null;
@@ -1609,13 +1307,9 @@
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_trig', px, 84, bw2, bh, '🎯 بوابة باللمس: ' + (trigOn ? 'نعم' : 'لا'), { active: trigOn, fontSize: 22, action: () => i1 ? i1.togglePortalTriggerMode() : APP.ui?.toast?.('instruction1.txt غير محمّل', 2000) });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_next_p', px + bw2 + g, 160, bw2, bh, '🖼️ منظر: ' + (curPortalItem ? curPortalItem.name.slice(0, 12) : 'افتراضي'), { fontSize: 21, action: () => { if (i1 && pOpts.length) i1.state.selectedPortalIdx = (i1.state.selectedPortalIdx + 1) % pOpts.length; } });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_cls_all', px, 160, bw2, bh, '✖ أغلق كل البوابات', { warn: true, fontSize: 22, action: () => i1?.closeAllPortals?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_sp_mod', px + bw2 + g, 236, bw2, bh, '🧍 شخصية سبلات: ' + (curModel ? curModel.cleanName.slice(0, 9) : 'تلقائي'), {
-          fontSize: 21, action: () => i1?.spawnVsplatModel?.(curModel?.cleanName || null, LITE_SPLAT_OPTS)
-        });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_sp_mod', px + bw2 + g, 236, bw2, bh, '🧍 شخصية سبلات: ' + (curModel ? curModel.cleanName.slice(0, 9) : 'تلقائي'), { fontSize: 21, action: () => i1?.spawnVsplatModel?.(curModel?.cleanName || null, LITE_SPLAT_OPTS) });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_nxt_mod', px, 236, bw2, bh, '↻ غيّر المجسم', { fontSize: 22, action: () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_ld_scn', px + bw2 + g, 312, bw2, bh, '🌍 عالم سبلات: ' + (curScene ? curScene.cleanName.slice(0, 10) : 'تلقائي'), {
-          active: !!i1?.state?.worldSplat, fontSize: 21, action: () => i1?.loadSplatWorldScene?.(curScene?.cleanName || null, LITE_SPLAT_OPTS)
-        });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_ld_scn', px + bw2 + g, 312, bw2, bh, '🌍 عالم سبلات: ' + (curScene ? curScene.cleanName.slice(0, 10) : 'تلقائي'), { active: !!i1?.state?.worldSplat, fontSize: 21, action: () => i1?.loadSplatWorldScene?.(curScene?.cleanName || null, LITE_SPLAT_OPTS) });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_clr_scn', px, 312, bw2, bh, '🧹 امسح العالم', { fontSize: 22, action: () => i1?.clearSplatWorld?.() });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_apply_portal', px, 388, W - px * 2, bh, '🪄 طبّق المشهد المختار داخل البوابة', { active: true, fontSize: 22, action: () => i1?.setPortalScene?.() });
       } else if (id === 'studio') {
@@ -1625,58 +1319,42 @@
         const speed = getActiveTimeScale();
         const isAIHost = !!(sel && studioState.aiBrainEntity === sel);
 
-        // Row 1: Model List Picker (Direct), Prev, Next, Class, Edit, IK
+        // Row 1: Model List, Delete Selected, Class, Edit, IK, Anim
         const bw6 = (W - px * 2 - g * 5) / 6;
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_list', px + (bw6 + g) * 5, 82, bw6, 68, '📋 القائمة', { active: true, activeFill: '#0c4a6e', fontSize: 18, action: () => openModelSelectorList() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_prev', px + (bw6 + g) * 4, 82, bw6, 68, '< السابق', { fontSize: 18, action: () => cycleSelectedEntity(-1) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_next', px + (bw6 + g) * 3, 82, bw6, 68, 'التالي >', { fontSize: 18, action: () => cycleSelectedEntity(1) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw6 + g) * 2, 82, bw6, 68, clsLbl, { active: cls !== 'none', fontSize: 16, action: () => cycleEntityClass(sel) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit', px + (bw6 + g) * 1, 82, bw6, 68, studioState.editMode ? '✏️ Edit ON' : '✏️ Edit', { active: studioState.editMode, activeFill: '#d97706', fontSize: 18, action: () => setEditMode(!studioState.editMode) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ik',   px, 82, bw6, 68, studioState.ikMode ? '🦴 IK ON' : '🦴 IK', { active: studioState.ikMode, activeFill: '#0284c7', fontSize: 19, action: () => setIKMode(!studioState.ikMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_del_sel', px + (bw6 + g) * 4, 82, bw6, 68, '🗑️ حذف المحدد', { warn: true, fontSize: 17, action: () => deleteSelectedEntity() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw6 + g) * 3, 82, bw6, 68, clsLbl, { active: cls !== 'none', fontSize: 16, action: () => cycleEntityClass(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit', px + (bw6 + g) * 2, 82, bw6, 68, studioState.editMode ? '✏️ Edit ON' : '✏️ Edit', { active: studioState.editMode, activeFill: '#d97706', fontSize: 18, action: () => setEditMode(!studioState.editMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ik',   px + (bw6 + g) * 1, 82, bw6, 68, studioState.ikMode ? '🦴 IK ON' : '🦴 IK', { active: studioState.ikMode, activeFill: '#0284c7', fontSize: 19, action: () => setIKMode(!studioState.ikMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_anim', px, 82, bw6, 68, studioState.animMode ? '🎞️ Anim ON' : '🎞️ Anim', { active: studioState.animMode, activeFill: '#7e22ce', fontSize: 17, action: () => setAnimMode(!studioState.animMode) });
 
-        // Row 2: Anim Mode, AI Brain Host, LookAt, Scope, Flip Y, Center
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_anim', px + (bw6 + g) * 5, 164, bw6, 66, studioState.animMode ? '🎞️ Anim ON' : '🎞️ Anim', { active: studioState.animMode, activeFill: '#7e22ce', fontSize: 17, action: () => setAnimMode(!studioState.animMode) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ai_brain', px + (bw6 + g) * 3, 164, bw6 * 2 + g, 66, isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', { active: isAIHost, activeFill: '#059669', fontSize: 17, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_look', px + (bw6 + g) * 2, 164, bw6, 66, studioState.lookAtEnabled ? '👀 Look ON' : '👀 Look', { active: studioState.lookAtEnabled, fontSize: 17, action: () => setLookAtEnabled(!studioState.lookAtEnabled) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_scope', px + (bw6 + g) * 1, 164, bw6, 66, studioState.timeScope === 'all' ? '⏱️ الكل' : '⏱️ المحدد', { active: studioState.timeScope === 'all', fontSize: 17, action: () => { studioState.timeScope = studioState.timeScope === 'all' ? 'selected' : 'all'; APP.modes?.setTimeScope?.(studioState.timeScope); syncState(); } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ctr', px, 164, bw6, 66, '🎯 وسط', { fontSize: 18, action: () => snapEntityToCenter(sel) });
+        // Row 2: AI Brain Host, LookAt, Scope, Prev, Next, Center
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ai_brain', px + (bw6 + g) * 4, 164, bw6 * 2 + g, 66, isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', { active: isAIHost, activeFill: '#059669', fontSize: 17, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_look', px + (bw6 + g) * 3, 164, bw6, 66, studioState.lookAtEnabled ? '👀 Look ON' : '👀 Look', { active: studioState.lookAtEnabled, fontSize: 17, action: () => setLookAtEnabled(!studioState.lookAtEnabled) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_scope', px + (bw6 + g) * 2, 164, bw6, 66, studioState.timeScope === 'all' ? '⏱️ الكل' : '⏱️ المحدد', { active: studioState.timeScope === 'all', fontSize: 17, action: () => { studioState.timeScope = studioState.timeScope === 'all' ? 'selected' : 'all'; APP.modes?.setTimeScope?.(studioState.timeScope); syncState(); } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_prev', px + (bw6 + g) * 1, 164, bw6, 66, '< السابق', { fontSize: 18, action: () => cycleSelectedEntity(-1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_next', px, 164, bw6, 66, 'التالي >', { fontSize: 18, action: () => cycleSelectedEntity(1) });
 
-        // Row 3: Time Controls (-1x, -0.5x, FREEZE, 0.5x, 1.0x, 2.0x)
-        const tPresets = [
-          ['t_m1', '<< -1x', -1.0],
-          ['t_mh', '< -0.5x', -0.5],
-          ['t_frz', speed === 0 ? '▶ تشغيل' : '⏸ تجميد', speed === 0 ? 1.0 : 0.0],
-          ['t_p5', '0.5x', 0.5],
-          ['t_p1', '1.0x', 1.0],
-          ['t_p2', '2.0x >>', 2.0]
-        ];
+        // Row 3: Time Controls
+        const tPresets = [['t_m1', '<< -1x', -1.0], ['t_mh', '< -0.5x', -0.5], ['t_frz', speed === 0 ? '▶ تشغيل' : '⏸ تجميد', speed === 0 ? 1.0 : 0.0], ['t_p5', '0.5x', 0.5], ['t_p1', '1.0x', 1.0], ['t_p2', '2.0x >>', 2.0]];
         tPresets.forEach(([tid, tlbl, tval], idx) => {
           const bx = px + (5 - idx) * (bw6 + g);
-          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, tid, bx, 244, bw6, 66, tlbl, {
-            active: Math.abs(speed - tval) < 0.05 || (tid === 't_frz' && speed === 0),
-            warn: tid === 't_frz' && speed === 0,
-            fontSize: 18,
-            action: () => setTimeScale(tval)
-          });
+          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, tid, bx, 244, bw6, 66, tlbl, { active: Math.abs(speed - tval) < 0.05 || (tid === 't_frz' && speed === 0), warn: tid === 't_frz' && speed === 0, fontSize: 18, action: () => setTimeScale(tval) });
         });
 
-        // Row 4: Clips, +Add Anim (In-VR!), +MP3 (In-VR!), Play/Pause MP3, Flip Y
+        // Row 4: Clips, +Add Anim, +MP3, Play/Pause MP3, Flip Y / Center
         const bw5 = (W - px * 2 - g * 4) / 5;
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_clip_n', px + (bw5 + g) * 4, 326, bw5, 72, '🎞️ حركة تالية', { fontSize: 18, action: () => cycleSelectedClip(1) });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_anim', px + (bw5 + g) * 3, 326, bw5, 72, '+ أضف حركة', { fontSize: 18, action: () => triggerAddAnimForSelected() });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_mp3', px + (bw5 + g) * 2, 326, bw5, 72, '+ صوت MP3', { fontSize: 18, action: () => triggerAddAudioForSelected() });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_play_mp3', px + (bw5 + g) * 1, 326, bw5, 72, sel?.meta?.audio?.playing ? '⏸ إيقاف صوت' : '▶ تشغيل صوت', { active: !!sel?.meta?.audio?.playing, fontSize: 17, action: () => toggleSelectedAudio() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_flip', px, 326, bw5, 72, '🔄 اقلب Y', { fontSize: 18, action: () => flipSelectedOrScene(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ctr', px, 326, bw5, 72, '🎯 أمامي', { fontSize: 18, action: () => snapEntityToCenter(sel) });
 
         ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 17px system-ui, sans-serif';
-        drawText(ctx, `المحدد: ${sel ? sel.name.slice(0, 16) : '--'} | السرعة: ${speed.toFixed(2)}x`, W / 2, 434, 'center', W - 40);
+        drawText(ctx, `Edit ON: أشر على أي مجسم واضغط Trigger لتحديده وتحريكه | المحدد: ${sel ? sel.name.slice(0, 14) : '--'}`, W / 2, 434, 'center', W - 40);
       } else if (id === 'optics') {
-        const vis = APP.visual;
-        const realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true;
-        const smokeOn = vis?.isSmokeCloudsEnabled ? vis.isSmokeCloudsEnabled() : UI_STATE.smokeOn;
-        const env = vis ? vis.getEnvironment() : 'default';
+        const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true, smokeOn = vis?.isSmokeCloudsEnabled ? vis.isSmokeCloudsEnabled() : UI_STATE.smokeOn, env = vis ? vis.getEnvironment() : 'default';
         const bw2 = (W - px * 2 - g) / 2, bh = 82;
-
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_real', px + bw2 + g, 84, bw2, bh, '✨ إضاءة حقيقية: ' + (realOn ? 'نعم' : 'لا'), { active: realOn, fontSize: 22, action: () => vis?.toggleRealism?.() });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_mb', px, 84, bw2, bh, '💨 تأثير السرعة: ' + (UI_STATE.motionBlurOn ? 'نعم' : 'لا'), { active: UI_STATE.motionBlurOn, fontSize: 22, action: () => { UI_STATE.motionBlurOn = !UI_STATE.motionBlurOn; vis?.setXRMotionBlur?.(UI_STATE.motionBlurOn); } });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_dof', px + bw2 + g, 178, bw2, bh, '📷 تركيز الكاميرا: ' + (UI_STATE.dofOn ? 'نعم' : 'لا'), { active: UI_STATE.dofOn, fontSize: 22, action: () => { UI_STATE.dofOn = !UI_STATE.dofOn; vis?.setXRDOF?.(UI_STATE.dofOn); } });
@@ -1686,30 +1364,21 @@
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_con', px + bw2 + g, 366, bw2, bh, '⬜ غرفة بيضاء', { active: env === 'construct_gray', fontSize: 22, action: () => vis?.setEnvironment?.('construct_gray') });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_cyc', px, 366, bw2, bh, '🔄 غيّر الجو', { fontSize: 22, action: () => vis?.cycleEnvironment?.() });
       } else if (id === 'pins') {
-        const pins = getPinnedList();
-        const perPage = 6, pCount = Math.max(1, Math.ceil(pins.length / perPage));
+        const pins = getPinnedList(), perPage = 6, pCount = Math.max(1, Math.ceil(pins.length / perPage));
         if (UI_STATE.pinsPage >= pCount) UI_STATE.pinsPage = 0;
-
         const slice = pins.slice(UI_STATE.pinsPage * perPage, (UI_STATE.pinsPage + 1) * perPage);
-        if (!slice.length) {
-          ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 24px system-ui, sans-serif';
-          drawText(ctx, 'لا توجد أدوات سريعة مضافة بعد.', W / 2, 240, 'center');
-        } else {
+        if (!slice.length) { ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 24px system-ui, sans-serif'; drawText(ctx, 'لا توجد أدوات سريعة مضافة بعد.', W / 2, 240, 'center'); }
+        else {
           const bw2 = (W - px * 2 - g) / 2, bh = 90;
           slice.forEach((ab, idx) => {
-            const c = idx % 2, r = Math.floor(idx / 2);
-            const bx = px + (1 - c) * (bw2 + g), by = 86 + r * (bh + 14);
-            paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_pin_' + ab.id, bx, by, bw2, bh, ab.pinLabel || ab.label || ab.id, {
-              fontSize: 22, action: () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id)
-            });
+            const c = idx % 2, r = Math.floor(idx / 2), bx = px + (1 - c) * (bw2 + g), by = 86 + r * (bh + 14);
+            paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_pin_' + ab.id, bx, by, bw2, bh, ab.pinLabel || ab.label || ab.id, { fontSize: 22, action: () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id) });
           });
         }
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_next', W - 210, 396, 184, 58, 'التالي >', { fontSize: 21, action: () => { UI_STATE.pinsPage = (UI_STATE.pinsPage + 1) % pCount; } });
-        ctx.fillStyle = '#fde68a'; ctx.font = 'bold 22px system-ui, sans-serif';
-        drawText(ctx, `${UI_STATE.pinsPage + 1} / ${pCount}`, W / 2, 425, 'center');
+        ctx.fillStyle = '#fde68a'; ctx.font = 'bold 22px system-ui, sans-serif'; drawText(ctx, `${UI_STATE.pinsPage + 1} / ${pCount}`, W / 2, 425, 'center');
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_prev', 26, 396, 184, 58, '< السابق', { fontSize: 21, action: () => { UI_STATE.pinsPage = (UI_STATE.pinsPage - 1 + pCount) % pCount; } });
       }
-
       miniSurf.tex.needsUpdate = true;
     }
 
@@ -1724,20 +1393,15 @@
 
     mainSurf.screenMesh.userData.onPoke = (hit) => {
       if (!root.visible || board.minimized || !hit?.uv) return;
-      for (const z of board.mainZones) {
-        if (hit.uv.x >= z.u0 && hit.uv.x <= z.u1 && hit.uv.y >= z.v0 && hit.uv.y <= z.v1) { triggerZone(z, null, hit.uv.x, false); break; }
-      }
+      for (const z of board.mainZones) if (hit.uv.x >= z.u0 && hit.uv.x <= z.u1 && hit.uv.y >= z.v0 && hit.uv.y <= z.v1) { triggerZone(z, null, hit.uv.x, false); break; }
     };
     miniSurf.screenMesh.userData.onPoke = (hit) => {
       if (!root.visible || board.minimized || !miniDrawerGroup.visible || !hit?.uv) return;
-      for (const z of board.miniZones) {
-        if (hit.uv.x >= z.u0 && hit.uv.x <= z.u1 && hit.uv.y >= z.v0 && hit.uv.y <= z.v1) { triggerZone(z, null, hit.uv.x, false); break; }
-      }
+      for (const z of board.miniZones) if (hit.uv.x >= z.u0 && hit.uv.x <= z.u1 && hit.uv.y >= z.v0 && hit.uv.y <= z.v1) { triggerZone(z, null, hit.uv.x, false); break; }
     };
     orbMesh.userData.onPoke = () => {
       if (!root.visible || !board.minimized) return;
-      const now = performance.now();
-      if (now - board.lastActionAt < 280) return;
+      const now = performance.now(); if (now - board.lastActionAt < 280) return;
       board.lastActionAt = now; board.setMinimized(false);
     };
 
@@ -1751,9 +1415,8 @@
 
     const followSlotPos = new V3(), followHeadPos = new V3(), followDir = new V3(), followMat = new THREE.Matrix4(), followQuat = new THREE.Quaternion();
     function computeFollowSlot() {
-      const { hp, flat } = getHeadPose();
-      followHeadPos.copy(hp);
-      followSlotPos.set(hp.x + flat.x * FOLLOW_DIST, hp.y - FOLLOW_DROP, hp.z + flat.z * FOLLOW_DIST);
+      const { hp, flat } = getHeadPose(); followHeadPos.copy(hp);
+      followSlotPos.set(hp.x + flat.x * FOLLOW_DIST, Math.max(0.68, hp.y - FOLLOW_DROP), hp.z + flat.z * FOLLOW_DIST);
       return flat;
     }
     function orientPanelToHead(panelPos) {
@@ -1770,27 +1433,29 @@
     function summonInFrontOfUser(toggleIfVisible = false, onlyHideIfNear = false) {
       if (toggleIfVisible && root.visible) {
         if (!onlyHideIfNear) { hide(); return; }
-        const { hp, flat } = getHeadPose();
-        const d = root.position.distanceTo(hp);
-        const inFront = d > 0.05 ? root.position.clone().sub(hp).normalize().dot(flat) > 0.50 : true;
-        if (d < 0.90 && inFront) { hide(); return; }
+        const { hp, flat } = getHeadPose(), d = root.position.distanceTo(hp);
+        const inFront = d > 0.05 ? root.position.clone().sub(hp).normalize().dot(flat) > 0.45 : true;
+        if (d < 1.35 && inFront) { hide(); return; }
       }
       board.minimized = false; orbGroup.visible = false; panelGroup.visible = true;
       show(true);
     }
 
+    // NEVER move while interacting or hovering — prevents 100% of UI shake!
     function followHeadLazy(dt) {
       if (!root.visible || board.followLock || cornerHoldByHand.size || twoHandBoardState.size) return;
+      if (menuBlockedHands.size > 0 || board.hoveredMainId !== null || board.hoveredMiniId !== null) return;
       const flat = computeFollowSlot();
       followDir.set(root.position.x - followHeadPos.x, 0, root.position.z - followHeadPos.z);
       const horizD = followDir.length();
       let needsMove = horizD < 1e-3;
       if (!needsMove) {
         followDir.divideScalar(horizD);
-        needsMove = Math.acos(clamp(followDir.dot(flat), -1, 1)) > FOLLOW_MAX_YAW || Math.abs(horizD - FOLLOW_DIST) > 0.15 || Math.abs(root.position.y - followSlotPos.y) > 0.12;
+        const yawOff = Math.acos(clamp(followDir.dot(flat), -1, 1));
+        needsMove = yawOff > FOLLOW_MAX_YAW || horizD > 1.85 || horizD < 0.42;
       }
       if (!needsMove) return;
-      const k = 1 - Math.exp(-clamp(dt, 0, 0.05) * 4.0);
+      const k = 1 - Math.exp(-clamp(dt, 0, 0.05) * 3.5);
       root.position.lerp(followSlotPos, k);
       root.quaternion.slerp(orientPanelToHead(followSlotPos), k);
     }
@@ -1815,11 +1480,7 @@
       if (vis && board.minimized) set.add(orbMesh); else set.delete(orbMesh);
     }
 
-    function show(placeFresh = true) {
-      board.followLock = false;
-      if (placeFresh !== false || !board.placedOnce) placeMainInFront();
-      board.setOpen(true); syncPokeTargets();
-    }
+    function show(placeFresh = true) { board.followLock = false; if (placeFresh !== false || !board.placedOnce) placeMainInFront(); board.setOpen(true); syncPokeTargets(); }
     function hide() { board.setOpen(false); syncPokeTargets(); }
     function toggle() { if (root.visible) hide(); else show(true); }
 
@@ -1829,46 +1490,28 @@
     function onDesktopDown(e) {
       if (!root.visible || !APP.camera || e.button !== 0 || e.target !== APP.renderer?.domElement) return;
       const rect = APP.renderer.domElement.getBoundingClientRect();
-      desktopNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      desktopNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      desktopNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1; desktopNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       desktopRay.setFromCamera(desktopNdc, APP.camera);
-
       if (board.minimized) { if (desktopRay.intersectObject(orbMesh, false).length) board.setMinimized(false); return; }
       const ch = desktopRay.intersectObjects([cL.hitSphere, cR.hitSphere], false);
-      if (ch.length) {
-        desktopCornerDrag = { dist: ch[0].distance, offset: root.position.clone().sub(ch[0].point) };
-        board.followLock = true; e.stopImmediatePropagation(); e.preventDefault(); return;
-      }
+      if (ch.length) { desktopCornerDrag = { dist: ch[0].distance, offset: root.position.clone().sub(ch[0].point) }; board.followLock = true; e.stopImmediatePropagation(); e.preventDefault(); return; }
       if (miniDrawerGroup.visible) {
         const mh = desktopRay.intersectObject(miniSurf.screenMesh, false);
-        if (mh.length && mh[0].uv) {
-          for (const z of board.miniZones) if (mh[0].uv.x >= z.u0 && mh[0].uv.x <= z.u1 && mh[0].uv.y >= z.v0 && mh[0].uv.y <= z.v1) { triggerZone(z, null, mh[0].uv.x, false); return; }
-        }
+        if (mh.length && mh[0].uv) for (const z of board.miniZones) if (mh[0].uv.x >= z.u0 && mh[0].uv.x <= z.u1 && mh[0].uv.y >= z.v0 && mh[0].uv.y <= z.v1) { triggerZone(z, null, mh[0].uv.x, false); return; }
       }
       const sh = desktopRay.intersectObject(mainSurf.screenMesh, false);
-      if (sh.length && sh[0].uv) {
-        for (const z of board.mainZones) if (sh[0].uv.x >= z.u0 && sh[0].uv.x <= z.u1 && sh[0].uv.y >= z.v0 && sh[0].uv.y <= z.v1) { triggerZone(z, null, sh[0].uv.x, false); return; }
-      }
+      if (sh.length && sh[0].uv) for (const z of board.mainZones) if (sh[0].uv.x >= z.u0 && sh[0].uv.x <= z.u1 && sh[0].uv.y >= z.v0 && sh[0].uv.y <= z.v1) { triggerZone(z, null, sh[0].uv.x, false); return; }
     }
 
     function onDesktopMove(e) {
       if (!root.visible || !APP.camera) return;
       const rect = APP.renderer.domElement.getBoundingClientRect();
-      desktopNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      desktopNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      desktopNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1; desktopNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       desktopRay.setFromCamera(desktopNdc, APP.camera);
-
-      if (desktopCornerDrag) {
-        root.position.lerp(desktopRay.ray.origin.clone().addScaledVector(desktopRay.ray.direction, desktopCornerDrag.dist).add(desktopCornerDrag.offset), 0.75);
-        return;
-      }
+      if (desktopCornerDrag) { root.position.lerp(desktopRay.ray.origin.clone().addScaledVector(desktopRay.ray.direction, desktopCornerDrag.dist).add(desktopCornerDrag.offset), 0.75); return; }
       if (board.minimized) return;
       const ch = desktopRay.intersectObjects([cL.hitSphere, cR.hitSphere], false);
-      if (ch.length) {
-        board.hoverCorner = ch[0].object === cL.hitSphere ? 'L' : 'R';
-        if (board.hoveredMainId !== null || board.hoveredMiniId !== null) { board.hoveredMainId = null; board.hoveredMiniId = null; board.redraw(); }
-        return;
-      }
+      if (ch.length) { board.hoverCorner = ch[0].object === cL.hitSphere ? 'L' : 'R'; if (board.hoveredMainId !== null || board.hoveredMiniId !== null) { board.hoveredMainId = null; board.hoveredMiniId = null; board.redraw(); } return; }
       board.hoverCorner = null;
       let nextMain = null, nextMini = null;
       if (miniDrawerGroup.visible) {
@@ -1881,13 +1524,12 @@
       }
       if (nextMain !== board.hoveredMainId || nextMini !== board.hoveredMiniId) { board.hoveredMainId = nextMain; board.hoveredMiniId = nextMini; board.redraw(); }
     }
-
     function onDesktopUp() { desktopCornerDrag = null; }
     window.addEventListener('pointerdown', onDesktopDown, { capture: true });
     window.addEventListener('pointermove', onDesktopMove, { passive: true });
     window.addEventListener('pointerup', onDesktopUp, { passive: true });
 
-    // Edit / IK / Anim Mode spatial handlers (no floor blue ring!)
+    // Edit Mode (Pointer-Raycast Selects Model!) / IK Mode / Anim Mode
     function stepStudioModes(dt, hands) {
       const lHand = hands.left, rHand = hands.right;
       const lRaw = lHand?.active ? getRawHandState('left', lHand) : { trig: false, grip: false, pinch: false };
@@ -1897,44 +1539,31 @@
       const lGrip = !!(lHand?.active && !lHand.isHand && lRaw.grip);
       const rGrip = !!(rHand?.active && !rHand.isHand && rRaw.grip);
 
-      // Controller HUD Toggle (Left X/Y/Thumbstick, Right A) + Direct AR <-> VR Switch on Right B!
       for (const [hk, hand] of [['left', lHand], ['right', rHand]]) {
         const btns = hand?.gamepad?.buttons;
-        if (!hand?.active || hand.isHand || !btns) {
-          prevToggleBtn[hk] = false;
-          if (hk === 'right') prevRightBBtn = false;
-          continue;
-        }
-        if (hk === 'right') {
-          const rB = !!(btns[5]?.pressed);
-          if (rB && !prevRightBBtn) toggleXRMode('controller_b');
-          prevRightBBtn = rB;
-        }
+        if (!hand?.active || hand.isHand || !btns) { prevToggleBtn[hk] = false; if (hk === 'right') prevRightBBtn = false; continue; }
+        if (hk === 'right') { const rB = !!(btns[5]?.pressed); if (rB && !prevRightBBtn) toggleXRMode('controller_b'); prevRightBBtn = rB; }
         const tog = !!(btns[4]?.pressed || btns[3]?.pressed || (hk === 'left' && btns[5]?.pressed));
         if (tog && !prevToggleBtn[hk]) summonInFrontOfUser(true, true);
         prevToggleBtn[hk] = tog;
       }
 
-      const sel = getSelectedEntity();
+      let sel = getSelectedEntity();
       let blockLocomotion = cornerHoldByHand.size > 0;
 
-      // 1) EDIT MODE: Strictly transforms selected entity
-      if (APP.modes?.getEditMode?.() && studioState.editMode && sel?.group) {
-        if (lTrig && rTrig && lHand?.pos && rHand?.pos) {
+      // 1) EDIT MODE: Pointing at ANY model + pressing Trigger selects THAT model and moves/edits it!
+      if (APP.modes?.getEditMode?.() && studioState.editMode) {
+        if (lTrig && rTrig && lHand?.pos && rHand?.pos && sel?.group) {
           blockLocomotion = true;
           const curDist = Math.max(0.04, lHand.pos.distanceTo(rHand.pos));
           const curAngle = Math.atan2(-(rHand.pos.z - lHand.pos.z), rHand.pos.x - lHand.pos.x);
           if (!editTwoHandActive) {
             editTwoHandActive = true; editDragHand = null;
-            editStartDist = curDist; editStartScale = sel.group.scale.x;
-            editStartAngle = curAngle; editStartRotY = sel.group.rotation.y;
+            editStartDist = curDist; editStartScale = sel.group.scale.x; editStartAngle = curAngle; editStartRotY = sel.group.rotation.y;
           } else {
             sel.group.scale.setScalar(Math.max(0.02, editStartScale * (curDist / editStartDist)));
-            let diff = curAngle - editStartAngle;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            sel.group.rotation.y = editStartRotY + diff;
-            APP.syncEntityToCannonBody?.(sel, true);
+            let diff = curAngle - editStartAngle; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+            sel.group.rotation.y = editStartRotY + diff; APP.syncEntityToCannonBody?.(sel, true);
           }
           anchorGroup.visible = false;
         } else {
@@ -1942,21 +1571,27 @@
           for (const [hk, hand, trig, prev] of [['left', lHand, lTrig, prevCtrlState.left.trig], ['right', rHand, rTrig, prevCtrlState.right.trig]]) {
             if (!hand?.active) { if (editDragHand === hk) editDragHand = null; continue; }
             if (trig && !prev && !editDragHand && !menuBlockedHands.has(hk)) {
-              editDragHand = hk;
-              tmpBox.setFromObject(sel.group);
-              const center = tmpBox.getCenter(tmpHit);
-              editDragDist = clamp(hand.rayOrigin.distanceTo(center), 0.35, 16.0);
-              const rayPt = hand.rayOrigin.clone().addScaledVector(hand.rayDir, editDragDist);
-              editDragOffset.copy(sel.group.position).sub(rayPt);
-              smoothEditPos.copy(sel.group.position);
+              // Raycast to select whatever model the user is pointing at!
+              const hitTarget = APP.modes?.findTargetFromRay?.(hand.rayOrigin, hand.rayDir, true);
+              if (hitTarget?.item) { APP.modes.selectItem(hitTarget.item); sel = hitTarget.item.entity; studioState.selectedEntity = sel; }
+              else if (hitTarget?.entity) { selectEntity(hitTarget.entity); sel = hitTarget.entity; }
+
+              if (sel?.group) {
+                editDragHand = hk;
+                tmpBox.setFromObject(sel.group);
+                const center = tmpBox.getCenter(tmpHit);
+                editDragDist = hitTarget ? clamp(hitTarget.distance, 0.35, 16.0) : clamp(hand.rayOrigin.distanceTo(center), 0.35, 16.0);
+                const rayPt = hand.rayOrigin.clone().addScaledVector(hand.rayDir, editDragDist);
+                editDragOffset.copy(sel.group.position).sub(rayPt);
+                smoothEditPos.copy(sel.group.position);
+              }
             }
             if (!trig && editDragHand === hk) editDragHand = null;
           }
 
-          if (editDragHand) {
+          if (editDragHand && sel?.group) {
             blockLocomotion = true;
-            const hand = hands[editDragHand];
-            const ax = getHandAxes(hand);
+            const hand = hands[editDragHand], ax = getHandAxes(hand);
             if (Math.abs(ax.y) > 0) editDragDist = clamp(editDragDist - ax.y * 2.4 * dt, 0.35, 16.0);
             const targetPos = hand.rayOrigin.clone().addScaledVector(hand.rayDir, editDragDist).add(editDragOffset);
             smoothEditPos.lerp(targetPos, 1 - Math.exp(-16 * dt));
@@ -1967,84 +1602,54 @@
             anchorGroup.visible = false;
           }
 
-          for (const [hk, hand, grip] of [['left', lHand, lGrip], ['right', rHand, rGrip]]) {
-            if (!hand?.active || !grip) continue;
-            blockLocomotion = true;
-            const ax = getHandAxes(hand);
-            if (ax.x !== 0) sel.group.rotation.y -= ax.x * 1.9 * dt;
-            if (ax.y !== 0) sel.group.scale.setScalar(Math.max(0.02, sel.group.scale.x * (1 - ax.y * 1.3 * dt)));
-            APP.syncEntityToCannonBody?.(sel, true);
+          if (sel?.group) {
+            for (const [hk, hand, grip] of [['left', lHand, lGrip], ['right', rHand, rGrip]]) {
+              if (!hand?.active || !grip) continue;
+              blockLocomotion = true;
+              const ax = getHandAxes(hand);
+              if (ax.x !== 0) sel.group.rotation.y -= ax.x * 1.9 * dt;
+              if (ax.y !== 0) sel.group.scale.setScalar(Math.max(0.02, sel.group.scale.x * (1 - ax.y * 1.3 * dt)));
+              APP.syncEntityToCannonBody?.(sel, true);
+            }
           }
         }
       } else {
         editTwoHandActive = false; editDragHand = null; anchorGroup.visible = false;
       }
 
-      // 2) IK MODE: Grab character IK handles via APP.ik
+      // 2) IK MODE
       if (studioState.ikMode && APP.ik && !studioState.editMode && !studioState.animMode) {
-        for (const [hk, hand, trig, grip, prev] of [
-          ['left', lHand, lTrig, lGrip, prevCtrlState.left],
-          ['right', rHand, rTrig, rGrip, prevCtrlState.right]
-        ]) {
+        for (const [hk, hand, trig, grip, prev] of [['left', lHand, lTrig, lGrip, prevCtrlState.left], ['right', rHand, rTrig, rGrip, prevCtrlState.right]]) {
           if (!hand?.active) { if (ikGrabHand === hk) { APP.ik.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null; } continue; }
-          const wantGrab = (trig || grip) && !menuBlockedHands.has(hk);
-          const prevWant = prev.trig || prev.grip;
+          const wantGrab = (trig || grip) && !menuBlockedHands.has(hk), prevWant = prev.trig || prev.grip;
           if (wantGrab && !prevWant && !ikGrabHand && typeof APP.ik.findGrabHandle === 'function') {
             raycaster.set(hand.rayOrigin, hand.rayDir);
             const hit = APP.ik.findGrabHandle(raycaster.ray, hand.pos);
-            if (hit) {
-              ikGrabHand = hk; ikGrabHandle = hit.handle; ikGrabDist = hit.dist; ikDirectHand = !!hit.directHand;
-              smoothIkTarget.copy(hit.point);
-              APP.ik.beginGrab?.(ikGrabHandle, smoothIkTarget);
-            }
+            if (hit) { ikGrabHand = hk; ikGrabHandle = hit.handle; ikGrabDist = hit.dist; ikDirectHand = !!hit.directHand; smoothIkTarget.copy(hit.point); APP.ik.beginGrab?.(ikGrabHandle, smoothIkTarget); }
           }
-          if (!wantGrab && ikGrabHand === hk) {
-            APP.ik.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null;
-          }
+          if (!wantGrab && ikGrabHand === hk) { APP.ik.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null; }
         }
         if (ikGrabHand && ikGrabHandle) {
-          blockLocomotion = true;
-          const hand = hands[ikGrabHand];
+          blockLocomotion = true; const hand = hands[ikGrabHand];
           if (ikDirectHand) smoothIkTarget.lerp(hand.pos, 1 - Math.exp(-18 * dt));
-          else {
-            const ax = getHandAxes(hand);
-            if (Math.abs(ax.y) > 0) ikGrabDist = clamp(ikGrabDist - ax.y * 2.0 * dt, 0.25, 8.0);
-            tmpHit.copy(hand.rayOrigin).addScaledVector(hand.rayDir, ikGrabDist);
-            smoothIkTarget.lerp(tmpHit, 1 - Math.exp(-16 * dt));
-          }
+          else { const ax = getHandAxes(hand); if (Math.abs(ax.y) > 0) ikGrabDist = clamp(ikGrabDist - ax.y * 2.0 * dt, 0.25, 8.0); tmpHit.copy(hand.rayOrigin).addScaledVector(hand.rayDir, ikGrabDist); smoothIkTarget.lerp(tmpHit, 1 - Math.exp(-16 * dt)); }
           APP.ik.moveGrab?.(ikGrabHandle, smoothIkTarget, dt);
         }
-      } else if (ikGrabHand) {
-        APP.ik?.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null;
-      }
+      } else if (ikGrabHand) { APP.ik?.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null; }
 
-      // 3) ANIM MODE: Grip tap = Play/Pause, Grip + Joystick = Scrub/Reverse time
+      // 3) ANIM MODE
       if (studioState.animMode) {
         for (const [hk, hand, grip, prev] of [['left', lHand, lGrip, prevCtrlState.left.grip], ['right', rHand, rGrip, prevCtrlState.right.grip]]) {
           if (!hand?.active || hand.isHand) { animGripUsedStick[hk] = false; continue; }
           if (grip && !prev) animGripUsedStick[hk] = false;
           if (grip) {
-            blockLocomotion = true;
-            const ax = getHandAxes(hand);
-            const delta = Math.abs(ax.x) > Math.abs(ax.y) ? ax.x : -ax.y;
-            if (Math.abs(delta) > 0.16) {
-              animGripUsedStick[hk] = true;
-              const cur = getActiveTimeScale();
-              let next = cur + delta * 1.65 * dt;
-              if (Math.abs(next) < 0.06 && Math.abs(cur) >= 0.06) next = 0;
-              setTimeScale(next);
-            }
-          } else if (prev && !animGripUsedStick[hk]) {
-            setTimeScale(getActiveTimeScale() === 0 ? 1.0 : 0.0);
-          }
+            blockLocomotion = true; const ax = getHandAxes(hand), delta = Math.abs(ax.x) > Math.abs(ax.y) ? ax.x : -ax.y;
+            if (Math.abs(delta) > 0.16) { animGripUsedStick[hk] = true; const cur = getActiveTimeScale(); let next = cur + delta * 1.65 * dt; if (Math.abs(next) < 0.06 && Math.abs(cur) >= 0.06) next = 0; setTimeScale(next); }
+          } else if (prev && !animGripUsedStick[hk]) setTimeScale(getActiveTimeScale() === 0 ? 1.0 : 0.0);
         }
-      } else {
-        animGripUsedStick.left = animGripUsedStick.right = false;
-      }
+      } else animGripUsedStick.left = animGripUsedStick.right = false;
 
-      prevCtrlState.left.trig = lTrig; prevCtrlState.left.grip = lGrip;
-      prevCtrlState.right.trig = rTrig; prevCtrlState.right.grip = rGrip;
-
+      prevCtrlState.left.trig = lTrig; prevCtrlState.left.grip = lGrip; prevCtrlState.right.trig = rTrig; prevCtrlState.right.grip = rGrip;
       return blockLocomotion;
     }
 
@@ -2057,22 +1662,13 @@
       menuBlockedHands.clear();
 
       if (root.visible) {
-        if (board.openAnim < 1.0) {
-          board.openAnim = Math.min(1.0, board.openAnim + dt * 5.0);
-          const ease = 1 - Math.pow(1 - board.openAnim, 3);
-          panelGroup.scale.setScalar(0.86 + 0.14 * ease);
-        }
+        if (board.openAnim < 1.0) { board.openAnim = Math.min(1.0, board.openAnim + dt * 5.0); panelGroup.scale.setScalar(0.86 + 0.14 * (1 - Math.pow(1 - board.openAnim, 3))); }
         if (miniDrawerGroup.visible && board.miniAnim < 1.0) {
-          board.miniAnim = Math.min(1.0, board.miniAnim + dt * 6.5);
-          const ease = 1 - Math.pow(1 - board.miniAnim, 3);
-          miniDrawerGroup.scale.setScalar(0.82 + 0.18 * ease);
-          miniDrawerGroup.position.y = MAIN_H * 0.5 + MINI_H * 0.5 * ease + 0.022;
+          board.miniAnim = Math.min(1.0, board.miniAnim + dt * 6.5); const ease = 1 - Math.pow(1 - board.miniAnim, 3);
+          miniDrawerGroup.scale.setScalar(0.82 + 0.18 * ease); miniDrawerGroup.position.y = MAIN_H * 0.5 + MINI_H * 0.5 * ease + 0.022;
         }
-        if (board.minimized) {
-          orbMesh.rotation.y = elapsed * 1.1; orbMesh.rotation.x = elapsed * 0.6; orbRing.rotation.z = elapsed * 1.5;
-        }
-        board.hoverCorner = null;
-        mainSurf.cursorRing.visible = false; miniSurf.cursorRing.visible = false;
+        if (board.minimized) { orbMesh.rotation.y = elapsed * 1.1; orbMesh.rotation.x = elapsed * 0.6; orbRing.rotation.z = elapsed * 1.5; }
+        board.hoverCorner = null; mainSurf.cursorRing.visible = false; miniSurf.cursorRing.visible = false;
 
         const holds = [];
         for (const [hk, hold] of Array.from(cornerHoldByHand.entries())) {
@@ -2082,42 +1678,31 @@
           menuBlockedHands.add(hk);
           if (hand.heldEntity) { try { APP.releaseEntity?.(hand); } catch (_) {} }
           if (hold.isRay) {
-            const ax = getHandAxes(hand);
-            if (Math.abs(ax.y) > 0) hold.rayDist = clamp(hold.rayDist - ax.y * 1.3 * dt, 0.22, 3.0);
-            tmpDir.copy(hand.rayDir).normalize();
-            hold.curAnchorPos = tmpVec.copy(hand.rayOrigin).addScaledVector(tmpDir, hold.rayDist).clone();
+            const ax = getHandAxes(hand); if (Math.abs(ax.y) > 0) hold.rayDist = clamp(hold.rayDist - ax.y * 1.3 * dt, 0.22, 3.0);
+            tmpDir.copy(hand.rayDir).normalize(); hold.curAnchorPos = tmpVec.copy(hand.rayOrigin).addScaledVector(tmpDir, hold.rayDist).clone();
           } else {
             hold.curAnchorPos = (hand.isHand && hand.fingerTips?.thumb ? tmpVec.lerpVectors(hand.fingerTips.index, hand.fingerTips.thumb, 0.5) : hand.pos).clone();
           }
-          hold.curQuat = (hand.quat || new THREE.Quaternion()).clone();
-          holds.push(hold);
+          hold.curQuat = (hand.quat || new THREE.Quaternion()).clone(); holds.push(hold);
         }
 
         if (!holds.length) twoHandBoardState.delete(board);
         else if (holds.length >= 2) {
           const hL = holds.find((h) => h.corner === 'L') || holds[0], hR = holds.find((h) => h.corner === 'R' && h !== hL) || holds[1];
           const pL = hL.curAnchorPos, pR = hR.curAnchorPos, dist = Math.max(0.18, pL.distanceTo(pR));
-          let st2 = twoHandBoardState.get(board);
-          if (!st2) { st2 = { startDist: dist, startScale: root.scale.x }; twoHandBoardState.set(board, st2); }
-          const newScale = clamp(st2.startScale * (dist / st2.startDist), 0.60, 1.70);
-          root.scale.setScalar(newScale);
-          tmpX.subVectors(pR, pL).normalize();
-          tmpVec.set(0, 1, 0).applyQuaternion(hL.curQuat); tmpVecB.set(0, 1, 0).applyQuaternion(hR.curQuat);
+          let st2 = twoHandBoardState.get(board); if (!st2) { st2 = { startDist: dist, startScale: root.scale.x }; twoHandBoardState.set(board, st2); }
+          const newScale = clamp(st2.startScale * (dist / st2.startDist), 0.60, 1.70); root.scale.setScalar(newScale);
+          tmpX.subVectors(pR, pL).normalize(); tmpVec.set(0, 1, 0).applyQuaternion(hL.curQuat); tmpVecB.set(0, 1, 0).applyQuaternion(hR.curQuat);
           tmpY.addVectors(tmpVec, tmpVecB).multiplyScalar(0.5).lerp(UP, 0.25).normalize();
           tmpZ.crossVectors(tmpX, tmpY); if (tmpZ.lengthSq() < 1e-4) tmpZ.set(0, 0, 1); tmpZ.normalize();
           tmpY.crossVectors(tmpZ, tmpX).normalize(); tmpMat4.makeBasis(tmpX, tmpY, tmpZ); tmpQ.setFromRotationMatrix(tmpMat4);
           root.position.lerp(tmpVec.lerpVectors(pL, pR, 0.5).addScaledVector(tmpY, (MAIN_H * 0.5 + 0.010) * newScale), 0.72);
-          root.quaternion.slerp(tmpQ, 0.72);
-          board.hoverCorner = 'BOTH';
+          root.quaternion.slerp(tmpQ, 0.72); board.hoverCorner = 'BOTH';
         } else {
-          twoHandBoardState.delete(board);
-          const h = holds[0];
+          twoHandBoardState.delete(board); const h = holds[0];
           root.position.lerp(h.localOffPos.clone().applyQuaternion(h.curQuat).add(h.curAnchorPos), 0.72);
-          root.quaternion.slerp(h.curQuat.clone().multiply(h.localOffQuat), 0.72);
-          board.hoverCorner = h.corner;
+          root.quaternion.slerp(h.curQuat.clone().multiply(h.localOffQuat), 0.72); board.hoverCorner = h.corner;
         }
-
-        if (!holds.length) followHeadLazy(dt);
 
         let nextMainHov = null, nextMiniHov = null;
 
@@ -2146,39 +1731,23 @@
           if (hand.isHand && indexTip) {
             if (board.minimized) {
               orbMesh.getWorldPosition(tmpVec);
-              if (indexTip.distanceTo(tmpVec) < 0.085) {
-                menuBlockedHands.add(hk);
-                if (raw.justPinch || indexTip.distanceTo(tmpVec) < 0.055) board.setMinimized(false);
-                continue;
-              }
+              if (indexTip.distanceTo(tmpVec) < 0.085) { menuBlockedHands.add(hk); if (raw.justPinch || indexTip.distanceTo(tmpVec) < 0.055) board.setMinimized(false); continue; }
             } else {
-              for (const [cCode, handle] of [['L', cL], ['R', cR]]) {
-                handle.grp.getWorldPosition(tmpVec);
-                if (pinchPos && pinchPos.distanceTo(tmpVec) <= 0.10 * root.scale.x) board.hoverCorner = cCode;
-              }
-              const surfsToCheck = miniDrawerGroup.visible
-                ? [{ surf: miniSurf, zones: board.miniZones, isMini: true }, { surf: mainSurf, zones: board.mainZones, isMini: false }]
-                : [{ surf: mainSurf, zones: board.mainZones, isMini: false }];
-
+              for (const [cCode, handle] of [['L', cL], ['R', cR]]) { handle.grp.getWorldPosition(tmpVec); if (pinchPos && pinchPos.distanceTo(tmpVec) <= 0.10 * root.scale.x) board.hoverCorner = cCode; }
+              const surfsToCheck = miniDrawerGroup.visible ? [{ surf: miniSurf, zones: board.miniZones, isMini: true }, { surf: mainSurf, zones: board.mainZones, isMini: false }] : [{ surf: mainSurf, zones: board.mainZones, isMini: false }];
               for (const sEntry of surfsToCheck) {
-                const sf = sEntry.surf;
-                tmpLocal.copy(indexTip); sf.screenMesh.worldToLocal(tmpLocal);
+                const sf = sEntry.surf; tmpLocal.copy(indexTip); sf.screenMesh.worldToLocal(tmpLocal);
                 const u = tmpLocal.x / sf.width + 0.5, v = tmpLocal.y / sf.height + 0.5;
                 const touchKey = `${sEntry.isMini ? 'mini' : 'main'}:${hk}`, prevState = fingerTouchState.get(touchKey) || { prevZ: 1.0, lastTapT: 0 };
-
                 if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && tmpLocal.z > -0.055 && tmpLocal.z < 0.085) {
                   menuBlockedHands.add(hk); handConsumed = true;
-                  sf.cursorRing.visible = true; sf.cursorRing.position.set(tmpLocal.x, tmpLocal.y, 0.008);
-                  sf.cursorRing.scale.setScalar(clamp(0.65 + tmpLocal.z * 6.0, 0.65, 1.5));
+                  sf.cursorRing.visible = true; sf.cursorRing.position.set(tmpLocal.x, tmpLocal.y, 0.008); sf.cursorRing.scale.setScalar(clamp(0.65 + tmpLocal.z * 6.0, 0.65, 1.5));
                   const now = performance.now(), indexTapped = (prevState.prevZ > 0.012 && tmpLocal.z <= 0.012 && tmpLocal.z > -0.050 && (now - prevState.lastTapT > 280));
                   for (const z of sEntry.zones) {
                     if (u >= z.u0 && u <= z.u1 && v >= z.v0 && v <= z.v1) {
                       if (sEntry.isMini) nextMiniHov = z.id; else nextMainHov = z.id;
                       const sliderSlide = z.allowHold && (raw.pinch || Math.abs(tmpLocal.z) < 0.025);
-                      if (indexTapped || raw.justPinch || sliderSlide) {
-                        if (indexTapped) prevState.lastTapT = now;
-                        triggerZone(z, hand, u, sliderSlide && !indexTapped && !raw.justPinch);
-                      }
+                      if (indexTapped || raw.justPinch || sliderSlide) { if (indexTapped) prevState.lastTapT = now; triggerZone(z, hand, u, sliderSlide && !indexTapped && !raw.justPinch); }
                       break;
                     }
                   }
@@ -2191,8 +1760,7 @@
           if (handConsumed) continue;
 
           if (hand.rayOrigin && hand.rayDir) {
-            tmpDir.copy(hand.rayDir).normalize();
-            raycaster.set(hand.rayOrigin, tmpDir);
+            tmpDir.copy(hand.rayDir).normalize(); raycaster.set(hand.rayOrigin, tmpDir);
             const rayTargets = board.minimized ? [{ kind: 'orb', obj: orbMesh }]
               : [{ kind: 'cL', obj: cL.hitSphere }, { kind: 'cR', obj: cR.hitSphere }, ...(miniDrawerGroup.visible ? [{ kind: 'mini', obj: miniSurf.screenMesh }] : []), { kind: 'main', obj: mainSurf.screenMesh }];
             const hits = raycaster.intersectObjects(rayTargets.map((t) => t.obj), false);
@@ -2205,8 +1773,7 @@
                   const cCode = match.kind === 'cL' ? 'L' : 'R'; board.hoverCorner = cCode;
                   if (raw.justTrig || raw.justGrip || raw.justPinch) {
                     if (hand.heldEntity) { try { APP.releaseEntity?.(hand); } catch (_) {} }
-                    const invQ = (hand.quat || new THREE.Quaternion()).clone().invert();
-                    board.followLock = true;
+                    const invQ = (hand.quat || new THREE.Quaternion()).clone().invert(); board.followLock = true;
                     cornerHoldByHand.set(hk, { corner: cCode, isRay: true, rayDist: hit.distance, localOffPos: root.position.clone().sub(hit.point).applyQuaternion(invQ), localOffQuat: invQ.multiply(root.quaternion) });
                     try { hand.gamepad?.hapticActuators?.[0]?.pulse(0.42, 30); } catch (_) {}
                   }
@@ -2233,6 +1800,8 @@
         if (nextMainHov !== board.hoveredMainId || nextMiniHov !== board.hoveredMiniId) {
           board.hoveredMainId = nextMainHov; board.hoveredMiniId = nextMiniHov; board.redraw();
         }
+        if (!holds.length) followHeadLazy(dt);
+        board.flushRedraw();
       }
 
       vrDraw.update((hk) => menuBlockedHands.has(hk), dt, elapsed);
@@ -2263,15 +1832,11 @@
   let hudContainer = null, miniDockEl = null, mainCardEl = null, cmdInput = null;
 
   function build2DHUD() {
-    const mount = document.getElementById('bottom-hud-mount');
-    if (!mount) return;
-    injectToolbarCSS();
-    mount.innerHTML = '';
-
+    const mount = document.getElementById('bottom-hud-mount'); if (!mount) return;
+    injectToolbarCSS(); mount.innerHTML = '';
     hudContainer = document.createElement('div'); hudContainer.className = 'toy-dock-wrap';
     miniDockEl = document.createElement('div'); miniDockEl.id = 'tb-mini-dock'; miniDockEl.style.display = 'none';
     mainCardEl = document.createElement('div'); mainCardEl.id = 'tb-hud-card'; mainCardEl.className = 'toy-card';
-
     const w = typeof APP.instWeight === 'number' ? APP.instWeight : 50;
     const labelTxt = w <= 15 ? '🧠 خيال حر' : (w >= 85 ? '📋 أوامر محددة' : '⚖️ متوازن');
 
@@ -2299,21 +1864,15 @@
 
     hudContainer.appendChild(miniDockEl); hudContainer.appendChild(mainCardEl); mount.appendChild(hudContainer);
     cmdInput = mainCardEl.querySelector('#tb-cmd-input');
-
     mainCardEl.querySelector('#tb-ai-slider').addEventListener('input', (e) => { APP.setInstWeight?.(e.target.value); syncState(); });
     mainCardEl.querySelector('#tb-lbl-ai').addEventListener('click', () => { APP.setInstWeight?.(0); syncState(); });
     mainCardEl.querySelector('#tb-lbl-inst').addEventListener('click', () => { APP.setInstWeight?.(100); syncState(); });
     mainCardEl.querySelector('#tb-lang-sel').addEventListener('change', (e) => { APP.setLang?.(e.target.value); syncState(); });
     mainCardEl.querySelector('#tb-mic-btn').addEventListener('click', () => { APP.toggleMic?.(); });
-    mainCardEl.querySelector('#tb-bot-btn').addEventListener('click', () => {
-      if (studioState.aiBrainEntity) assignAIBrainToEntity(null);
-      else APP.bot?.toggle?.();
-      syncState();
-    });
+    mainCardEl.querySelector('#tb-bot-btn').addEventListener('click', () => { if (studioState.aiBrainEntity) assignAIBrainToEntity(null); else APP.bot?.toggle?.(); syncState(); });
     mainCardEl.querySelector('#tb-vr-btn').addEventListener('click', () => { vrMenu.toggle(); syncState(); });
     mainCardEl.querySelector('#tb-drop-btn').addEventListener('click', () => { releaseStuckGrabs(true); APP.ui?.toast?.('تم إفلات الأشياء!', 1400); });
     mainCardEl.querySelector('#tb-clear-btn').addEventListener('click', () => { vrDraw.clearAll(); APP.clearAllEntities?.(); });
-
     function submitCmd() { const txt = (cmdInput.value || '').trim(); if (!txt) return; cmdInput.value = ''; APP.executeCommand?.(txt, 'text'); }
     mainCardEl.querySelector('#tb-send-btn').addEventListener('click', submitCmd);
     cmdInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitCmd(); } });
@@ -2337,34 +1896,27 @@
   function mk2DBtn(txt, active, bad, fn, warn = false) {
     const b = document.createElement('button'); b.type = 'button';
     b.className = 'toy-btn' + (active ? ' on' : '') + (bad ? ' bad' : '') + (warn ? ' warn' : '');
-    b.textContent = txt;
-    b.onclick = () => { fn(); syncState(); };
-    return b;
+    b.textContent = txt; b.onclick = () => { fn(); syncState(); }; return b;
   }
 
   function renderActiveMiniDrawer2D() {
     if (!miniDockEl) return;
     const id = UI_STATE.activeMini;
     if (!id) { miniDockEl.style.display = 'none'; miniDockEl.innerHTML = ''; return; }
-
     const def = MINI_DEFS.find((d) => d.id === id) || MINI_DEFS[0];
     miniDockEl.style.display = 'block'; miniDockEl.innerHTML = '';
     const card = document.createElement('div'); card.className = 'toy-card toy-mini-card'; card.style.borderColor = def.accent;
-    const hdr = document.createElement('div'); hdr.className = 'toy-mini-hdr';
-    hdr.innerHTML = `<span style="color:${def.accent};">${def.title}</span>`;
+    const hdr = document.createElement('div'); hdr.className = 'toy-mini-hdr'; hdr.innerHTML = `<span style="color:${def.accent};">${def.title}</span>`;
     const cls = document.createElement('button'); cls.type = 'button'; cls.className = 'toy-btn bad'; cls.style.padding = '4px 11px'; cls.textContent = '✕ إغلاق';
     cls.onclick = () => vrMenu.closeAllMinis(); hdr.appendChild(cls); card.appendChild(hdr);
-
     const grid = document.createElement('div'); grid.className = 'toy-grid';
 
     if (id === 'draw') {
-      const topControls = document.createElement('div');
-      topControls.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:9px;flex-wrap:wrap;';
+      const topControls = document.createElement('div'); topControls.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:9px;flex-wrap:wrap;';
       DRAW_COLORS.forEach((hex, idx) => {
         const sw = document.createElement('button'); sw.type = 'button';
-        sw.style.cssText = `width:30px;height:30px;border-radius:50%;background:${hex};border:${vrDraw.colorIdx === idx ? '3.5px solid #fff' : '2px solid #0f172a'};cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.4);`;
-        sw.onclick = () => { vrDraw.setColor(idx); syncState(); };
-        topControls.appendChild(sw);
+        sw.style.cssText = `width:30px;height:30px;border-radius:50%;background:${hex};border:${vrDraw.colorIdx === idx ? '3.5px solid #fff' : '2px solid #0f172a'};cursor:pointer;`;
+        sw.onclick = () => { vrDraw.setColor(idx); syncState(); }; topControls.appendChild(sw);
       });
       const sep = document.createElement('span'); sep.style.cssText = 'width:2px;height:22px;background:rgba(255,255,255,0.18);margin:0 4px;'; topControls.appendChild(sep);
       BRUSH_STYLES.forEach((stMeta) => {
@@ -2372,15 +1924,12 @@
         sb.onclick = () => { vrDraw.setBrushStyle(stMeta.id); syncState(); }; topControls.appendChild(sb);
       });
       card.appendChild(topControls);
-
-      const brushBox = document.createElement('label');
-      brushBox.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;padding:8px 12px;margin:2px 0 9px;border:2px solid rgba(56,189,248,.4);border-radius:15px;background:rgba(15,28,48,.85);color:#f1f5f9;font-size:13px;font-weight:800;';
+      const brushBox = document.createElement('label'); brushBox.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;padding:8px 12px;margin:2px 0 9px;border:2px solid rgba(56,189,248,.4);border-radius:15px;background:rgba(15,28,48,.85);color:#f1f5f9;font-size:13px;font-weight:800;';
       const brushText = document.createElement('span'); brushText.textContent = 'حجم القلم: ' + vrDraw.getSizeLabel(); brushText.style.minWidth = '110px';
       const brushRange = document.createElement('input'); brushRange.type = 'range'; brushRange.min = String(DRAW_SIZE_MIN); brushRange.max = String(DRAW_SIZE_MAX); brushRange.step = '0.0005'; brushRange.value = String(vrDraw.getRadius());
       brushRange.style.cssText = 'flex:1;min-width:90px;accent-color:#34d399;';
       brushRange.oninput = () => { vrDraw.setBrushRadius(brushRange.value); brushText.textContent = 'حجم القلم: ' + vrDraw.getSizeLabel(); };
       brushBox.append(brushText, brushRange); card.appendChild(brushBox);
-
       grid.append(
         mk2DBtn(vrDraw.enabled ? '✏️ الرسم شغّال!' : '✏️ ابدأ الرسم', vrDraw.enabled, false, () => vrDraw.toggle()),
         mk2DBtn(APP.drawingGravity ? '🪨 يسقط: نعم' : '🪨 ثابت بالهواء', !!APP.drawingGravity, false, () => APP.setDrawingGravity?.(!APP.drawingGravity)),
@@ -2389,8 +1938,7 @@
         mk2DBtn('🗑️ امسح الرسم', false, true, () => vrDraw.clearAll())
       );
     } else if (id === 'portals') {
-      const i1 = APP._inst1;
-      const cat = i1?.catalog || { img360: [], splatScenes: [], glbScenes: [], splatModels: [] };
+      const i1 = APP._inst1, cat = i1?.catalog || { img360: [], splatScenes: [], glbScenes: [], splatModels: [] };
       const pOpts = [...(cat.img360 || []), ...(cat.splatScenes || []), ...(cat.glbScenes || [])];
       for (const model of cat.splatModels || []) if (!pOpts.some((o) => o.type === 'splat_scene' && o.cleanName === model.cleanName)) pOpts.push({ ...model, type: 'splat_scene' });
       const curP = pOpts.length ? pOpts[(i1.state.selectedPortalIdx || 0) % pOpts.length] : null;
@@ -2398,10 +1946,8 @@
       const curS = cat.splatScenes?.length ? cat.splatScenes[(i1.state.selectedSceneIdx || 0) % cat.splatScenes.length] : null;
       grid.append(
         mk2DBtn('🌀 افتح بوابة الآن', true, false, () => {
-          const hp = APP.headPos ? APP.headPos.clone() : new V3(0, 1.5, 0);
-          const f = APP.headFwd ? APP.headFwd.clone() : new V3(0, 0, -1); f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize();
-          const pos = hp.addScaledVector(f, 1.75); pos.y = Math.max(0.92, pos.y - 0.55);
-          i1?.spawnPortalAt?.(pos, f, curP?.url || null, LITE_SPLAT_OPTS);
+          const hp = APP.headPos ? APP.headPos.clone() : new V3(0, 1.5, 0), f = APP.headFwd ? APP.headFwd.clone() : new V3(0, 0, -1); f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize();
+          const pos = hp.addScaledVector(f, 1.75); pos.y = Math.max(0.92, pos.y - 0.55); i1?.spawnPortalAt?.(pos, f, curP?.url || null, LITE_SPLAT_OPTS);
         }),
         mk2DBtn('🪄 طبّق المشهد بالبوابة', false, false, () => i1?.setPortalScene?.()),
         mk2DBtn('🎯 بوابة باللمس: ' + (i1?.state?.portalTriggerMode ? 'نعم' : 'لا'), !!i1?.state?.portalTriggerMode, false, () => i1?.togglePortalTriggerMode?.()),
@@ -2413,12 +1959,10 @@
         mk2DBtn('🧹 امسح العالم', false, false, () => i1?.clearSplatWorld?.())
       );
     } else if (id === 'studio') {
-      const sel = getSelectedEntity();
-      const cls = inferEntityClass(sel);
-      const speed = getActiveTimeScale();
-      const isAIHost = !!(sel && studioState.aiBrainEntity === sel);
+      const sel = getSelectedEntity(), cls = inferEntityClass(sel), speed = getActiveTimeScale(), isAIHost = !!(sel && studioState.aiBrainEntity === sel);
       grid.append(
         mk2DBtn('📋 قائمة المجسمات', true, false, () => openModelSelectorList()),
+        mk2DBtn('🗑️ حذف المحدد', false, true, () => deleteSelectedEntity()),
         mk2DBtn('< السابق', false, false, () => cycleSelectedEntity(-1)),
         mk2DBtn('التالي >', false, false, () => cycleSelectedEntity(1)),
         mk2DBtn(`التصنيف: ${cls.toUpperCase()}`, cls !== 'none', false, () => cycleEntityClass(sel)),
@@ -2437,8 +1981,7 @@
         mk2DBtn('+ صوت MP3', false, false, () => triggerAddAudioForSelected()),
         mk2DBtn(sel?.meta?.audio?.playing ? '⏸ إيقاف صوت' : '▶ تشغيل صوت', !!sel?.meta?.audio?.playing, false, () => toggleSelectedAudio()),
         mk2DBtn('🔄 اقلب Y', false, false, () => flipSelectedOrScene(sel)),
-        mk2DBtn('🎯 وسط', false, false, () => snapEntityToCenter(sel)),
-        mk2DBtn(studioState.collisionsEnabled ? '🪨 تصادم: ON' : '🪨 تصادم: OFF', studioState.collisionsEnabled, false, () => toggleFloorCollisions())
+        mk2DBtn('🎯 أمامي', false, false, () => snapEntityToCenter(sel))
       );
     } else if (id === 'optics') {
       const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true, env = vis ? vis.getEnvironment() : 'default';
@@ -2451,15 +1994,9 @@
       );
     } else if (id === 'pins') {
       const pins = getPinnedList();
-      if (!pins.length) {
-        const msg = document.createElement('div'); msg.style.cssText = 'font-size:13px;color:#cbd5e1;padding:6px;';
-        msg.textContent = 'ستظهر هنا أي أداة سريعة (@pin).';
-        grid.appendChild(msg);
-      } else {
-        for (const ab of pins) grid.appendChild(mk2DBtn(ab.pinLabel || ab.label || ab.id, false, false, () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id)));
-      }
+      if (!pins.length) { const msg = document.createElement('div'); msg.style.cssText = 'font-size:13px;color:#cbd5e1;padding:6px;'; msg.textContent = 'ستظهر هنا أي أداة سريعة (@pin).'; grid.appendChild(msg); }
+      else for (const ab of pins) grid.appendChild(mk2DBtn(ab.pinLabel || ab.label || ab.id, false, false, () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id)));
     }
-
     card.appendChild(grid); miniDockEl.appendChild(card);
   }
 
@@ -2471,20 +2008,12 @@
     const slider = mainCardEl.querySelector('#tb-ai-slider'), readout = mainCardEl.querySelector('#tb-slider-readout');
     if (slider) slider.value = String(w);
     if (readout) readout.textContent = w <= 15 ? '🧠 خيال حر' : (w >= 85 ? '📋 أوامر محددة' : '⚖️ متوازن');
-
     const langSel = mainCardEl.querySelector('#tb-lang-sel'); if (langSel) langSel.value = APP.lang || 'en-US';
-    const micBtn = mainCardEl.querySelector('#tb-mic-btn');
-    micBtn.textContent = APP.micActive ? '🎤 المايك شغّال' : '🎤 مايك';
-    micBtn.classList.toggle('on', !!APP.micActive);
-
-    const botBtn = mainCardEl.querySelector('#tb-bot-btn');
-    const botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
+    const micBtn = mainCardEl.querySelector('#tb-mic-btn'); micBtn.textContent = APP.micActive ? '🎤 المايك شغّال' : '🎤 مايك'; micBtn.classList.toggle('on', !!APP.micActive);
+    const botBtn = mainCardEl.querySelector('#tb-bot-btn'), botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
     botBtn.textContent = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 10)}` : (`🤖 ${APP.bot?.name || 'أطلس'}` + (botOn ? ' شغّال' : ''));
     botBtn.classList.toggle('on', botOn || !!studioState.aiBrainEntity);
-
-    const vrBtn = mainCardEl.querySelector('#tb-vr-btn');
-    if (vrBtn) vrBtn.classList.toggle('on', vrMenu.isVisible());
-
+    const vrBtn = mainCardEl.querySelector('#tb-vr-btn'); if (vrBtn) vrBtn.classList.toggle('on', vrMenu.isVisible());
     refresh2DHUD();
     if (vrMenu.isVisible()) vrMenu.redraw();
   }
@@ -2493,69 +2022,44 @@
   // 8. FULL-ACCESS GITHUB .TXT EDITOR
   // ====================================================================
   let sandboxSnapshot = null;
-
   function getRepoCfg() {
     const body = document.getElementById('modal-editor-body');
-    if (body && body.dataset.built) {
-      return { owner: body.querySelector('#gh-owner').value.trim(), repo: body.querySelector('#gh-repo').value.trim(), branch: body.querySelector('#gh-branch').value.trim() || 'main', pat: body.querySelector('#gh-pat').value.trim() };
-    }
+    if (body && body.dataset.built) return { owner: body.querySelector('#gh-owner').value.trim(), repo: body.querySelector('#gh-repo').value.trim(), branch: body.querySelector('#gh-branch').value.trim() || 'main', pat: body.querySelector('#gh-pat').value.trim() };
     return { owner: APP.repo.owner || '', repo: APP.repo.name || '', branch: APP.repo.branch || 'main', pat: APP.repo.pat || '' };
   }
-
   function saveRepoCfg() {
-    const c = getRepoCfg();
-    APP.repo.owner = c.owner; APP.repo.name = c.repo; APP.repo.branch = c.branch; APP.repo.pat = c.pat;
+    const c = getRepoCfg(); APP.repo.owner = c.owner; APP.repo.name = c.repo; APP.repo.branch = c.branch; APP.repo.pat = c.pat;
     try { localStorage.setItem('GH_OWNER', c.owner); localStorage.setItem('GH_REPO', c.repo); localStorage.setItem('GH_BRANCH', c.branch); localStorage.setItem('GH_PAT', c.pat); } catch (_) {}
   }
-
   async function ghApiFetch(path, opts) {
-    const cfg = getRepoCfg();
-    if (!cfg.owner || !cfg.repo || !cfg.pat) throw new Error('Enter GitHub Owner, Repo Name, and PAT first.');
+    const cfg = getRepoCfg(); if (!cfg.owner || !cfg.repo || !cfg.pat) throw new Error('Enter GitHub Owner, Repo Name, and PAT first.');
     const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}${path}`, Object.assign({}, opts || {}, { headers: Object.assign({ 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + cfg.pat, 'Content-Type': 'application/json' }, (opts && opts.headers) || {}) }));
     const txt = await res.text(); let json = {}; try { json = JSON.parse(txt || '{}'); } catch (_) {}
     if (!res.ok) throw new Error(`GitHub ${res.status}: ${json.message || txt}`);
     return json;
   }
-
   function encodeB64(str) { const bytes = new TextEncoder().encode(str); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); return btoa(bin); }
-  function decodeB64(b64) { const bin = atob(String(b64 || '').replace(/\s+/g, '')); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new TextDecoder().decode(bytes); }
-
+  function decodeB64(b64) { const bin = atob(String(b64 || '').replace(/\s+/g, '')), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new TextDecoder().decode(bytes); }
   function buildLineDiff(aStr, bStr) {
     const a = String(aStr || '').split('\n'), b = String(bStr || '').split('\n'), out = [], maxLen = Math.max(a.length, b.length);
-    for (let i = 0; i < maxLen; i++) {
-      if (a[i] !== b[i]) {
-        if (a[i] !== undefined) out.push('- ' + (i + 1) + ': ' + a[i]);
-        if (b[i] !== undefined) out.push('+ ' + (i + 1) + ': ' + b[i]);
-        if (out.length > 140) { out.push('... (truncated)'); break; }
-      }
-    }
+    for (let i = 0; i < maxLen; i++) if (a[i] !== b[i]) { if (a[i] !== undefined) out.push('- ' + (i + 1) + ': ' + a[i]); if (b[i] !== undefined) out.push('+ ' + (i + 1) + ': ' + b[i]); if (out.length > 140) { out.push('... (truncated)'); break; } }
     return out.length ? out.join('\n') : '(No differences)';
   }
-
   function stripOuterCodeFences(raw) {
-    let s = String(raw || '').trim();
-    const first = s.indexOf('```'), last = s.lastIndexOf('```');
-    if (first !== -1 && last > first) {
-      const inner = s.slice(first + 3, last).replace(/^[a-zA-Z0-9_-]*\r?\n/, '');
-      if (inner.includes('@ability:') || inner.includes('<<<')) return inner.trim();
-    }
+    const s = String(raw || '').trim(), first = s.indexOf('```'), last = s.lastIndexOf('```');
+    if (first !== -1 && last > first) { const inner = s.slice(first + 3, last).replace(/^[a-zA-Z0-9_-]*\r?\n/, ''); if (inner.includes('@ability:') || inner.includes('<<<')) return inner.trim(); }
     return s;
   }
-
   function applyAIModuleOutput(rawResponse, currentText, filename) {
     const clean = stripOuterCodeFences(rawResponse);
     if (filename === 'personality.txt' || filename === 'training_memory.txt') return clean.replace(/^<<<FULL_FILE\s*/i, '').replace(/<<<END_FILE\s*$/i, '').trim();
     if (clean.includes('<<<APPEND_ABILITY')) {
-      const blockMatch = clean.match(/<<<APPEND_ABILITY\s*([\s\S]*?)<<<END_ABILITY/i);
-      const block = blockMatch ? blockMatch[1].trim() : clean.replace(/<<<APPEND_ABILITY|<<<END_ABILITY/gi, '').trim();
-      const parsedNew = APP.parseModuleText ? APP.parseModuleText(filename, block) : [];
-      let merged = String(currentText || '').trim();
+      const blockMatch = clean.match(/<<<APPEND_ABILITY\s*([\s\S]*?)<<<END_ABILITY/i), block = blockMatch ? blockMatch[1].trim() : clean.replace(/<<<APPEND_ABILITY|<<<END_ABILITY/gi, '').trim();
+      const parsedNew = APP.parseModuleText ? APP.parseModuleText(filename, block) : []; let merged = String(currentText || '').trim();
       if (parsedNew.length && APP.parseModuleText) {
         const existing = APP.parseModuleText(filename, merged);
         for (const ab of parsedNew) {
-          const idEsc = ab.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const re = new RegExp(`@ability:\\s*${idEsc}[\\s\\S]*?@end`, 'm');
-          const singleBlockMatch = block.match(new RegExp(`@ability:\\s*${idEsc}[\\s\\S]*?@end`, 'm'));
+          const idEsc = ab.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), re = new RegExp(`@ability:\\s*${idEsc}[\\s\\S]*?@end`, 'm'), singleBlockMatch = block.match(new RegExp(`@ability:\\s*${idEsc}[\\s\\S]*?@end`, 'm'));
           if (existing.some((e) => e.id === ab.id) && singleBlockMatch) merged = merged.replace(re, singleBlockMatch[0]);
           else merged = (merged ? merged + '\n\n' : '') + (singleBlockMatch ? singleBlockMatch[0] : block);
         }
@@ -2564,9 +2068,7 @@
       return (merged ? merged + '\n\n' : '') + block;
     }
     if (clean.includes('<<<SEARCH') && clean.includes('<<<REPLACE')) {
-      let updated = String(currentText || '');
-      const patchRegex = /<<<SEARCH\r?\n([\s\S]*?)\r?\n<<<REPLACE\r?\n([\s\S]*?)\r?\n<<<END_PATCH/g;
-      let match, applied = 0;
+      let updated = String(currentText || ''); const patchRegex = /<<<SEARCH\r?\n([\s\S]*?)\r?\n<<<REPLACE\r?\n([\s\S]*?)\r?\n<<<END_PATCH/g; let match, applied = 0;
       while ((match = patchRegex.exec(clean)) !== null) { if (updated.includes(match[1])) { updated = updated.replace(match[1], match[2]); applied++; } }
       if (applied > 0) return updated;
     }
@@ -2577,54 +2079,34 @@
     }
     return full;
   }
-
   function validateModuleSyntax(filename, rawText) {
     if (filename === 'personality.txt' || filename === 'training_memory.txt') return { ok: true, count: 0 };
     if (typeof APP.parseModuleText !== 'function') return { ok: true };
-    const abilities = APP.parseModuleText(filename, rawText);
-    if (!abilities.length) return { ok: false, error: 'Parsed 0 @ability blocks.' };
+    const abilities = APP.parseModuleText(filename, rawText); if (!abilities.length) return { ok: false, error: 'Parsed 0 @ability blocks.' };
     const AsyncFn = Object.getPrototypeOf(async function () {}).constructor;
-    for (const ab of abilities) {
-      try { new AsyncFn('APP', 'THREE', 'command', 'ability', ab.code); }
-      catch (e) { return { ok: false, error: `JS SyntaxError inside @ability: ${ab.id}: ${e.message}` }; }
-    }
+    for (const ab of abilities) { try { new AsyncFn('APP', 'THREE', 'command', 'ability', ab.code); } catch (e) { return { ok: false, error: `JS SyntaxError inside @ability: ${ab.id}: ${e.message}` }; } }
     return { ok: true, count: abilities.length };
   }
-
   function buildFullAppContextForEdit() {
-    const modEntries = Object.entries(APP.modules || {});
-    const moduleIndex = modEntries.map(([fn, txt]) => {
-      const abs = APP.parseModuleText ? APP.parseModuleText(fn, txt) : [];
-      return `- ${fn} (${txt.length} chars): abilities=[${abs.map(a => a.id).join(', ')}]`;
-    }).join('\n');
+    const modEntries = Object.entries(APP.modules || {}), moduleIndex = modEntries.map(([fn, txt]) => { const abs = APP.parseModuleText ? APP.parseModuleText(fn, txt) : []; return `- ${fn} (${txt.length} chars): abilities=[${abs.map(a => a.id).join(', ')}]`; }).join('\n');
     return ['ALL LOADED .TXT MODULES:', moduleIndex || '(none)'].join('\n');
   }
-
   function autoChooseTargetFile(currentFile, nlRequest) {
-    const req = String(nlRequest || '').toLowerCase();
-    const explicit = req.match(/\b(ai_models|visual|toolbar|hands|bot|ik|motion|brain|personality|training_memory|instruction\d+)\.txt\b/i);
+    const req = String(nlRequest || '').toLowerCase(), explicit = req.match(/\b(ai_models|visual|toolbar|hands|bot|ik|motion|brain|personality|training_memory|instruction\d+)\.txt\b/i);
     if (explicit) return explicit[0].toLowerCase();
     if (/\b(personality|character|attitude|voice tone)\b/i.test(req)) return 'personality.txt';
     if (currentFile === 'instruction1.txt' && /\b(bot|atlas|geeny|genie|ik|motion|brain)\b/i.test(req)) return 'bot.txt';
     return currentFile;
   }
-
   function stageEditInEditor(filename, prevText, nextText, logMsg) {
-    buildEditorUI();
-    const mount = document.getElementById('modal-editor-body'); if (!mount) return;
+    buildEditorUI(); const mount = document.getElementById('modal-editor-body'); if (!mount) return;
     const sel = mount.querySelector('#gh-file-sel');
-    if (Array.from(sel.options).some((o) => o.value === filename)) { sel.value = filename; mount.querySelector('#gh-custom-file').value = ''; }
-    else mount.querySelector('#gh-custom-file').value = filename;
-    sandboxSnapshot = { filename, prevText: prevText || '' };
-    mount.querySelector('#gh-code-ta').value = nextText;
-    mount.querySelector('#gh-diff').textContent = buildLineDiff(prevText, nextText);
-    mount.querySelector('#gh-commit-msg').value = `Update ${filename} via AI`;
-    mount.querySelector('#gh-log').textContent = logMsg || `Staged edit for ${filename}.`;
+    if (Array.from(sel.options).some((o) => o.value === filename)) { sel.value = filename; mount.querySelector('#gh-custom-file').value = ''; } else mount.querySelector('#gh-custom-file').value = filename;
+    sandboxSnapshot = { filename, prevText: prevText || '' }; mount.querySelector('#gh-code-ta').value = nextText; mount.querySelector('#gh-diff').textContent = buildLineDiff(prevText, nextText);
+    mount.querySelector('#gh-commit-msg').value = `Update ${filename} via AI`; mount.querySelector('#gh-log').textContent = logMsg || `Staged edit for ${filename}.`;
   }
-
   function buildEditorUI() {
-    const mount = document.getElementById('modal-editor-body'); if (!mount) return;
-    injectToolbarCSS();
+    const mount = document.getElementById('modal-editor-body'); if (!mount) return; injectToolbarCSS();
     if (!mount.dataset.built) {
       mount.dataset.built = '1';
       mount.innerHTML = [
@@ -2638,68 +2120,41 @@
         '<div class="toy-row" style="justify-content:space-between;margin-top:10px;"><strong style="font-size:12px;color:#cbd5e1;">Last Updates (GitHub Commits)</strong><button type="button" class="btn" id="gh-commits-btn">Refresh Commits</button></div>',
         '<div id="gh-commits-box" class="gh-commits" style="margin-top:5px;"><span style="font-size:11px;color:#94a3b8;">Click Refresh Commits after entering Owner/Repo/PAT.</span></div>'
       ].join('');
-
       const setLog = (msg) => { mount.querySelector('#gh-log').textContent = String(msg || ''); };
       const activeFilename = () => mount.querySelector('#gh-custom-file').value.trim() || mount.querySelector('#gh-file-sel').value;
-      function loadFileIntoTextarea(fnOverride) {
-        const fn = fnOverride || mount.querySelector('#gh-file-sel').value;
-        mount.querySelector('#gh-file-sel').value = fn; mount.querySelector('#gh-custom-file').value = '';
-        mount.querySelector('#gh-code-ta').value = APP.modules?.[fn] || '';
-        mount.querySelector('#gh-diff').textContent = `(Loaded live "${fn}")`;
-      }
+      function loadFileIntoTextarea(fnOverride) { const fn = fnOverride || mount.querySelector('#gh-file-sel').value; mount.querySelector('#gh-file-sel').value = fn; mount.querySelector('#gh-custom-file').value = ''; mount.querySelector('#gh-code-ta').value = APP.modules?.[fn] || ''; mount.querySelector('#gh-diff').textContent = `(Loaded live "${fn}")`; }
       mount.querySelector('#gh-file-sel').addEventListener('change', () => loadFileIntoTextarea());
       mount.querySelector('#gh-pull-btn').addEventListener('click', async () => {
         saveRepoCfg(); const cfg = getRepoCfg(), fn = activeFilename(); setLog(`Fetching ${fn} from GitHub...`);
-        try {
-          const data = await ghApiFetch(`/contents/${encodeURIComponent(fn)}?ref=${encodeURIComponent(cfg.branch)}`);
-          const txt = decodeB64(data.content), cur = mount.querySelector('#gh-code-ta').value;
-          mount.querySelector('#gh-code-ta').value = txt; mount.querySelector('#gh-diff').textContent = buildLineDiff(cur, txt);
-          setLog(`Fetched ${fn} from GitHub.`);
-        } catch (e) { setLog('Fetch error: ' + e.message); }
+        try { const data = await ghApiFetch(`/contents/${encodeURIComponent(fn)}?ref=${encodeURIComponent(cfg.branch)}`), txt = decodeB64(data.content), cur = mount.querySelector('#gh-code-ta').value; mount.querySelector('#gh-code-ta').value = txt; mount.querySelector('#gh-diff').textContent = buildLineDiff(cur, txt); setLog(`Fetched ${fn} from GitHub.`); }
+        catch (e) { setLog('Fetch error: ' + e.message); }
       });
       mount.querySelector('#gh-ai-btn').addEventListener('click', async () => {
         if (!APP.ai?.chat) { setLog('AI module not loaded.'); return; }
-        const req = mount.querySelector('#gh-nl-prompt').value.trim();
-        if (!req) { setLog('Enter a natural-language instruction first.'); return; }
+        const req = mount.querySelector('#gh-nl-prompt').value.trim(); if (!req) { setLog('Enter a natural-language instruction first.'); return; }
         let fn = activeFilename();
-        if (mount.querySelector('#gh-auto-route').checked) {
-          const routed = autoChooseTargetFile(fn, req);
-          if (routed !== fn) {
-            fn = routed;
-            if (Array.from(mount.querySelector('#gh-file-sel').options).some((o) => o.value === fn)) loadFileIntoTextarea(fn);
-            else { mount.querySelector('#gh-custom-file').value = fn; mount.querySelector('#gh-code-ta').value = APP.modules?.[fn] || ''; }
-          }
-        }
-        const cur = mount.querySelector('#gh-code-ta').value;
-        setLog(`Generating edit for ${fn} via ${APP.ai.getSelectedModel().id}...`);
+        if (mount.querySelector('#gh-auto-route').checked) { const routed = autoChooseTargetFile(fn, req); if (routed !== fn) { fn = routed; if (Array.from(mount.querySelector('#gh-file-sel').options).some((o) => o.value === fn)) loadFileIntoTextarea(fn); else { mount.querySelector('#gh-custom-file').value = fn; mount.querySelector('#gh-code-ta').value = APP.modules?.[fn] || ''; } } }
+        const cur = mount.querySelector('#gh-code-ta').value; setLog(`Generating edit for ${fn} via ${APP.ai.getSelectedModel().id}...`);
         const res = await APP.ai.chat({ systemPrompt: 'You are an expert NexusXR .txt module engineer.\n' + buildFullAppContextForEdit(), prompt: `Target file: ${fn}\n\nUser request:\n${req}\n\nCurrent ${fn} content:\n\`\`\`txt\n${cur}\n\`\`\`` });
         if (!res.ok) { setLog('AI Error: ' + res.error); return; }
         const next = applyAIModuleOutput(res.text, cur, fn), check = validateModuleSyntax(fn, next);
-        sandboxSnapshot = { filename: fn, prevText: cur };
-        mount.querySelector('#gh-code-ta').value = next; mount.querySelector('#gh-diff').textContent = buildLineDiff(cur, next);
-        mount.querySelector('#gh-commit-msg').value = req.slice(0, 68);
+        sandboxSnapshot = { filename: fn, prevText: cur }; mount.querySelector('#gh-code-ta').value = next; mount.querySelector('#gh-diff').textContent = buildLineDiff(cur, next); mount.querySelector('#gh-commit-msg').value = req.slice(0, 68);
         setLog(check.ok ? `Ready for ${fn}. Click "Test in Sandbox"!` : `Warning: ${check.error}`);
       });
       mount.querySelector('#gh-sandbox-btn').addEventListener('click', async () => {
-        const fn = activeFilename(), next = mount.querySelector('#gh-code-ta').value, check = validateModuleSyntax(fn, next);
-        if (!check.ok) { setLog('Cannot run Sandbox — ' + check.error); return; }
+        const fn = activeFilename(), next = mount.querySelector('#gh-code-ta').value, check = validateModuleSyntax(fn, next); if (!check.ok) { setLog('Cannot run Sandbox — ' + check.error); return; }
         if (!sandboxSnapshot || sandboxSnapshot.filename !== fn) sandboxSnapshot = { filename: fn, prevText: APP.modules?.[fn] || '' };
-        try {
-          if (fn === 'personality.txt') { if (APP.modules) APP.modules['personality.txt'] = next; await APP.bot?.reloadPersonality?.(); setLog('Sandbox LIVE for "personality.txt"!'); }
-          else { await APP.reloadModuleText?.(fn, next); refresh(); setLog(`Sandbox LIVE for "${fn}"!`); }
-        } catch (e) { setLog('Sandbox runtime error: ' + e.message); }
+        try { if (fn === 'personality.txt') { if (APP.modules) APP.modules['personality.txt'] = next; await APP.bot?.reloadPersonality?.(); setLog('Sandbox LIVE for "personality.txt"!'); } else { await APP.reloadModuleText?.(fn, next); refresh(); setLog(`Sandbox LIVE for "${fn}"!`); } }
+        catch (e) { setLog('Sandbox runtime error: ' + e.message); }
       });
       mount.querySelector('#gh-rollback-btn').addEventListener('click', async () => {
         if (!sandboxSnapshot) { setLog('No active sandbox snapshot.'); return; }
         const { filename, prevText } = sandboxSnapshot;
-        if (filename === 'personality.txt') { if (APP.modules) APP.modules['personality.txt'] = prevText; await APP.bot?.reloadPersonality?.(); }
-        else await APP.reloadModuleText?.(filename, prevText);
-        mount.querySelector('#gh-code-ta').value = prevText; mount.querySelector('#gh-diff').textContent = '(Rolled back)';
-        refresh(); sandboxSnapshot = null; setLog(`Rolled back "${filename}".`);
+        if (filename === 'personality.txt') { if (APP.modules) APP.modules['personality.txt'] = prevText; await APP.bot?.reloadPersonality?.(); } else await APP.reloadModuleText?.(filename, prevText);
+        mount.querySelector('#gh-code-ta').value = prevText; mount.querySelector('#gh-diff').textContent = '(Rolled back)'; refresh(); sandboxSnapshot = null; setLog(`Rolled back "${filename}".`);
       });
       async function loadCommits() {
-        saveRepoCfg(); const cfg = getRepoCfg(), box = mount.querySelector('#gh-commits-box');
-        box.innerHTML = '<span style="font-size:11px;color:#94a3b8;">Loading commits...</span>';
+        saveRepoCfg(); const cfg = getRepoCfg(), box = mount.querySelector('#gh-commits-box'); box.innerHTML = '<span style="font-size:11px;color:#94a3b8;">Loading commits...</span>';
         try {
           const list = await ghApiFetch(`/commits?sha=${encodeURIComponent(cfg.branch)}&per_page=8`); box.innerHTML = '';
           for (const c of list) {
@@ -2707,13 +2162,8 @@
             row.innerHTML = `<span><code>${c.sha.slice(0, 7)}</code> ${(c.commit?.message || '').split('\n')[0].slice(0, 52)}</span><button type="button" class="btn" style="padding:3px 8px;font-size:11px;">Restore File</button>`;
             row.querySelector('button').onclick = async () => {
               const fn = activeFilename(); setLog(`Loading ${fn} from ${c.sha.slice(0, 7)}...`);
-              try {
-                const fileObj = await ghApiFetch(`/contents/${encodeURIComponent(fn)}?ref=${encodeURIComponent(c.sha)}`);
-                const restored = decodeB64(fileObj.content), cur = mount.querySelector('#gh-code-ta').value;
-                mount.querySelector('#gh-code-ta').value = restored; mount.querySelector('#gh-diff').textContent = buildLineDiff(cur, restored);
-                mount.querySelector('#gh-commit-msg').value = `Revert ${fn} to ${c.sha.slice(0, 7)}`;
-                setLog(`Loaded ${fn} from ${c.sha.slice(0, 7)}.`);
-              } catch (err) { setLog('Restore error: ' + err.message); }
+              try { const fileObj = await ghApiFetch(`/contents/${encodeURIComponent(fn)}?ref=${encodeURIComponent(c.sha)}`), restored = decodeB64(fileObj.content), cur = mount.querySelector('#gh-code-ta').value; mount.querySelector('#gh-code-ta').value = restored; mount.querySelector('#gh-diff').textContent = buildLineDiff(cur, restored); mount.querySelector('#gh-commit-msg').value = `Revert ${fn} to ${c.sha.slice(0, 7)}`; setLog(`Loaded ${fn} from ${c.sha.slice(0, 7)}.`); }
+              catch (err) { setLog('Restore error: ' + err.message); }
             };
             box.appendChild(row);
           }
@@ -2721,42 +2171,30 @@
       }
       mount.querySelector('#gh-commits-btn').addEventListener('click', loadCommits);
       mount.querySelector('#gh-commit-btn').addEventListener('click', async () => {
-        saveRepoCfg(); const cfg = getRepoCfg(), fn = activeFilename(), content = mount.querySelector('#gh-code-ta').value;
-        const msg = mount.querySelector('#gh-commit-msg').value.trim() || `Update ${fn} via NexusXR`;
+        saveRepoCfg(); const cfg = getRepoCfg(), fn = activeFilename(), content = mount.querySelector('#gh-code-ta').value, msg = mount.querySelector('#gh-commit-msg').value.trim() || `Update ${fn} via NexusXR`;
         setLog(`Committing ${fn} via Git Data API...`);
         try {
-          const refData = await ghApiFetch(`/git/refs/heads/${encodeURIComponent(cfg.branch)}`), headSha = refData.object.sha;
-          const headCommit = await ghApiFetch(`/git/commits/${headSha}`);
+          const refData = await ghApiFetch(`/git/refs/heads/${encodeURIComponent(cfg.branch)}`), headSha = refData.object.sha, headCommit = await ghApiFetch(`/git/commits/${headSha}`);
           const blob = await ghApiFetch('/git/blobs', { method: 'POST', body: JSON.stringify({ content: encodeB64(content), encoding: 'base64' }) });
           const tree = await ghApiFetch('/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: headCommit.tree.sha, tree: [{ path: fn, mode: '100644', type: 'blob', sha: blob.sha }] }) });
           const commit = await ghApiFetch('/git/commits', { method: 'POST', body: JSON.stringify({ message: msg, tree: tree.sha, parents: [headSha] }) });
           await ghApiFetch(`/git/refs/heads/${encodeURIComponent(cfg.branch)}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
           sandboxSnapshot = null;
-          if (fn === 'personality.txt') { if (APP.modules) APP.modules['personality.txt'] = content; await APP.bot?.reloadPersonality?.(); }
-          else await APP.reloadModuleText?.(fn, content);
+          if (fn === 'personality.txt') { if (APP.modules) APP.modules['personality.txt'] = content; await APP.bot?.reloadPersonality?.(); } else await APP.reloadModuleText?.(fn, content);
           setLog(`Committed ${fn} (${commit.sha.slice(0, 7)}).`); loadCommits();
         } catch (err) { setLog('Commit error: ' + err.message); }
       });
     }
     const sel = mount.querySelector('#gh-file-sel'), prev = sel.value;
     const files = Array.from(new Set([...Object.keys(APP.modules || {}), 'ai_models.txt', 'visual.txt', 'toolbar.txt', 'hands.txt', 'bot.txt', 'ik.txt', 'motion.txt', 'brain.txt', 'personality.txt', 'training_memory.txt', 'instruction1.txt', 'instruction4.txt']));
-    sel.innerHTML = '';
-    for (const f of files) { const opt = document.createElement('option'); opt.value = f; opt.textContent = f; sel.appendChild(opt); }
+    sel.innerHTML = ''; for (const f of files) { const opt = document.createElement('option'); opt.value = f; opt.textContent = f; sel.appendChild(opt); }
     if (prev && files.includes(prev)) sel.value = prev; else if (files.includes('toolbar.txt')) sel.value = 'toolbar.txt';
     mount.querySelector('#gh-code-ta').value = APP.modules?.[sel.value] || '';
   }
 
-  function openGitHubEditor(nlPrompt) {
-    buildEditorUI();
-    if (nlPrompt) { const inp = document.querySelector('#modal-editor-body #gh-nl-prompt'); if (inp) inp.value = String(nlPrompt); }
-    APP.ui.openModal('modal-editor');
-  }
-
+  function openGitHubEditor(nlPrompt) { buildEditorUI(); if (nlPrompt) { const inp = document.querySelector('#modal-editor-body #gh-nl-prompt'); if (inp) inp.value = String(nlPrompt); } APP.ui.openModal('modal-editor'); }
   function headPos() { return (APP.headPos && APP.headPos.isVector3) ? APP.headPos.clone() : APP.camera.position.clone(); }
-  function headFwdFlat() {
-    const f = (APP.headFwd && APP.headFwd.isVector3) ? APP.headFwd.clone() : APP.camera.getWorldDirection(new V3());
-    f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); return f.normalize();
-  }
+  function headFwdFlat() { const f = (APP.headFwd && APP.headFwd.isVector3) ? APP.headFwd.clone() : APP.camera.getWorldDirection(new V3()); f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); return f.normalize(); }
 
   function refresh() { syncState(); }
   build2DHUD(); refresh();
@@ -2768,21 +2206,16 @@
     APP.on?.('modules:loaded', () => { refresh(); applyLegacyDockState(); }),
     APP.on?.('ability:registered', refresh),
     APP.on?.('entity:created', (ent) => { if (ent) selectEntity(ent); }),
-    APP.on?.('mode:changed', syncState),
-    APP.on?.('modes:changed', syncState),
-    APP.on?.('instWeight:changed', syncState),
-    APP.on?.('mic:changed', syncState),
-    APP.on?.('drawing:gravity_changed', syncState),
-    APP.on?.('bot:state_changed', syncState),
-    APP.on?.('visual:env_changed', syncState),
-    APP.on?.('ai:changed', syncState),
+    APP.on?.('mode:changed', syncState), APP.on?.('modes:changed', syncState),
+    APP.on?.('instWeight:changed', syncState), APP.on?.('mic:changed', syncState),
+    APP.on?.('drawing:gravity_changed', syncState), APP.on?.('bot:state_changed', syncState),
+    APP.on?.('visual:env_changed', syncState), APP.on?.('ai:changed', syncState),
     APP.on?.('xr:mode_switched', syncState),
     APP.on?.('xr:start', () => { ensureXRRig(); vrMenu.hide(); })
   ].filter(Boolean);
 
   APP._toolbarCleanup = function () {
-    if (typeof unsubFrame === 'function') unsubFrame();
-    else APP.frameHooks?.delete(vrMenu.update);
+    if (typeof unsubFrame === 'function') unsubFrame(); else APP.frameHooks?.delete(vrMenu.update);
     unsubs.forEach((u) => { try { u(); } catch (_) {} });
     vrMenu.dispose();
     for (const pl of LIGHT_POOL) if (pl.parent) pl.parent.remove(pl);
@@ -2792,7 +2225,7 @@
 
   APP.toolbar = {
     vrMenu, vrDraw, studioState, LITE_SPLAT_OPTS,
-    getSelectedEntity, selectEntity, cycleSelectedEntity, inferEntityClass, cycleEntityClass,
+    getSelectedEntity, selectEntity, cycleSelectedEntity, deleteSelectedEntity, inferEntityClass, cycleEntityClass,
     setEditMode, setIKMode, setAnimMode, setLookAtEnabled,
     getActiveTimeScale, setTimeScale, assignAIBrainToEntity, toggleXRMode,
     releaseStuckGrabs, ensureXRRig, refresh, syncState,
@@ -2803,8 +2236,7 @@
     const low = String(text || '').toLowerCase();
     if (low.includes('github') || low.includes('edit') || low.includes('جيتهب')) { openGitHubEditor(); return { ok: true }; }
     if (low.includes('draw') || low.includes('رسم')) { vrDraw.toggle(); syncState(); return { ok: true }; }
-    vrMenu.toggle();
-    return { ok: true };
+    vrMenu.toggle(); return { ok: true };
   });
 })();
 @end
