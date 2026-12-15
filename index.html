@@ -286,7 +286,7 @@
       <div class="panel-head"><span>Splat Resolution & XR</span><button id="resetAiDefaultBtn" class="btn icon-btn" title="Restore Gemini AI Brain to Default Xbot">Reset AI</button></div>
       <div class="anim-row">
         <select id="vrPreset" style="flex:1;font-size:11px;padding:4px 6px;">
-          <option value="maxfps">XR Render: 0.95x (Fastest)</option>
+          <option value="maxfps">XR Render: 0.92x (Fastest)</option>
           <option value="smooth" selected>XR Render: 1.00x (Smooth)</option>
           <option value="ultrasharp">XR Render: 1.08x (Crisp)</option>
           <option value="nograin">XR Render: 1.15x (Ultra)</option>
@@ -310,7 +310,7 @@
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:4px;">
         <button id="collisionBtn" class="btn active icon-btn">Floor Snap: ON</button>
-        
+        <button id="autoPerfBtn" class="btn icon-btn">Auto-Perf: OFF</button>
         <button id="appendBtn" class="btn icon-btn">Append: OFF</button>
         <button id="flipBtn" class="btn icon-btn">Flip Y</button>
         <button id="frameBtn" class="btn icon-btn">Frame</button>
@@ -359,7 +359,7 @@
     const { SparkRenderer, SplatMesh, dyno } = SparkMod;
 
     // =========================================================================
-    // 1. RENDERER, XR RIG, SCENE, SPARK (STEREO-SAFE) & CANNON-ES PHYSICS
+    // 1. RENDERER, XR RIG, SCENE, SPARK (ZERO-GLITCH STEREO) & CANNON-ES PHYSICS
     // =========================================================================
     const canvas = document.getElementById('xr-canvas');
     const renderer = new THREE.WebGLRenderer({
@@ -438,27 +438,31 @@
       });
     } catch (_) {}
 
-    // Stereo-safe SparkRenderer: outsideFoveate = 1.0, coneFoveate = 1.0, wide clipXY = 1.45, sortRadial = true, preUpdate = false in XR!
+    // Zero-edge-glitch, zero-eye-strain SparkRenderer:
+    // - coneFoveate/outsideFoveate/behindFoveate = 1.0 -> NO coarse splat edge popping when turning head!
+    // - sortRadial: true -> radial sort stays valid across 360 deg head rotation!
+    // - clipXY: 1.60 -> wide frustum margin so peripheral splats never clip on head turns!
+    // - pagedExtSplats: false -> 16 bytes/splat (half GPU memory bandwidth -> fast smooth Quest VR!)
     const spark = new SparkRenderer({
       renderer,
       preUpdate: true,
       sortRadial: true,
-      minSortIntervalMs: 32,
-      maxStdDev: Math.sqrt(5.0),
-      maxPixelRadius: 180,
-      minAlpha: 2.5 / 255,
-      clipXY: 1.45,
+      minSortIntervalMs: 16,
+      maxStdDev: Math.sqrt(4.5),
+      maxPixelRadius: 96,
+      minAlpha: 4.0 / 255,
+      clipXY: 1.60,
       lodSplatCount: 400_000,
       lodRenderScale: 1.0,
-      coneFov0: 140,
-      coneFov: 175,
+      coneFov0: 180,
+      coneFov: 180,
       coneFoveate: 1.0,
       outsideFoveate: 1.0,
-      behindFoveate: 0.35,
-      focalAdjustment: 1.15,
+      behindFoveate: 1.0,
+      focalAdjustment: 1.45,
       preBlurAmount: 0.0,
-      blurAmount: 0.24,
-      pagedExtSplats: true
+      blurAmount: 0.22,
+      pagedExtSplats: false
     });
     scene.add(spark);
 
@@ -659,10 +663,10 @@
     // 4. SPLAT SETTINGS (300K-690K, DEFAULT 400K), STEREO-SAFE XR & VISUAL FX
     // =========================================================================
     const VR_PRESETS = {
-      maxfps:     { scale: 0.95, foveation: 0.65, maxSh: 1, minAlpha: 3.5 / 255, lodScale: 1.08 },
-      smooth:     { scale: 1.00, foveation: 0.55, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
-      ultrasharp: { scale: 1.08, foveation: 0.45, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 0.96 },
-      nograin:    { scale: 1.15, foveation: 0.35, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 0.92 }
+      maxfps:     { scale: 0.92, foveation: 0.35, maxSh: 1, minAlpha: 4.5 / 255, lodScale: 1.15 },
+      smooth:     { scale: 1.00, foveation: 0.20, maxSh: 2, minAlpha: 4.0 / 255, lodScale: 1.00 },
+      ultrasharp: { scale: 1.08, foveation: 0.15, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 0.95 },
+      nograin:    { scale: 1.15, foveation: 0.10, maxSh: 3, minAlpha: 2.0 / 255, lodScale: 0.90 }
     };
     const vrPreset = document.getElementById('vrPreset');
     const splatResSlider = document.getElementById('splatResSlider');
@@ -677,11 +681,11 @@
     const PERF_WINDOW = 36, perfSamples = new Float32Array(PERF_WINDOW), perfSorted = new Float32Array(PERF_WINDOW);
     let perfSampleIdx = 0, perfSampleCount = 0, perfLastChangeMs = -Infinity;
 
-    // Dirty-checked GPU Dyno Splat Visual Effects (zero per-frame re-evaluation!)
+    // Ultra-lean Dirty-checked Dyno Splat Visual Effects (Zero per-frame GPU overhead!)
     const splatFxUniforms = {
-      uEdgeLight: dyno?.dynoFloat ? dyno.dynoFloat(0.24) : null,
-      uGrain: dyno?.dynoFloat ? dyno.dynoFloat(0.04) : null,
-      uShadow: dyno?.dynoFloat ? dyno.dynoFloat(0.30) : null,
+      uEdgeLight: dyno?.dynoFloat ? dyno.dynoFloat(0.22) : null,
+      uGrain: dyno?.dynoFloat ? dyno.dynoFloat(0.03) : null,
+      uShadow: dyno?.dynoFloat ? dyno.dynoFloat(0.28) : null,
       uExposure: dyno?.dynoFloat ? dyno.dynoFloat(0.95) : null,
       uFloorY: dyno?.dynoFloat ? dyno.dynoFloat(0.0) : null,
       uSunDir: dyno?.dynoVec3 ? dyno.dynoVec3(new THREE.Vector3(0.42, 0.84, 0.34).normalize()) : null,
@@ -697,25 +701,19 @@
           inTypes: { gsplat: dyno.Gsplat, uEdgeLight: 'float', uGrain: 'float', uShadow: 'float', uExposure: 'float', uFloorY: 'float', uSunDir: 'vec3', uTint: 'vec3' },
           outTypes: { gsplat: dyno.Gsplat },
           globals: () => [dyno.unindent(`
-            float nxrHash13(vec3 p3) {
-              p3 = fract(p3 * 0.1031);
-              p3 += dot(p3, p3.zyx + 31.32);
-              return fract((p3.x + p3.y) * p3.z);
-            }
             void nxrApplySplatVisuals(inout Gsplat s, float edgeAmt, float grainAmt, float shadowAmt, float expVal, float floorY, vec3 sunDir, vec3 tint) {
               vec3 pos = s.center;
               float hAboveFloor = max(0.0, pos.y - floorY);
-              float contactAO = mix(1.0 - shadowAmt * 0.60, 1.0, smoothstep(0.0, 0.55, hAboveFloor));
-              float sunTerm = clamp(dot(normalize(pos + vec3(0.0, 0.5, 0.0)), sunDir) * 0.5 + 0.5, 0.30, 1.0);
-              float shadowFactor = mix(1.0, contactAO * mix(0.72, 1.10, sunTerm), clamp(shadowAmt * 1.35, 0.0, 1.0));
+              float contactAO = mix(1.0 - shadowAmt * 0.55, 1.0, smoothstep(0.0, 0.50, hAboveFloor));
+              float sunTerm = clamp(dot(normalize(pos + vec3(0.0, 0.5, 0.0)), sunDir) * 0.5 + 0.5, 0.35, 1.0);
+              float shadowFactor = mix(1.0, contactAO * mix(0.75, 1.08, sunTerm), clamp(shadowAmt * 1.25, 0.0, 1.0));
               float maxSc = max(s.scales.x, max(s.scales.y, s.scales.z));
               float minSc = min(s.scales.x, min(s.scales.y, s.scales.z));
               float flatRatio = clamp((maxSc - minSc) / max(maxSc, 0.0001), 0.0, 1.0);
               float rimGlow = edgeAmt * (0.35 + 0.65 * flatRatio) * smoothstep(0.02, 0.85, hAboveFloor + 0.15);
-              float n = (nxrHash13(pos * 47.0) - 0.5) * grainAmt;
-              vec3 col = s.rgba.rgb * tint * expVal * shadowFactor;
-              col += vec3(0.76, 0.90, 1.0) * (rimGlow * 0.20);
-              s.rgba.rgb = max(vec3(0.0), col + vec3(n));
+              float g = grainAmt > 0.004 ? (fract(sin(dot(pos, vec3(12.9898, 78.233, 37.719))) * 43758.5453) - 0.5) * grainAmt : 0.0;
+              vec3 col = s.rgba.rgb * tint * expVal * shadowFactor + vec3(0.76, 0.90, 1.0) * (rimGlow * 0.18) + vec3(g);
+              s.rgba.rgb = max(vec3(0.0), col);
             }
           `)],
           statements: ({ inputs, outputs }) => dyno.unindentLines(`
@@ -762,9 +760,9 @@
       }
       const vis = APP.visual;
       const realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true;
-      const edgeV = realOn && (vis?.isEdgeLightEnabled ? vis.isEdgeLightEnabled() : true) ? (vis?.getEdgeLightStrength?.() ?? 0.24) : 0.0;
-      const grainV = realOn && (vis?.isGrainEnabled ? vis.isGrainEnabled() : true) ? (vis?.getGrainStrength?.() ?? 0.04) : 0.0;
-      const shadowV = realOn && (vis?.isShadowsEnabled ? vis.isShadowsEnabled() : true) ? (vis?.getShadowStrength?.() ?? 0.30) : 0.0;
+      const edgeV = realOn && (vis?.isEdgeLightEnabled ? vis.isEdgeLightEnabled() : true) ? (vis?.getEdgeLightStrength?.() ?? 0.22) : 0.0;
+      const grainV = realOn && (vis?.isGrainEnabled ? vis.isGrainEnabled() : true) ? (vis?.getGrainStrength?.() ?? 0.03) : 0.0;
+      const shadowV = realOn && (vis?.isShadowsEnabled ? vis.isShadowsEnabled() : true) ? (vis?.getShadowStrength?.() ?? 0.28) : 0.0;
       const expV = parseFloat(expSlider.value) || 0.95;
       if (splatFxUniforms.uEdgeLight && Math.abs(splatFxUniforms.uEdgeLight.value - edgeV) > 1e-4) splatFxUniforms.uEdgeLight.value = edgeV;
       if (splatFxUniforms.uGrain && Math.abs(splatFxUniforms.uGrain.value - grainV) > 1e-4) splatFxUniforms.uGrain.value = grainV;
@@ -783,33 +781,46 @@
     }
     function applyVRSettings() {
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
-      spark.preUpdate = false; // CRITICAL for WebXR stereo: updates inside ArrayCamera render pass!
-      spark.sortRadial = true; spark.minSortIntervalMs = 16; // re-sort often so fast motion never uses a stale order
+      spark.preUpdate = false;
+      spark.sortRadial = true; spark.minSortIntervalMs = 16;
       spark.lodSplatCount = splatBudget; spark.lodRenderScale = p.lodScale;
-      spark.maxStdDev = Math.sqrt(5.0); spark.maxPixelRadius = 180; spark.minAlpha = p.minAlpha;
-      spark.clipXY = 2.0; spark.focalAdjustment = 1.15; spark.preBlurAmount = 0.0; spark.blurAmount = 0.24; // wider clip: no hard cut lines at frame edges
-      // Nothing is faded or reduced as the head turns, so splats never shimmer or pop at the edges
-      spark.coneFov0 = 140; spark.coneFov = 175; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 1.0;
+      spark.maxStdDev = Math.sqrt(4.5); spark.maxPixelRadius = 96; spark.minAlpha = p.minAlpha;
+      spark.clipXY = 1.60; spark.focalAdjustment = 1.45; spark.preBlurAmount = 0.0; spark.blurAmount = 0.22;
+      spark.coneFov0 = 180; spark.coneFov = 180; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 1.0;
       setSplatsMaxSh(p.maxSh);
-      try { renderer.xr.setFoveation(0); } catch (_) {} // full-resolution periphery: foveation caused edge shimmer
+      try { renderer.xr.setFoveation(p.foveation); } catch (_) {}
     }
     function applyDesktopSettings() {
       spark.preUpdate = true;
-      spark.sortRadial = true; spark.minSortIntervalMs = 28;
+      spark.sortRadial = true; spark.minSortIntervalMs = 16;
       spark.lodSplatCount = splatBudget; spark.lodRenderScale = 1.0;
-      spark.maxStdDev = Math.sqrt(5.0); spark.maxPixelRadius = 220; spark.minAlpha = 2.0 / 255;
-      spark.clipXY = 1.45; spark.focalAdjustment = 1.15; spark.preBlurAmount = 0.0; spark.blurAmount = 0.22;
-      spark.coneFov0 = 140; spark.coneFov = 175; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 0.35;
+      spark.maxStdDev = Math.sqrt(4.5); spark.maxPixelRadius = 140; spark.minAlpha = 3.0 / 255;
+      spark.clipXY = 1.60; spark.focalAdjustment = 1.45; spark.preBlurAmount = 0.0; spark.blurAmount = 0.20;
+      spark.coneFov0 = 180; spark.coneFov = 180; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 1.0;
       setSplatsMaxSh(null);
     }
     applyDesktopSettings();
 
     function applyPerfTier(tier) {
-      // Every tier uses the same stable settings; changing LOD or foveation mid-motion caused popping
-      if (renderer.xr.isPresenting) applyVRSettings(); else applyDesktopSettings();
+      if (renderer.xr.isPresenting) {
+        applyVRSettings();
+        const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
+        if (tier === 1) { spark.lodRenderScale = p.lodScale + 0.15; try { renderer.xr.setFoveation(Math.min(0.6, p.foveation + 0.12)); } catch (_) {} }
+        else if (tier === 2) { spark.lodRenderScale = p.lodScale + 0.30; try { renderer.xr.setFoveation(Math.min(0.75, p.foveation + 0.22)); } catch (_) {} }
+      } else applyDesktopSettings();
     }
     function updateAutoPerformance(rawDtMs, nowMs) {
-      // Auto-Perf removed: it changed LOD and foveation during movement, which caused shimmer.
+      if (!(rawDtMs > 0 && rawDtMs < 250)) return;
+      perfSamples[perfSampleIdx] = rawDtMs; perfSampleIdx = (perfSampleIdx + 1) % PERF_WINDOW;
+      if (perfSampleCount < PERF_WINDOW) perfSampleCount++;
+      if (!autoPerfEnabled || perfSampleCount < PERF_WINDOW || nowMs - perfLastChangeMs < 3500) return;
+      perfSorted.set(perfSamples); perfSorted.sort();
+      const medianMs = perfSorted[PERF_WINDOW >> 1], inXR = renderer.xr.isPresenting;
+      const targetHz = (inXR ? renderer.xr.getSession()?.frameRate : 0) || (inXR ? 72 : 60), budgetMs = 1000 / targetHz;
+      let next = perfTier;
+      if (medianMs > (inXR ? budgetMs * 1.18 : 28.0) && perfTier < 2) next++;
+      else if (medianMs < (inXR ? budgetMs * 0.88 : 18.0) && perfTier > 0) next--;
+      if (next !== perfTier) { perfTier = next; perfLastChangeMs = nowMs; perfSampleCount = 0; applyPerfTier(perfTier); }
     }
 
     splatResSlider.oninput = () => {
@@ -818,6 +829,12 @@
       if (renderer.xr.isPresenting) applyPerfTier(perfTier); else spark.lodSplatCount = splatBudget;
     };
     vrPreset.onchange = () => { if (renderer.xr.isPresenting) applyPerfTier(perfTier); };
+    document.getElementById('autoPerfBtn').onclick = (e) => {
+      autoPerfEnabled = !autoPerfEnabled;
+      e.target.textContent = `Auto-Perf: ${autoPerfEnabled ? 'ON' : 'OFF'}`;
+      e.target.classList.toggle('active', autoPerfEnabled);
+      if (!autoPerfEnabled) { perfTier = 0; if (renderer.xr.isPresenting) applyVRSettings(); else applyDesktopSettings(); }
+    };
 
     function applyExposure() {
       const exp = parseFloat(expSlider.value) || 0.95;
@@ -828,7 +845,6 @@
     }
     expSlider.oninput = applyExposure; applyExposure();
 
-    // 64x64 Floor Heightmap
     const GRID_N = 64;
     let collisionsEnabled = true;
     const sceneBounds = new THREE.Box3(new THREE.Vector3(-12, 0, -12), new THREE.Vector3(12, 12, 12));
@@ -884,7 +900,7 @@
           if (node instanceof SplatMesh && node.packedSplats) {
             const packed = node.packedSplats, n = packed.numSplats || 0;
             if (!n || typeof packed.getSplat !== 'function') return;
-            const step = Math.max(1, Math.floor(n / 18000)), mat = node.matrixWorld;
+            const step = Math.max(1, Math.floor(n / 12000)), mat = node.matrixWorld;
             for (let i = 0; i < n; i += step) {
               const s = packed.getSplat(i); if (!s || (s.opacity !== undefined && s.opacity < 0.25)) continue;
               pt.copy(s.center).applyMatrix4(mat);
@@ -894,7 +910,7 @@
               if (pt.y < floorArr[idx] && pt.y >= b.min.y - 0.2) floorArr[idx] = pt.y;
             }
           } else if (node.isMesh && !node.userData.isVsplatHitProxy && node.geometry?.attributes?.position) {
-            const pos = node.geometry.attributes.position, step = Math.max(1, Math.floor(pos.count / 12000)), mat = node.matrixWorld;
+            const pos = node.geometry.attributes.position, step = Math.max(1, Math.floor(pos.count / 10000)), mat = node.matrixWorld;
             for (let i = 0; i < pos.count; i += step) {
               pt.fromBufferAttribute(pos, i).applyMatrix4(mat);
               const gx = Math.min(GRID_N - 1, Math.max(0, Math.floor(((pt.x - minX) / spanX) * GRID_N)));
@@ -965,10 +981,7 @@
             if (!m) continue;
             for (const key of Object.keys(m)) {
               const val = m[key];
-              if (val && val.isTexture) {
-                if (val.image && val.image instanceof HTMLVideoElement) { try { val.image.pause(); } catch (_) {} }
-                val.dispose();
-              }
+              if (val && val.isTexture) { if (val.image && val.image instanceof HTMLVideoElement) { try { val.image.pause(); } catch (_) {} } val.dispose(); }
             }
             m.dispose();
           }
@@ -1200,56 +1213,45 @@
     document.getElementById('btn-open-scene').onclick = () => scenePanel.classList.toggle('collapsed');
     document.getElementById('hideScenePanelBtn').onclick = () => scenePanel.classList.add('collapsed');
 
-    // Invisible humanoid bone-aligned hit proxies for VSPLAT characters (raycasting + Bonelab capsules)
     const _proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 });
     function buildVSplatHitProxies(vsplatRoot) {
       const proxyGroup = new THREE.Group();
-      proxyGroup.name = 'VSPLAT_HIT_PROXIES';
-      proxyGroup.userData.isVsplatHitProxy = true;
+      proxyGroup.name = 'VSPLAT_HIT_PROXIES'; proxyGroup.userData.isVsplatHitProxy = true;
       const parts = [
-        { name: 'head',     r: 0.13, h: 0.24, pos: [0, 1.56, 0] },
-        { name: 'chest',    r: 0.19, h: 0.42, pos: [0, 1.20, 0] },
-        { name: 'hips',     r: 0.17, h: 0.26, pos: [0, 0.90, 0] },
-        { name: 'armL',     r: 0.08, h: 0.56, pos: [-0.27, 1.15, 0] },
-        { name: 'armR',     r: 0.08, h: 0.56, pos: [0.27, 1.15, 0] },
-        { name: 'legL',     r: 0.10, h: 0.80, pos: [-0.11, 0.42, 0] },
-        { name: 'legR',     r: 0.10, h: 0.80, pos: [0.11, 0.42, 0] }
+        { name: 'head',  r: 0.13, h: 0.24, pos: [0, 1.56, 0] },
+        { name: 'chest', r: 0.19, h: 0.42, pos: [0, 1.20, 0] },
+        { name: 'hips',  r: 0.17, h: 0.26, pos: [0, 0.90, 0] },
+        { name: 'armL',  r: 0.08, h: 0.56, pos: [-0.27, 1.15, 0] },
+        { name: 'armR',  r: 0.08, h: 0.56, pos: [0.27, 1.15, 0] },
+        { name: 'legL',  r: 0.10, h: 0.80, pos: [-0.11, 0.42, 0] },
+        { name: 'legR',  r: 0.10, h: 0.80, pos: [0.11, 0.42, 0] }
       ];
       const proxies = [];
       for (const p of parts) {
         const m = new THREE.Mesh(new THREE.CapsuleGeometry(p.r, Math.max(0.05, p.h - p.r * 2), 4, 8), _proxyMat);
         m.position.set(p.pos[0], p.pos[1], p.pos[2]);
-        m.userData.isVsplatHitProxy = true;
-        m.userData.partName = p.name;
-        proxyGroup.add(m);
-        proxies.push(m);
+        m.userData.isVsplatHitProxy = true; m.userData.partName = p.name;
+        proxyGroup.add(m); proxies.push(m);
       }
       vsplatRoot.add(proxyGroup);
 
-      // Expose VSPLAT bones & capsules directly so ik.txt & hands.txt treat it identically to GLB & Robot!
       const rawBones = [];
       const addBoneIfNew = (b) => { if (b && b.isObject3D && !rawBones.includes(b)) rawBones.push(b); };
       vsplatRoot.traverse((n) => { if (n.isBone) addBoneIfNew(n); });
       if (Array.isArray(vsplatRoot.bones)) vsplatRoot.bones.forEach(addBoneIfNew);
       if (Array.isArray(vsplatRoot.skeleton?.bones)) vsplatRoot.skeleton.bones.forEach(addBoneIfNew);
-
       return { proxyGroup, proxies, rawBones };
     }
 
+    const _vsplatWp = new THREE.Vector3();
     function syncVSplatHitProxies(item) {
       if (!item || item.type !== 'VSPLAT' || !item.vsplatProxies) return;
-      const bones = item.vsplatProxies.rawBones || [];
-      if (!bones.length) return;
+      const bones = item.vsplatProxies.rawBones || []; if (!bones.length) return;
       const findBone = (re) => bones.find((b) => re.test(b.name || ''));
-      const map = [
-        ['head', /head/i], ['chest', /spine2|chest|upperchest/i], ['hips', /hips|pelvis/i],
-        ['armL', /left.*(forearm|arm)|arm.*l/i], ['armR', /right.*(forearm|arm)|arm.*r/i],
-        ['legL', /left.*(leg|thigh)|leg.*l/i], ['legR', /right.*(leg|thigh)|leg.*r/i]
-      ];
-      const wp = new THREE.Vector3();
+      const map = [['head',/head/i],['chest',/spine2|chest|upperchest/i],['hips',/hips|pelvis/i],['armL',/left.*(forearm|arm)|arm.*l/i],['armR',/right.*(forearm|arm)|arm.*r/i],['legL',/left.*(leg|thigh)|leg.*l/i],['legR',/right.*(leg|thigh)|leg.*r/i]];
       for (const [partName, re] of map) {
         const b = findBone(re), m = item.vsplatProxies.proxies.find(p => p.userData.partName === partName);
-        if (b && m) { b.getWorldPosition(wp); item.object.worldToLocal(wp); m.position.lerp(wp, 0.5); }
+        if (b && m) { b.getWorldPosition(_vsplatWp); item.object.worldToLocal(_vsplatWp); m.position.lerp(_vsplatWp, 0.5); }
       }
     }
 
@@ -1257,13 +1259,11 @@
       if (!item || item.classification !== 'character' || !item.object?.visible) return [];
       const out = [];
       if (item.vsplatProxies?.proxies?.length) {
-        const wp = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
-        item.object.updateMatrixWorld(true);
+        const wp = new THREE.Vector3(); item.object.updateMatrixWorld(true);
         for (const m of item.vsplatProxies.proxies) {
           m.getWorldPosition(wp);
           const halfH = (m.userData.partName === 'legL' || m.userData.partName === 'legR') ? 0.34 : 0.16;
-          a.set(wp.x, wp.y - halfH, wp.z); b.set(wp.x, wp.y + halfH, wp.z);
-          out.push({ item, part: m.userData.partName, bone: m, a: a.clone(), b: b.clone(), r: m.userData.partName === 'chest' ? 0.19 : 0.12 });
+          out.push({ item, part: m.userData.partName, bone: m, a: new THREE.Vector3(wp.x, wp.y - halfH, wp.z), b: new THREE.Vector3(wp.x, wp.y + halfH, wp.z), r: m.userData.partName === 'chest' ? 0.19 : 0.12 });
         }
       }
       return out;
@@ -1289,41 +1289,26 @@
     }
 
     function syncModeButtonsUI() {
-      const ikOn = APP.ik?.areHandlesVisible?.() || false;
-      const lookOn = APP.ik?.isLookAtEnabled ? APP.ik.isLookAtEnabled() : true;
+      const ikOn = APP.ik?.areHandlesVisible?.() || false, lookOn = APP.ik?.isLookAtEnabled ? APP.ik.isLookAtEnabled() : true;
       editModeBtn.textContent = `Edit: ${editMode ? 'ON' : 'OFF'}`; editModeBtn.classList.toggle('active-amber', editMode);
       ikModeBtn.textContent = `IK: ${ikOn ? 'ON' : 'OFF'}`; ikModeBtn.classList.toggle('active', ikOn);
       animModeBtn.textContent = `Anim: ${animMode ? 'ON' : 'OFF'}`; animModeBtn.classList.toggle('active-purple', animMode);
       lookAtBtn.textContent = `Look: ${lookOn ? 'ON' : 'OFF'}`; lookAtBtn.classList.toggle('active-green', lookOn);
     }
     function setEditMode(v) {
-      editMode = !!v;
-      if (editMode) { animMode = false; APP.ik?.setHandlesVisible?.(false); }
-      if (!renderer.xr.isPresenting) {
-        if (editMode && gizmoMode === 'off' && selectedItem) setGizmoMode('translate');
-        if (!editMode && gizmoMode !== 'off') setGizmoMode('off');
-      }
+      editMode = !!v; if (editMode) { animMode = false; APP.ik?.setHandlesVisible?.(false); }
+      if (!renderer.xr.isPresenting) { if (editMode && gizmoMode === 'off' && selectedItem) setGizmoMode('translate'); if (!editMode && gizmoMode !== 'off') setGizmoMode('off'); }
       syncModeButtonsUI(); APP.emit('modes:changed');
     }
-    function setAnimMode(v) {
-      animMode = !!v;
-      if (animMode) { editMode = false; APP.ik?.setHandlesVisible?.(false); if (!renderer.xr.isPresenting && gizmoMode !== 'off') setGizmoMode('off'); }
-      syncModeButtonsUI(); APP.emit('modes:changed');
-    }
-    function setIKMode(v) {
-      const next = !!v;
-      if (next) { editMode = false; animMode = false; if (!renderer.xr.isPresenting && gizmoMode !== 'off') setGizmoMode('off'); }
-      APP.ik?.setHandlesVisible?.(next);
-      syncModeButtonsUI(); APP.emit('modes:changed');
-    }
+    function setAnimMode(v) { animMode = !!v; if (animMode) { editMode = false; APP.ik?.setHandlesVisible?.(false); if (!renderer.xr.isPresenting && gizmoMode !== 'off') setGizmoMode('off'); } syncModeButtonsUI(); APP.emit('modes:changed'); }
+    function setIKMode(v) { const next = !!v; if (next) { editMode = false; animMode = false; if (!renderer.xr.isPresenting && gizmoMode !== 'off') setGizmoMode('off'); } APP.ik?.setHandlesVisible?.(next); syncModeButtonsUI(); APP.emit('modes:changed'); }
     editModeBtn.onclick = () => setEditMode(!editMode);
     ikModeBtn.onclick = () => setIKMode(!(APP.ik?.areHandlesVisible?.() || false));
     animModeBtn.onclick = () => setAnimMode(!animMode);
     lookAtBtn.onclick = () => { const cur = APP.ik?.isLookAtEnabled ? APP.ik.isLookAtEnabled() : true; APP.ik?.setLookAtEnabled?.(!cur); syncModeButtonsUI(); };
 
     function setGizmoMode(mode) {
-      if (mode !== 'off' && !editMode) mode = 'off';
-      gizmoMode = mode;
+      if (mode !== 'off' && !editMode) mode = 'off'; gizmoMode = mode;
       document.querySelectorAll('.gizmo-row button').forEach(b => b.classList.toggle('active', b.dataset.gizmo === mode));
       if (mode === 'off' || !selectedItem) { transformControls.detach(); gizmoHelper.visible = false; }
       else { transformControls.setMode(mode); transformControls.attach(selectedItem.object); gizmoHelper.visible = !renderer.xr.isPresenting; }
@@ -1331,8 +1316,7 @@
     document.querySelectorAll('.gizmo-row button').forEach(b => { b.onclick = () => setGizmoMode(b.dataset.gizmo); });
 
     function syncInspectorInputs() {
-      if (!selectedItem) return;
-      const o = selectedItem.object;
+      if (!selectedItem) return; const o = selectedItem.object;
       posX.value = o.position.x.toFixed(2); posY.value = o.position.y.toFixed(2); posZ.value = o.position.z.toFixed(2);
       rotY.value = Math.round(THREE.MathUtils.radToDeg(o.rotation.y)); rotX.value = Math.round(THREE.MathUtils.radToDeg(o.rotation.x));
       scaleU.value = o.scale.x.toFixed(2);
@@ -1340,15 +1324,14 @@
     transformControls.addEventListener('objectChange', () => {
       if (selectedItem) {
         if (selectedItem.classification === 'character' && !selectedItem.isAICharacter) clampAndMoveItem(selectedItem, selectedItem.object.position, false);
-        if (selectedItem.isAICharacter && APP.ik?.getRobotPos) { const rp = APP.ik.getRobotPos(); rp.copy(selectedItem.object.position); }
+        if (selectedItem.isAICharacter && APP.ik?.getRobotPos) APP.ik.getRobotPos().copy(selectedItem.object.position);
         if (selectedItem.entity) APP.bvh?.clearEntityCache?.(selectedItem.entity);
       }
       syncInspectorInputs();
     });
     function bindTransformInput(el, fn) {
       el.addEventListener('input', () => {
-        if (!selectedItem) return;
-        const v = parseFloat(el.value); if (!Number.isFinite(v)) return;
+        if (!selectedItem) return; const v = parseFloat(el.value); if (!Number.isFinite(v)) return;
         fn(selectedItem.object, v);
         if (selectedItem.classification === 'character' && !selectedItem.isAICharacter) clampAndMoveItem(selectedItem, selectedItem.object.position, false);
         else if (selectedItem.classification === 'scene') rebuildSceneCollision();
@@ -1378,28 +1361,20 @@
       if (!APP.bot?.setActiveAICharacter) { APP.ui.toast('AI Companion module (bot.txt) not ready yet.'); return; }
       if (item && item.classification !== 'character') setItemClassification(item, 'character');
       const res = APP.bot.setActiveAICharacter(item || null);
-      if (res?.ok) {
-        for (const it of sceneItems) it.isAICharacter = (it === item);
-        renderScenePanel(); renderInspector();
-        APP.ui.toast(item ? `🧠 "${item.name}" now has the Gemini 4 Live AI Brain!` : '🧠 Restored AI Brain to Default Xbot.');
-      } else APP.ui.toast(res?.error || 'Could not assign AI brain.', true);
+      if (res?.ok) { for (const it of sceneItems) it.isAICharacter = (it === item); renderScenePanel(); renderInspector(); APP.ui.toast(item ? `🧠 "${item.name}" now has the Gemini 4 Live AI Brain!` : '🧠 Restored AI Brain to Default Xbot.'); }
+      else APP.ui.toast(res?.error || 'Could not assign AI brain.', true);
     }
-    giveAiBrainBtn.onclick = () => {
-      if (!selectedItem || selectedItem.classification !== 'character') return;
-      if (selectedItem.isAICharacter) assignAIBrainToItem(null); else assignAIBrainToItem(selectedItem);
-    };
+    giveAiBrainBtn.onclick = () => { if (!selectedItem || selectedItem.classification !== 'character') return; assignAIBrainToItem(selectedItem.isAICharacter ? null : selectedItem); };
     document.getElementById('resetAiDefaultBtn').onclick = () => assignAIBrainToItem(null);
 
     function setItemClassification(item, cls) {
       if (!item || !['object', 'character', 'scene'].includes(cls)) return;
       const prev = item.classification; if (prev === cls) return;
       if (item.isAICharacter && cls !== 'character') assignAIBrainToItem(null);
-
       item.classification = cls; item.isCharacter = (cls === 'character');
       if (cls === 'character') {
         if (item.entity) {
-          item.entity.category = 'character'; item.entity.classification = 'character';
-          item.entity.grabbable = false; item.entity.holdable = false;
+          item.entity.category = 'character'; item.entity.classification = 'character'; item.entity.grabbable = false; item.entity.holdable = false;
           item.entity.meta.defaultGravity = false; item.entity.meta.defaultPhysicsEnabled = false;
           if (item.entity.physics?.body) { try { physicsWorld.removeBody(item.entity.physics.body); } catch (_) {} item.entity.physics.body = null; }
           item.entity.physics.enabled = false; item.entity.physics.gravity = false;
@@ -1410,13 +1385,11 @@
         if (item.entity) {
           item.entity.category = cls; item.entity.classification = cls;
           if (cls === 'object') {
-            item.entity.grabbable = true; item.entity.holdable = false;
-            item.entity.meta.isStatic = false; item.entity.meta.defaultGravity = true; item.entity.meta.defaultPhysicsEnabled = true;
-            item.entity.physics.enabled = true; item.entity.physics.gravity = true;
-            APP.rebuildEntityPhysics(item.entity);
+            item.entity.grabbable = true; item.entity.holdable = false; item.entity.meta.isStatic = false;
+            item.entity.meta.defaultGravity = true; item.entity.meta.defaultPhysicsEnabled = true;
+            item.entity.physics.enabled = true; item.entity.physics.gravity = true; APP.rebuildEntityPhysics(item.entity);
           } else {
-            item.entity.grabbable = false; item.entity.holdable = false;
-            item.entity.meta.defaultGravity = false; item.entity.meta.defaultPhysicsEnabled = false;
+            item.entity.grabbable = false; item.entity.holdable = false; item.entity.meta.defaultGravity = false; item.entity.meta.defaultPhysicsEnabled = false;
             if (item.entity.physics?.body) { try { physicsWorld.removeBody(item.entity.physics.body); } catch (_) {} item.entity.physics.body = null; }
             item.entity.physics.enabled = false; item.entity.physics.gravity = false;
           }
@@ -1450,76 +1423,46 @@
       rebuildSceneCollision(); updateInfoBadge(); renderScenePanel(); renderInspector(); APP.xrUI?.refreshSceneList?.();
     }
 
-    // Direct Pointer-Ray Selection across ALL sceneItems + procedural APP.entities!
     const _pickRay = new THREE.Raycaster(), _pickBox = new THREE.Box3(), _pickPt = new THREE.Vector3();
     function findTargetFromRay(rayOrigin, rayDir, preferNonScene = true) {
       _pickRay.set(rayOrigin, rayDir);
-      // 1) Try exact mesh raycast against visible sceneItems + procedural entities (excluding background splat scenes first)
       const candidates = [];
       for (const it of sceneItems) {
-        if (!it.object?.visible) continue;
-        if (preferNonScene && it.classification === 'scene') continue;
+        if (!it.object?.visible) continue; if (preferNonScene && it.classification === 'scene') continue;
         candidates.push({ kind: 'item', item: it, entity: it.entity, obj: it.object });
       }
       for (const ent of APP.entities) {
-        if (!ent?.group?.parent || !ent.group.visible || ent.sceneItem) continue;
-        if (ent._drawingInProgress || ent.category === 'portal' || ent.category === 'sign') continue;
+        if (!ent?.group?.parent || !ent.group.visible || ent.sceneItem || ent._drawingInProgress || ent.category === 'portal' || ent.category === 'sign') continue;
         candidates.push({ kind: 'entity', item: null, entity: ent, obj: ent.group });
       }
-
       if (candidates.length) {
         const hits = _pickRay.intersectObjects(candidates.map(c => c.obj), true);
         if (hits.length && hits[0].distance < 18.0) {
           let cur = hits[0].object;
-          while (cur) {
-            const match = candidates.find(c => c.obj === cur);
-            if (match) return { ...match, point: hits[0].point.clone(), distance: hits[0].distance };
-            cur = cur.parent;
-          }
+          while (cur) { const match = candidates.find(c => c.obj === cur); if (match) return { ...match, point: hits[0].point.clone(), distance: hits[0].distance }; cur = cur.parent; }
         }
       }
-
-      // 2) Box/Splat fallback (for SplatMesh items or loose ray hits)
       let best = null, bestDist = 18.0;
       for (const it of sceneItems) {
-        if (!it.object?.visible) continue;
-        if (preferNonScene && it.classification === 'scene') continue;
+        if (!it.object?.visible) continue; if (preferNonScene && it.classification === 'scene') continue;
         getItemWorldBox(it, _pickBox);
-        if (_pickRay.ray.intersectBox(_pickBox, _pickPt)) {
-          const d = rayOrigin.distanceTo(_pickPt);
-          if (d < bestDist) { bestDist = d; best = { kind: 'item', item: it, entity: it.entity, point: _pickPt.clone(), distance: d }; }
-        }
+        if (_pickRay.ray.intersectBox(_pickBox, _pickPt)) { const d = rayOrigin.distanceTo(_pickPt); if (d < bestDist) { bestDist = d; best = { kind: 'item', item: it, entity: it.entity, point: _pickPt.clone(), distance: d }; } }
       }
       if (best) return best;
-
-      // 3) Finally allow selecting static 'scene' items if nothing else was hit
       if (preferNonScene) {
         for (const it of sceneItems) {
           if (!it.object?.visible || it.classification !== 'scene') continue;
           getItemWorldBox(it, _pickBox);
-          if (_pickRay.ray.intersectBox(_pickBox, _pickPt)) {
-            const d = rayOrigin.distanceTo(_pickPt);
-            if (d < bestDist) { bestDist = d; best = { kind: 'item', item: it, entity: it.entity, point: _pickPt.clone(), distance: d }; }
-          }
+          if (_pickRay.ray.intersectBox(_pickBox, _pickPt)) { const d = rayOrigin.distanceTo(_pickPt); if (d < bestDist) { bestDist = d; best = { kind: 'item', item: it, entity: it.entity, point: _pickPt.clone(), distance: d }; } }
         }
       }
       return best;
     }
 
     function deleteSelectedTarget() {
-      if (selectedItem) {
-        const name = selectedItem.name;
-        removeItem(selectedItem, false);
-        APP.ui.toast(`🗑️ Deleted "${name}"`, 1800);
-        return true;
-      }
+      if (selectedItem) { const name = selectedItem.name; removeItem(selectedItem, false); APP.ui.toast(`🗑️ Deleted "${name}"`, 1800); return true; }
       const selEnt = APP.toolbar?.getSelectedEntity?.();
-      if (selEnt) {
-        const name = selEnt.name;
-        APP.removeEntity(selEnt, false);
-        APP.ui.toast(`🗑️ Deleted "${name}"`, 1800);
-        return true;
-      }
+      if (selEnt) { const name = selEnt.name; APP.removeEntity(selEnt, false); APP.ui.toast(`🗑️ Deleted "${name}"`, 1800); return true; }
       return false;
     }
     document.getElementById('deleteObjBtn').onclick = deleteSelectedTarget;
@@ -1527,70 +1470,44 @@
     function renderScenePanel() {
       objListEl.innerHTML = '';
       for (const item of sceneItems) {
-        const row = document.createElement('div');
-        row.className = 'obj-item' + (item === selectedItem ? ' selected' : '');
-        row.onclick = () => selectItem(item);
-        const tag = document.createElement('span');
-        tag.className = `obj-tag cls-${item.classification}`;
-        tag.textContent = item.classification === 'character' ? 'CHAR' : (item.classification === 'object' ? 'OBJ' : 'SCENE');
-        const name = document.createElement('span'); name.className = 'obj-name'; name.textContent = item.name; name.title = item.name;
-        row.append(tag);
+        const row = document.createElement('div'); row.className = 'obj-item' + (item === selectedItem ? ' selected' : ''); row.onclick = () => selectItem(item);
+        const tag = document.createElement('span'); tag.className = `obj-tag cls-${item.classification}`; tag.textContent = item.classification === 'character' ? 'CHAR' : (item.classification === 'object' ? 'OBJ' : 'SCENE');
+        const name = document.createElement('span'); name.className = 'obj-name'; name.textContent = item.name; name.title = item.name; row.append(tag);
         if (item.isAICharacter) { const aiTag = document.createElement('span'); aiTag.className = 'obj-tag ai-on'; aiTag.textContent = '🧠AI'; row.append(aiTag); }
         const visBtn = document.createElement('button'); visBtn.className = 'btn icon-btn'; visBtn.textContent = item.object.visible ? '👁' : '🚫';
         visBtn.onclick = (e) => { e.stopPropagation(); item.object.visible = !item.object.visible; visBtn.textContent = item.object.visible ? '👁' : '🚫'; syncItemAudioPlayback(item, false); };
         const delBtn = document.createElement('button'); delBtn.className = 'btn icon-btn danger'; delBtn.textContent = '✕';
         delBtn.onclick = (e) => { e.stopPropagation(); removeItem(item, false); };
-        row.append(name, visBtn, delBtn);
-        objListEl.appendChild(row);
+        row.append(name, visBtn, delBtn); objListEl.appendChild(row);
       }
     }
 
     function renderInspector() {
       if (!selectedItem) { inspectorEl.style.display = 'none'; setGizmoMode('off'); return; }
-      inspectorEl.style.display = 'flex';
-      selTitleEl.textContent = selectedItem.name;
-      classSelect.value = selectedItem.classification;
+      inspectorEl.style.display = 'flex'; selTitleEl.textContent = selectedItem.name; classSelect.value = selectedItem.classification;
       syncInspectorInputs(); syncModeButtonsUI();
-
       if (selectedItem.classification === 'character') {
-        giveAiBrainBtn.style.display = 'flex';
-        giveAiBrainBtn.textContent = selectedItem.isAICharacter ? '🧠 AI Brain: ACTIVE (Click to Restore Xbot)' : '🧠 Give Gemini 4 Live AI Brain';
+        giveAiBrainBtn.style.display = 'flex'; giveAiBrainBtn.textContent = selectedItem.isAICharacter ? '🧠 AI Brain: ACTIVE (Click to Restore Xbot)' : '🧠 Give Gemini 4 Live AI Brain';
         giveAiBrainBtn.classList.toggle('active', !!selectedItem.isAICharacter);
       } else giveAiBrainBtn.style.display = 'none';
-
       if (gizmoMode !== 'off') { transformControls.attach(selectedItem.object); gizmoHelper.visible = !renderer.xr.isPresenting; }
-
       if (selectedItem.type === 'VSPLAT' || selectedItem.type === 'GLB' || selectedItem.classification === 'character') {
-        animBoxEl.style.display = 'flex';
-        const isVSplat = selectedItem.type === 'VSPLAT';
+        animBoxEl.style.display = 'flex'; const isVSplat = selectedItem.type === 'VSPLAT';
         animTitleEl.textContent = isVSplat ? 'Viggle Anim & Voice' : 'Character Anim & Voice';
         loadAnimBtn.textContent = isVSplat ? '+ Viggle GLB Anim' : '+ Mixamo FBX / GLB Anim';
-        loadAnimBtn.onclick = () => (isVSplat ? viggleAnimInput : mixamoAnimInput).click();
-        syncSpeedUI();
-
+        loadAnimBtn.onclick = () => (isVSplat ? viggleAnimInput : mixamoAnimInput).click(); syncSpeedUI();
         if (selectedItem.clips.length > 0) {
           clipRowEl.style.display = 'flex'; clipSelect.innerHTML = '';
-          selectedItem.clips.forEach((c, idx) => {
-            const opt = document.createElement('option'); opt.value = idx;
-            opt.textContent = c.audio ? `🔊 ${c.name}` : c.name;
-            if (idx === selectedItem.activeClipIdx) opt.selected = true;
-            clipSelect.appendChild(opt);
-          });
+          selectedItem.clips.forEach((c, idx) => { const opt = document.createElement('option'); opt.value = idx; opt.textContent = c.audio ? `🔊 ${c.name}` : c.name; if (idx === selectedItem.activeClipIdx) opt.selected = true; clipSelect.appendChild(opt); });
           playPauseBtn.style.display = 'inline-block';
         } else { clipRowEl.style.display = 'none'; playPauseBtn.style.display = 'none'; }
-
         const activeAudio = getActiveAudioForItem(selectedItem);
         bindAudioBtn.textContent = selectedItem.clips.length > 0 ? '+ Bind MP3 to Clip' : '+ Talking Audio (MP3)';
         if (activeAudio) {
-          audioMetaRow.style.display = 'flex'; lipMeterWrap.style.display = 'block';
-          playAudioBtn.style.display = 'inline-block'; clearAudioBtn.style.display = 'inline-block';
+          audioMetaRow.style.display = 'flex'; lipMeterWrap.style.display = 'block'; playAudioBtn.style.display = 'inline-block'; clearAudioBtn.style.display = 'inline-block';
           playAudioBtn.textContent = activeAudio.isPlaying ? '⏸' : '▶'; audioNameEl.textContent = activeAudio.name;
-          const dur = activeAudio.duration || activeAudio.audioEl?.duration || 0;
-          audioTimeEl.textContent = `${formatTimeSec(getAudioPlaybackTime(activeAudio))}/${formatTimeSec(dur)}`;
-        } else {
-          audioMetaRow.style.display = 'none'; lipMeterWrap.style.display = 'none';
-          playAudioBtn.style.display = 'none'; clearAudioBtn.style.display = 'none';
-        }
+          const dur = activeAudio.duration || activeAudio.audioEl?.duration || 0; audioTimeEl.textContent = `${formatTimeSec(getAudioPlaybackTime(activeAudio))}/${formatTimeSec(dur)}`;
+        } else { audioMetaRow.style.display = 'none'; lipMeterWrap.style.display = 'none'; playAudioBtn.style.display = 'none'; clearAudioBtn.style.display = 'none'; }
         rigHintEl.textContent = selectedItem.isAICharacter ? 'Active Gemini 4 Live AI Character' : (selectedItem.ik?.rigSummary || '');
       } else animBoxEl.style.display = 'none';
     }
@@ -1599,42 +1516,28 @@
     // 7. WEB AUDIO PLAYER (FORWARD + REVERSED SYNC & LIP-SYNC ENVELOPE)
     // =========================================================================
     let lipAudioCtx = null;
-    function ensureLipAudioCtx() {
-      if (!lipAudioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) lipAudioCtx = new AC(); }
-      if (lipAudioCtx && lipAudioCtx.state === 'suspended') lipAudioCtx.resume().catch(() => {});
-      return lipAudioCtx;
-    }
+    function ensureLipAudioCtx() { if (!lipAudioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) lipAudioCtx = new AC(); } if (lipAudioCtx && lipAudioCtx.state === 'suspended') lipAudioCtx.resume().catch(() => {}); return lipAudioCtx; }
     function formatTimeSec(sec) { const s = Math.max(0, Math.floor(sec || 0)); return `${Math.floor(s / 60)}:${(s % 60) < 10 ? '0' : ''}${s % 60}`; }
-    function buildReversedAudioBuffer(ctx, buf) {
-      const rev = ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
-      for (let ch = 0; ch < buf.numberOfChannels; ch++) { const src = buf.getChannelData(ch), dst = rev.getChannelData(ch); for (let i = 0, j = src.length - 1; i < src.length; i++, j--) dst[i] = src[j]; }
-      return rev;
-    }
+    function buildReversedAudioBuffer(ctx, buf) { const rev = ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate); for (let ch = 0; ch < buf.numberOfChannels; ch++) { const src = buf.getChannelData(ch), dst = rev.getChannelData(ch); for (let i = 0, j = src.length - 1; i < src.length; i++, j--) dst[i] = src[j]; } return rev; }
     async function createAudioEntry(fileOrUrl, labelName) {
-      const ctx = ensureLipAudioCtx();
-      const entry = { name: labelName, buffer: null, revBuffer: null, duration: 0, sourceNode: null, analyser: null, freqData: null, timeData: null, isPlaying: false, playingReversed: false, finished: false, userPaused: false, muted: false, playRate: 1.0, startCtxTime: 0, offsetAtStart: 0, pausedOffset: 0, env: 0, lowFormant: 0, highFormant: 0 };
+      const ctx = ensureLipAudioCtx(), entry = { name: labelName, buffer: null, revBuffer: null, duration: 0, sourceNode: null, analyser: null, freqData: null, timeData: null, isPlaying: false, playingReversed: false, finished: false, userPaused: false, muted: false, playRate: 1.0, startCtxTime: 0, offsetAtStart: 0, pausedOffset: 0, env: 0, lowFormant: 0, highFormant: 0 };
       if (ctx) {
         try {
-          const ab = fileOrUrl instanceof File ? await fileOrUrl.arrayBuffer() : await (await fetch(fileOrUrl)).arrayBuffer();
-          const audioBuf = await ctx.decodeAudioData(ab.slice(0));
+          const ab = fileOrUrl instanceof File ? await fileOrUrl.arrayBuffer() : await (await fetch(fileOrUrl)).arrayBuffer(), audioBuf = await ctx.decodeAudioData(ab.slice(0));
           entry.buffer = audioBuf; entry.duration = Math.max(0.01, audioBuf.duration);
           const analyser = ctx.createAnalyser(); analyser.fftSize = 512; analyser.smoothingTimeConstant = 0.45; analyser.connect(ctx.destination);
-          entry.analyser = analyser; entry.freqData = new Uint8Array(analyser.frequencyBinCount); entry.timeData = new Uint8Array(analyser.fftSize);
-          return entry;
+          entry.analyser = analyser; entry.freqData = new Uint8Array(analyser.frequencyBinCount); entry.timeData = new Uint8Array(analyser.fftSize); return entry;
         } catch (_) {}
       }
-      const url = fileOrUrl instanceof File ? URL.createObjectURL(fileOrUrl) : fileOrUrl;
-      const el = new Audio(url); el.crossOrigin = 'anonymous';
+      const url = fileOrUrl instanceof File ? URL.createObjectURL(fileOrUrl) : fileOrUrl, el = new Audio(url); el.crossOrigin = 'anonymous';
       el.onended = () => { entry.isPlaying = false; entry.finished = true; entry.pausedOffset = 0; };
-      entry.audioEl = el; entry.url = url; entry.isObjectUrl = fileOrUrl instanceof File;
-      return entry;
+      entry.audioEl = el; entry.url = url; entry.isObjectUrl = fileOrUrl instanceof File; return entry;
     }
     function stopBufferSource(entry) { if (entry?.sourceNode) { try { entry.sourceNode.onended = null; entry.sourceNode.stop(); entry.sourceNode.disconnect(); } catch (_) {} entry.sourceNode = null; } entry.isPlaying = false; }
     function getAudioPlaybackTime(entry) {
       if (!entry) return 0; if (entry.audioEl) return entry.audioEl.currentTime || 0;
       if (!entry.buffer || !lipAudioCtx || !entry.isPlaying) return entry.pausedOffset || 0;
-      const elapsed = Math.max(0, lipAudioCtx.currentTime - entry.startCtxTime) * Math.abs(entry.playRate);
-      const t = entry.playingReversed ? (entry.offsetAtStart - elapsed) : (entry.offsetAtStart + elapsed);
+      const elapsed = Math.max(0, lipAudioCtx.currentTime - entry.startCtxTime) * Math.abs(entry.playRate), t = entry.playingReversed ? (entry.offsetAtStart - elapsed) : (entry.offsetAtStart + elapsed);
       return entry.duration > 0 ? ((t % entry.duration) + entry.duration) % entry.duration : 0;
     }
     function startAudioAtOffset(entry, offsetSec, rate = 1.0) {
@@ -1642,12 +1545,10 @@
       if (entry.audioEl) {
         if (wantRev) { entry.audioEl.pause(); entry.isPlaying = false; return; }
         if (Number.isFinite(offsetSec) && entry.audioEl.duration > 0) entry.audioEl.currentTime = ((offsetSec % entry.audioEl.duration) + entry.audioEl.duration) % entry.audioEl.duration;
-        entry.audioEl.playbackRate = THREE.MathUtils.clamp(absR, 0.25, 4.0); entry.playRate = rate; entry.playingReversed = false; entry.finished = false;
-        entry.audioEl.play().catch(() => {}); entry.isPlaying = true; return;
+        entry.audioEl.playbackRate = THREE.MathUtils.clamp(absR, 0.25, 4.0); entry.playRate = rate; entry.playingReversed = false; entry.finished = false; entry.audioEl.play().catch(() => {}); entry.isPlaying = true; return;
       }
       if (!entry.buffer || !lipAudioCtx) return; ensureLipAudioCtx(); stopBufferSource(entry);
-      const dur = entry.duration, fwdOff = dur > 0 ? ((offsetSec % dur) + dur) % dur : 0;
-      let bufToPlay = entry.buffer, startPos = fwdOff;
+      const dur = entry.duration, fwdOff = dur > 0 ? ((offsetSec % dur) + dur) % dur : 0; let bufToPlay = entry.buffer, startPos = fwdOff;
       if (wantRev) { if (!entry.revBuffer) entry.revBuffer = buildReversedAudioBuffer(lipAudioCtx, entry.buffer); bufToPlay = entry.revBuffer; startPos = Math.max(0, Math.min(dur - 0.005, dur - fwdOff)); }
       const src = lipAudioCtx.createBufferSource(); src.buffer = bufToPlay; src.loop = true; src.playbackRate.value = absR; src.connect(entry.analyser); src.start(0, startPos);
       entry.finished = false; entry.sourceNode = src; entry.startCtxTime = lipAudioCtx.currentTime; entry.offsetAtStart = fwdOff; entry.pausedOffset = fwdOff; entry.playRate = rate; entry.playingReversed = wantRev; entry.isPlaying = true;
@@ -1657,8 +1558,7 @@
       const absR = THREE.MathUtils.clamp(Math.abs(newRate), 0.1, 4.0);
       if (entry.audioEl) { entry.audioEl.playbackRate = THREE.MathUtils.clamp(absR, 0.25, 4.0); entry.playRate = newRate; return; }
       if (!entry.sourceNode || !lipAudioCtx) return;
-      entry.offsetAtStart = getAudioPlaybackTime(entry); entry.startCtxTime = lipAudioCtx.currentTime; entry.playRate = newRate;
-      entry.sourceNode.playbackRate.setValueAtTime(absR, lipAudioCtx.currentTime);
+      entry.offsetAtStart = getAudioPlaybackTime(entry); entry.startCtxTime = lipAudioCtx.currentTime; entry.playRate = newRate; entry.sourceNode.playbackRate.setValueAtTime(absR, lipAudioCtx.currentTime);
     }
     function pauseAudioEntry(entry) { if (!entry) return; if (entry.audioEl) { entry.pausedOffset = entry.audioEl.currentTime || 0; entry.audioEl.pause(); entry.isPlaying = false; return; } if (entry.isPlaying) { entry.pausedOffset = getAudioPlaybackTime(entry); stopBufferSource(entry); } }
     function disposeAudioEntry(entry) { if (!entry) return; stopBufferSource(entry); if (entry.analyser) try { entry.analyser.disconnect(); } catch (_) {} if (entry.audioEl) { try { entry.audioEl.pause(); entry.audioEl.src = ''; } catch (_) {} if (entry.isObjectUrl && entry.url) try { URL.revokeObjectURL(entry.url); } catch (_) {} } }
@@ -1674,16 +1574,12 @@
       const activeAudio = getActiveAudioForItem(item); stopItemAudio(item, activeAudio); if (!activeAudio) return;
       const scale = getEffectiveTimeScale(item);
       if (!item.object.visible || scale === 0 || activeAudio.muted || activeAudio.userPaused) { pauseAudioEntry(activeAudio); return; }
-      const animT = restartFromZero ? 0 : getItemAnimationTime(item), dur = activeAudio.duration || activeAudio.audioEl?.duration || 0;
-      const alignedT = dur > 0 ? ((animT % dur) + dur) % dur : 0;
+      const animT = restartFromZero ? 0 : getItemAnimationTime(item), dur = activeAudio.duration || activeAudio.audioEl?.duration || 0, alignedT = dur > 0 ? ((animT % dur) + dur) % dur : 0;
       if (restartFromZero) { activeAudio.pausedOffset = 0; startAudioAtOffset(activeAudio, 0, scale); }
       else if (!activeAudio.isPlaying && !activeAudio.finished) startAudioAtOffset(activeAudio, item.clips.length > 0 ? alignedT : (activeAudio.pausedOffset || 0), scale);
       else {
         if (Math.abs(activeAudio.playRate - scale) > 0.02) setAudioRateSmoothly(activeAudio, scale);
-        if (item.clips.length > 0 && dur > 0) {
-          let diff = Math.abs(getAudioPlaybackTime(activeAudio) - alignedT); if (diff > dur * 0.5) diff = dur - diff;
-          if (diff > 0.085) startAudioAtOffset(activeAudio, alignedT, scale);
-        }
+        if (item.clips.length > 0 && dur > 0) { let diff = Math.abs(getAudioPlaybackTime(activeAudio) - alignedT); if (diff > dur * 0.5) diff = dur - diff; if (diff > 0.085) startAudioAtOffset(activeAudio, alignedT, scale); }
       }
     }
     function sampleSpeechFromAudio(audioEntry, dt) {
@@ -1691,8 +1587,7 @@
         if (audioEntry) { const d = Math.min(1, dt * 16); audioEntry.env = THREE.MathUtils.lerp(audioEntry.env, 0, d); audioEntry.lowFormant = THREE.MathUtils.lerp(audioEntry.lowFormant, 0, d); audioEntry.highFormant = THREE.MathUtils.lerp(audioEntry.highFormant, 0, d); }
         return { open: 0, wide: 0, pucker: 0, energy: 0 };
       }
-      const td = audioEntry.timeData, fd = audioEntry.freqData;
-      audioEntry.analyser.getByteTimeDomainData(td); audioEntry.analyser.getByteFrequencyData(fd);
+      const td = audioEntry.timeData, fd = audioEntry.freqData; audioEntry.analyser.getByteTimeDomainData(td); audioEntry.analyser.getByteFrequencyData(fd);
       let sumSq = 0; for (let i = 0; i < td.length; i++) { const v = (td[i] - 128) / 128; sumSq += v * v; }
       const rawOpen = THREE.MathUtils.clamp((Math.sqrt(sumSq / td.length) - 0.012) * 5.2, 0, 1);
       let lowS = 0, highS = 0; const len = fd.length, l0 = Math.floor(len * 0.03), l1 = Math.floor(len * 0.16), h0 = Math.floor(len * 0.20), h1 = Math.floor(len * 0.52);
@@ -1710,20 +1605,14 @@
       ensureLipAudioCtx();
       const entry = await createAudioEntry(source, labelName), activeClip = item.clips[item.activeClipIdx], scale = getEffectiveTimeScale(item);
       if (activeClip) {
-        if (activeClip.audio) disposeAudioEntry(activeClip.audio);
-        activeClip.audio = entry; activeClip.audio.userPaused = false;
-        const off = entry.duration > 0 ? ((getItemAnimationTime(item) % entry.duration) + entry.duration) % entry.duration : 0;
-        entry.pausedOffset = off;
+        if (activeClip.audio) disposeAudioEntry(activeClip.audio); activeClip.audio = entry; activeClip.audio.userPaused = false;
+        const off = entry.duration > 0 ? ((getItemAnimationTime(item) % entry.duration) + entry.duration) % entry.duration : 0; entry.pausedOffset = off;
         if (item.playing && scale !== 0) startAudioAtOffset(entry, off, scale);
       } else {
-        if (item.standaloneAudio) disposeAudioEntry(item.standaloneAudio);
-        item.standaloneAudio = entry; item.standaloneAudio.userPaused = false;
+        if (item.standaloneAudio) disposeAudioEntry(item.standaloneAudio); item.standaloneAudio = entry; item.standaloneAudio.userPaused = false;
         if (item.playing && scale !== 0) startAudioAtOffset(entry, 0, scale);
       }
-      if (item === selectedItem) renderInspector();
-      APP.toolbar?.syncState?.();
-      APP.ui.toast(`🔊 Bound "${labelName}" to ${item.name}`);
-      return { ok: true };
+      if (item === selectedItem) renderInspector(); APP.toolbar?.syncState?.(); APP.ui.toast(`🔊 Bound "${labelName}" to ${item.name}`); return { ok: true };
     }
     APP.bindAudioToItem = bindAudioSourceToItem;
 
@@ -1778,39 +1667,30 @@
       else if (item.type === 'VSPLAT') { try { item.object.play(entry.clip, { loop: true }); } catch (_) { item.object.play(entry.clip); } if (typeof item.object.time === 'number') item.object.time = 0; }
       else if (item.type === 'GLB') { if (!item.mixer) item.mixer = new THREE.AnimationMixer(item.object); item.mixer.stopAllAction(); const act = item.mixer.clipAction(entry.clip); act.reset().play(); act.paused = false; }
       if (entry.audio) { entry.audio.userPaused = false; entry.audio.pausedOffset = 0; }
-      syncItemAudioPlayback(item, true);
-      if (item === selectedItem) renderInspector();
-      APP.toolbar?.syncState?.();
+      syncItemAudioPlayback(item, true); if (item === selectedItem) renderInspector(); APP.toolbar?.syncState?.();
     }
     clipSelect.onchange = () => { if (selectedItem) playItemClip(selectedItem, parseInt(clipSelect.value, 10)); };
 
     async function getFBXLoader() { if (!fbxLoader) { const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js'); fbxLoader = new FBXLoader(); } return fbxLoader; }
     async function applyMixamoAnimation(source, filename, targetItem) {
       if (!targetItem || targetItem.type !== 'GLB') { APP.ui.toast('Select a GLB character first.'); return { ok: false }; }
-      const isFile = source instanceof File;
-      const ext = filename.split('.').pop().toLowerCase(), url = isFile ? URL.createObjectURL(source) : source;
+      const isFile = source instanceof File, ext = filename.split('.').pop().toLowerCase(), url = isFile ? URL.createObjectURL(source) : source;
       try {
         let srcRoot, srcAnims;
         if (ext === 'fbx') { const fbx = await (await getFBXLoader()).loadAsync(url); srcRoot = fbx; srcAnims = fbx.animations || []; }
         else { const gltf = await gltfLoader.loadAsync(url); srcRoot = gltf.scene; srcAnims = gltf.animations || []; }
         if (!srcAnims.length) throw new Error('No animation clips found.');
         for (const sc of srcAnims) targetItem.clips.push({ name: srcAnims.length > 1 ? `${filename}: ${sc.name}` : filename, clip: retargetMixamoClipToGLB(targetItem.object, srcRoot, sc), audio: null });
-        playItemClip(targetItem, targetItem.clips.length - 1);
-        APP.ui.toast(`🎞️ Added animation "${filename}" to ${targetItem.name}`);
-        return { ok: true };
+        playItemClip(targetItem, targetItem.clips.length - 1); APP.ui.toast(`🎞️ Added animation "${filename}" to ${targetItem.name}`); return { ok: true };
       } finally { if (isFile) URL.revokeObjectURL(url); }
     }
     async function applyViggleAnimation(source, filename, targetItem) {
       if (!targetItem || targetItem.type !== 'VSPLAT') { APP.ui.toast('Select a VSPLAT character first.'); return { ok: false }; }
-      const isFile = source instanceof File;
-      const ext = filename.split('.').pop().toLowerCase();
-      const bytes = isFile ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
+      const isFile = source instanceof File, ext = filename.split('.').pop().toLowerCase(), bytes = isFile ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
       try {
         const clip = await new SplatClipLoader().parseAsync(bytes.slice(0));
         targetItem.clips.push({ name: filename, clip, audio: null });
-        playItemClip(targetItem, targetItem.clips.length - 1);
-        APP.ui.toast(`🎞️ Added Viggle animation "${filename}" to ${targetItem.name}`);
-        return { ok: true };
+        playItemClip(targetItem, targetItem.clips.length - 1); APP.ui.toast(`🎞️ Added Viggle animation "${filename}" to ${targetItem.name}`); return { ok: true };
       } catch (engineErr) {
         if (ext === 'glb' || ext === 'gltf') {
           const url = isFile ? URL.createObjectURL(source) : source;
@@ -1822,9 +1702,7 @@
               const clip = APP.ik.retargetGltfClip(targetItem, gltf.scene, sc, canonicalBoneKey);
               targetItem.clips.push({ name: gltf.animations.length > 1 ? `${filename}: ${sc.name}` : filename, clip, audio: null, kind: 'retarget' });
             }
-            playItemClip(targetItem, targetItem.clips.length - 1);
-            APP.ui.toast(`🎞️ Retargeted "${filename}" to ${targetItem.name}`);
-            return { ok: true };
+            playItemClip(targetItem, targetItem.clips.length - 1); APP.ui.toast(`🎞️ Retargeted "${filename}" to ${targetItem.name}`); return { ok: true };
           } finally { if (isFile) URL.revokeObjectURL(url); }
         }
         throw engineErr;
@@ -1835,8 +1713,7 @@
       if (!item) { APP.ui.toast('Select a character first.'); return { ok: false }; }
       if (item.type === 'VSPLAT') return await applyViggleAnimation(source, filename, item);
       if (item.type === 'GLB') return await applyMixamoAnimation(source, filename, item);
-      APP.ui.toast('Selected item does not support skeletal/vsplat animations.');
-      return { ok: false };
+      APP.ui.toast('Selected item does not support skeletal/vsplat animations.'); return { ok: false };
     };
     document.getElementById('viggleAnimInput').onchange = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { await applyViggleAnimation(f, f.name, selectedItem); } catch (err) { APP.ui.toast(err.message, 4500); } };
     document.getElementById('mixamoAnimInput').onchange = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { await applyMixamoAnimation(f, f.name, selectedItem); } catch (err) { APP.ui.toast(err.message, 4500); } };
@@ -1867,13 +1744,10 @@
     function normalizeAndPivot(rawObj, targetHeight = null) {
       const wrapper = new THREE.Group(); wrapper.add(rawObj); wrapper.updateMatrixWorld(true);
       const box = computeRawBounds(rawObj, true), size = box.getSize(new THREE.Vector3());
-      if (Number.isFinite(targetHeight) && targetHeight > 0 && size.y > 1e-4) {
-        rawObj.scale.multiplyScalar(targetHeight / size.y); wrapper.updateMatrixWorld(true);
-      }
+      if (Number.isFinite(targetHeight) && targetHeight > 0 && size.y > 1e-4) { rawObj.scale.multiplyScalar(targetHeight / size.y); wrapper.updateMatrixWorld(true); }
       const b2 = computeRawBounds(rawObj, true), c2 = b2.getCenter(new THREE.Vector3());
       rawObj.position.x -= c2.x; rawObj.position.z -= c2.z; rawObj.position.y -= b2.min.y;
-      wrapper.updateMatrixWorld(true);
-      return wrapper;
+      wrapper.updateMatrixWorld(true); return wrapper;
     }
     function frameObject(root = contentRoot) {
       if (!sceneItems.length) return;
@@ -1884,16 +1758,11 @@
     }
     function findSpawnSpotNearUser(offsetIdx = 0, baseDist = 1.45) {
       APP.updateHeadPose();
-      const fwdFlat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z);
-      if (fwdFlat.lengthSq() < 0.001) fwdFlat.set(0, 0, -1);
-      fwdFlat.normalize();
+      const fwdFlat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z); if (fwdFlat.lengthSq() < 0.001) fwdFlat.set(0, 0, -1); fwdFlat.normalize();
       const rightFlat = new THREE.Vector3().crossVectors(fwdFlat, new THREE.Vector3(0, 1, 0)).normalize();
-      const sideOffsets = [0, 0.75, -0.75, 1.4, -1.4, 0.4, -0.4];
-      const depthOffsets = [0, 0.25, 0.25, 0.5, 0.5, 0.9, 0.9];
-      const idx = offsetIdx % sideOffsets.length;
+      const sideOffsets = [0, 0.75, -0.75, 1.4, -1.4, 0.4, -0.4], depthOffsets = [0, 0.25, 0.25, 0.5, 0.5, 0.9, 0.9], idx = offsetIdx % sideOffsets.length;
       const pos = APP.headPos.clone().addScaledVector(fwdFlat, baseDist + depthOffsets[idx]).addScaledVector(rightFlat, sideOffsets[idx]);
-      pos.y = getFloorYAt(pos.x, pos.z);
-      return pos;
+      pos.y = getFloorYAt(pos.x, pos.z); return pos;
     }
 
     async function loadSingleSource(source, filename, isAdding = true, opts = {}) {
@@ -1924,8 +1793,7 @@
             const geo = await meshPlyLoader.loadAsync(url), hasC = geo.hasAttribute('color');
             if (geo.index) { if (!geo.hasAttribute('normal')) geo.computeVertexNormals(); rawObj = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: hasC, roughness: 0.72, metalness: 0.08 })); }
             else rawObj = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.02, vertexColors: hasC }));
-            itemType = 'PLY';
-            const sz = computeRawBounds(rawObj, false).getSize(new THREE.Vector3());
+            itemType = 'PLY'; const sz = computeRawBounds(rawObj, false).getSize(new THREE.Vector3());
             classification = opts.classification || (Math.max(sz.x, sz.z) > 6.0 ? 'scene' : 'object');
           } finally { if (isFile) URL.revokeObjectURL(url); }
         }
@@ -1941,10 +1809,7 @@
               classification = (Math.max(sz.x, sz.z) > 6.5 || /\b(room|city|street|forest|village|castle|house|interior|world|scene|env|map|terrain|landscape)\b/i.test(filename)) ? 'scene' : 'object';
             }
           }
-          if (gltf.animations && gltf.animations.length > 0) {
-            mixer = new THREE.AnimationMixer(rawObj);
-            initialClips = gltf.animations.map((c, idx) => ({ name: c.name || `Clip ${idx + 1}`, clip: c, audio: null }));
-          }
+          if (gltf.animations && gltf.animations.length > 0) { mixer = new THREE.AnimationMixer(rawObj); initialClips = gltf.animations.map((c, idx) => ({ name: c.name || `Clip ${idx + 1}`, clip: c, audio: null })); }
         } finally { if (isFile) URL.revokeObjectURL(url); }
       } else if (ext === 'vsplat') {
         rawObj = await loadVSplat(source); itemType = 'VSPLAT'; classification = opts.classification || 'character';
@@ -1958,17 +1823,14 @@
         if (classification === 'object') {
           targetH = inferred || null;
           if (!targetH) {
-            const rawSz = computeRawBounds(rawObj, true).getSize(new THREE.Vector3());
-            const maxDim = Math.max(rawSz.x, rawSz.y, rawSz.z);
-            if (maxDim > 3.5) targetH = rawSz.y * (1.2 / maxDim);
-            else if (maxDim < 0.04 && maxDim > 1e-5) targetH = rawSz.y * (0.35 / maxDim);
+            const rawSz = computeRawBounds(rawObj, true).getSize(new THREE.Vector3()), maxDim = Math.max(rawSz.x, rawSz.y, rawSz.z);
+            if (maxDim > 3.5) targetH = rawSz.y * (1.2 / maxDim); else if (maxDim < 0.04 && maxDim > 1e-5) targetH = rawSz.y * (0.35 / maxDim);
           }
         } else if (classification === 'character') {
           const rawSz = computeRawBounds(rawObj, true).getSize(new THREE.Vector3());
           targetH = inferred || ((rawSz.y < 1.15 || rawSz.y > 2.35) ? 1.72 : null);
         } else if (classification === 'scene') {
-          const rawSz = computeRawBounds(rawObj, true).getSize(new THREE.Vector3());
-          const span = Math.max(rawSz.x, rawSz.z);
+          const rawSz = computeRawBounds(rawObj, true).getSize(new THREE.Vector3()), span = Math.max(rawSz.x, rawSz.z);
           if (span > 0 && span < 3.0) targetH = rawSz.y * (6.5 / span);
         }
       }
@@ -1981,27 +1843,22 @@
       });
 
       const vsplatProxies = (itemType === 'VSPLAT') ? buildVSplatHitProxies(finalObj) : null;
-      const finalBox = computeRawBounds(finalObj, false);
-      const finalSz = finalBox.getSize(new THREE.Vector3());
-      const modelHorizRadius = Math.max(0.25, Math.hypot(finalSz.x, finalSz.z) * 0.5);
+      const finalBox = computeRawBounds(finalObj, false), finalSz = finalBox.getSize(new THREE.Vector3()), modelHorizRadius = Math.max(0.25, Math.hypot(finalSz.x, finalSz.z) * 0.5);
 
       const { splats, tris } = countStats(finalObj);
       const item = {
         id: nextItemId++, name: filename, type: itemType, classification,
         isCharacter: classification === 'character', isAICharacter: false,
         object: finalObj, vsplatProxies, mixer, clips: initialClips, activeClipIdx: initialClips.length ? 0 : -1,
-        playing: true, timeScale: 1.0, animClock: 0, standaloneAudio: null,
-        splats, tris, ik: null, entity: null
+        playing: true, timeScale: 1.0, animClock: 0, standaloneAudio: null, splats, tris, ik: null, entity: null
       };
       sceneItems.push(item);
 
       if (classification === 'character') {
         const charCount = sceneItems.filter(x => x.classification === 'character').length - 1;
-        const spawnSpot = opts.position || findSpawnSpotNearUser(charCount, Math.max(1.35, modelHorizRadius + 0.85));
-        finalObj.position.copy(spawnSpot);
+        finalObj.position.copy(opts.position || findSpawnSpotNearUser(charCount, Math.max(1.35, modelHorizRadius + 0.85)));
         clampAndMoveItem(item, finalObj.position, true);
-        APP.updateHeadPose();
-        finalObj.lookAt(APP.headPos.x, finalObj.position.y, APP.headPos.z);
+        APP.updateHeadPose(); finalObj.lookAt(APP.headPos.x, finalObj.position.y, APP.headPos.z);
         APP.ik?.attachNonAICharacter?.(item);
       } else if (classification === 'object') {
         const spawnDist = Math.max(1.05, Math.min(3.5, modelHorizRadius + 0.75));
@@ -2011,9 +1868,7 @@
         if (opts.position) finalObj.position.copy(opts.position);
         else {
           APP.updateHeadPose();
-          const fwdFlat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z);
-          if (fwdFlat.lengthSq() < 0.001) fwdFlat.set(0, 0, -1);
-          fwdFlat.normalize();
+          const fwdFlat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z); if (fwdFlat.lengthSq() < 0.001) fwdFlat.set(0, 0, -1); fwdFlat.normalize();
           finalObj.position.set(APP.headPos.x + fwdFlat.x * Math.min(2.0, modelHorizRadius * 0.25), 0, APP.headPos.z + fwdFlat.z * Math.min(2.0, modelHorizRadius * 0.25));
         }
         rebuildSceneCollision(); reClampAllCharacters();
@@ -2035,8 +1890,7 @@
 
     async function handleFiles(fileList, forceAppend = false) {
       const files = Array.from(fileList || []); if (!files.length) return;
-      const shouldAppend = forceAppend || appendMode;
-      const onlyAux = files.every(f => /\.(fbx|mp3|wav|ogg|m4a)$/i.test(f.name));
+      const shouldAppend = forceAppend || appendMode, onlyAux = files.every(f => /\.(fbx|mp3|wav|ogg|m4a)$/i.test(f.name));
       if (!shouldAppend && !onlyAux) clearScene();
       for (const f of files) {
         APP.ui.setStatus(`Loading ${f.name}...`, 'busy');
@@ -2057,10 +1911,7 @@
       try { await loadSingleSource(u, fn, appendMode && sceneItems.length > 0); } catch (e) { APP.ui.toast(e.message, 4500); }
     };
     document.getElementById('appendBtn').onclick = (e) => { appendMode = !appendMode; e.target.textContent = `Append: ${appendMode ? 'ON' : 'OFF'}`; e.target.classList.toggle('active', appendMode); };
-    document.getElementById('collisionBtn').onclick = (e) => {
-      collisionsEnabled = !collisionsEnabled; e.target.textContent = `Floor Snap: ${collisionsEnabled ? 'ON' : 'OFF'}`;
-      e.target.classList.toggle('active', collisionsEnabled); if (collisionsEnabled) reClampAllCharacters();
-    };
+    document.getElementById('collisionBtn').onclick = (e) => { collisionsEnabled = !collisionsEnabled; e.target.textContent = `Floor Snap: ${collisionsEnabled ? 'ON' : 'OFF'}`; e.target.classList.toggle('active', collisionsEnabled); if (collisionsEnabled) reClampAllCharacters(); };
     document.getElementById('flipBtn').onclick = () => {
       const target = selectedItem || sceneItems.find(it => it.classification === 'scene') || sceneItems[0]; if (!target) return;
       target.object.rotation.x = Math.abs(target.object.rotation.x) < 0.01 ? Math.PI : 0; target.object.updateMatrixWorld(true);
@@ -2113,14 +1964,9 @@
 
     APP.getSpawnPosition = function (dist = 1.2, groundY = true, modelRadius = 0) {
       APP.updateHeadPose();
-      const fwdFlat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z);
-      if (fwdFlat.lengthSq() < 0.001) fwdFlat.set(0, 0, -1);
-      fwdFlat.normalize();
-      const safeDist = Math.max(0.75, dist, modelRadius + 0.65);
-      const pos = APP.headPos.clone().addScaledVector(fwdFlat, safeDist);
-      const fy = getFloorYAt(pos.x, pos.z);
-      pos.y = groundY ? fy : Math.max(fy + 0.18, APP.headPos.y - 0.16);
-      return pos;
+      const fwdFlat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z); if (fwdFlat.lengthSq() < 0.001) fwdFlat.set(0, 0, -1); fwdFlat.normalize();
+      const safeDist = Math.max(0.75, dist, modelRadius + 0.65), pos = APP.headPos.clone().addScaledVector(fwdFlat, safeDist), fy = getFloorYAt(pos.x, pos.z);
+      pos.y = groundY ? fy : Math.max(fy + 0.18, APP.headPos.y - 0.16); return pos;
     };
 
     function inferRealWorldModelHeight(name) {
@@ -2148,42 +1994,32 @@
         if (!meshCount) { APP.disposeObject3D(group); return { ok: false, error: 'Code added 0 meshes.' }; }
 
         const udPhys = (group.userData.physics && typeof group.userData.physics === 'object') ? group.userData.physics : {};
-        const skipGround = !!(opts.skipGround || group.userData.skipGround || udPhys.skipGround);
-        const preserveScale = !!(opts.preserveScale || group.userData.preserveScale);
-        group.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(group);
-        let modelRad = 0.25;
+        const skipGround = !!(opts.skipGround || group.userData.skipGround || udPhys.skipGround), preserveScale = !!(opts.preserveScale || group.userData.preserveScale);
+        group.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(group); let modelRad = 0.25;
         if (!box.isEmpty()) {
           const size = box.getSize(new THREE.Vector3()), maxDim = Math.max(size.x, size.y, size.z);
           const semH = Number.isFinite(opts.targetHeight) && opts.targetHeight > 0 ? opts.targetHeight : inferRealWorldModelHeight(opts.name || group.userData.name || group.userData.category);
           if (!preserveScale && semH && size.y > 1e-5) group.scale.multiplyScalar(semH / size.y);
           else if (!preserveScale && maxDim > 2.8) group.scale.multiplyScalar(1.1 / maxDim);
           else if (!preserveScale && maxDim < 0.02 && maxDim > 0) group.scale.multiplyScalar(0.25 / maxDim);
-          group.updateMatrixWorld(true);
-          const box2 = new THREE.Box3().setFromObject(group);
+          group.updateMatrixWorld(true); const box2 = new THREE.Box3().setFromObject(group);
           if (!skipGround && isFinite(box2.min.y)) { const sy = -box2.min.y; group.children.forEach(ch => { ch.position.y += sy; }); }
-          const sz2 = box2.getSize(new THREE.Vector3());
-          modelRad = Math.max(0.2, Math.hypot(sz2.x, sz2.z) * 0.5);
+          const sz2 = box2.getSize(new THREE.Vector3()); modelRad = Math.max(0.2, Math.hypot(sz2.x, sz2.z) * 0.5);
         }
-        const userUpd = typeof group.userData.onUpdate === 'function' ? group.userData.onUpdate : null;
-        const wrappedUpd = userUpd ? (dt, ent) => userUpd(dt, performance.now() * 0.001, ent) : null;
+        const userUpd = typeof group.userData.onUpdate === 'function' ? group.userData.onUpdate : null, wrappedUpd = userUpd ? (dt, ent) => userUpd(dt, performance.now() * 0.001, ent) : null;
         const isFloat = !!(opts.floating || group.userData.floating), isStatic = (udPhys.isStatic !== undefined) ? !!udPhys.isStatic : (!!group.userData.isStatic || !!opts.isStatic);
         const hasGrav = (udPhys.gravity !== undefined) ? !!udPhys.gravity : (opts.gravity !== undefined ? !!opts.gravity : (!isFloat && !isStatic && !(group.userData.skipGround && userUpd)));
         const physOn = isStatic ? true : (udPhys.enabled !== undefined ? !!udPhys.enabled : (opts.physics !== false && !isFloat && !(group.userData.skipGround && userUpd)));
-
         if (opts.position) group.position.copy(opts.position);
         else if (group.position.lengthSq() < 0.0001) { group.position.copy(APP.getSpawnPosition(opts.distance || 1.15, !isFloat, modelRad)); if (hasGrav && !skipGround && !isStatic) group.position.y += 0.05; }
-
         const entity = APP.registerEntity(group, {
           name: opts.name || group.userData.name || 'procedural_object', category: opts.category || group.userData.category || 'procedural',
           grabbable: (group.userData.grabbable !== undefined) ? !!group.userData.grabbable : (opts.grabbable !== false),
           holdable: (group.userData.holdable !== undefined) ? !!group.userData.holdable : !!opts.holdable,
           isPen: !!opts.isPen, physics: { gravity: isStatic ? false : hasGrav, enabled: physOn, bounce: udPhys.bounce ?? opts.bounce ?? 0.22, friction: udPhys.friction ?? opts.friction ?? 0.65, mass: udPhys.mass ?? opts.mass },
-          meta: { isStatic }, onGrab: typeof group.userData.onGrab === 'function' ? group.userData.onGrab : null,
-          onRelease: typeof group.userData.onRelease === 'function' ? group.userData.onRelease : null, onUpdate: wrappedUpd
+          meta: { isStatic }, onGrab: typeof group.userData.onGrab === 'function' ? group.userData.onGrab : null, onRelease: typeof group.userData.onRelease === 'function' ? group.userData.onRelease : null, onUpdate: wrappedUpd
         });
-        APP.visual?.applyDissolveShader?.(group, 'materialize');
-        APP.emit('entity:created', entity);
+        APP.visual?.applyDissolveShader?.(group, 'materialize'); APP.emit('entity:created', entity);
         if (opts.showcase !== false && APP.bot?.onEntityCreated) APP.bot.onEntityCreated(entity);
         return { ok: true, entity };
       } catch (err) { APP.disposeObject3D(group); return { ok: false, error: `${err.name}: ${err.message}` }; }
@@ -2208,15 +2044,13 @@
       return () => { o1(); o2(); o3(); };
     };
 
-    // Training Memory Engine
     const TRAIN_MEM_LS_KEY = 'wxrmr_training_memory_dev_v1';
     const TM_STOP = new Set(['the','a','an','and','or','to','of','in','on','at','is','are','be','when','if','with','for','that','this','it','my','your','user','robot','always','never']);
     const tmTokenize = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ').trim().split(/\s+/).filter(t => t && t.length >= 2 && !TM_STOP.has(t));
     APP.trainingMemory = {
       loaded: false, raw: '', entries: [],
       parse(rawTxt, source = 'repo') {
-        const txt = String(rawTxt || '').replace(/\r\n/g, '\n'); this.raw = txt;
-        const lines = txt.split('\n'), entries = []; let curSection = 'General';
+        const txt = String(rawTxt || '').replace(/\r\n/g, '\n'); this.raw = txt; const lines = txt.split('\n'), entries = []; let curSection = 'General';
         for (const rawL of lines) {
           const line = rawL.trim(); if (!line || line.startsWith('<!--') || line.startsWith('---') || line.startsWith('===')) continue;
           if (/^#{1,4}\s+/.test(line)) { curSection = line.replace(/^#{1,4}\s+/, '').trim() || 'General'; continue; }
@@ -2225,11 +2059,7 @@
         }
         this.entries = entries; this.loaded = true; return entries;
       },
-      serialize() {
-        const g = new Map(); for (const e of this.entries) { const s = e.section || 'General'; if (!g.has(s)) g.set(s, []); g.get(s).push(e.text); }
-        const out = ['# Training Memory', '']; for (const [s, items] of g.entries()) { out.push(`## ${s}`); items.forEach(i => out.push(`- ${i}`)); out.push(''); }
-        return out.join('\n').trim() + '\n';
-      },
+      serialize() { const g = new Map(); for (const e of this.entries) { const s = e.section || 'General'; if (!g.has(s)) g.set(s, []); g.get(s).push(e.text); } const out = ['# Training Memory', '']; for (const [s, items] of g.entries()) { out.push(`## ${s}`); items.forEach(i => out.push(`- ${i}`)); out.push(''); } return out.join('\n').trim() + '\n'; },
       async reload() {
         const repoRaw = await fetchTextWithCache('training_memory.txt'), devSaved = localStorage.getItem(TRAIN_MEM_LS_KEY) || '';
         if (repoRaw) {
@@ -2241,13 +2071,8 @@
         return this.entries;
       },
       query(q = '', limit = 10, secHint = '') {
-        if (!this.entries.length) return [];
-        const qT = tmTokenize(q), sL = String(secHint || '').toLowerCase();
-        return this.entries.map(e => {
-          let sc = e.confidence * 2 + (e.source === 'repo' ? 0.9 : 0.4); if (sL && e.section.toLowerCase().includes(sL)) sc += 3;
-          for (const qt of qT) if (e.tokens.includes(qt)) sc += 2.2; else if (e.tokens.some(et => et.includes(qt) || qt.includes(et))) sc += 1.1;
-          return { entry: e, score: sc };
-        }).sort((a, b) => b.score - a.score).slice(0, limit).map(s => s.entry);
+        if (!this.entries.length) return []; const qT = tmTokenize(q), sL = String(secHint || '').toLowerCase();
+        return this.entries.map(e => { let sc = e.confidence * 2 + (e.source === 'repo' ? 0.9 : 0.4); if (sL && e.section.toLowerCase().includes(sL)) sc += 3; for (const qt of qT) if (e.tokens.includes(qt)) sc += 2.2; else if (e.tokens.some(et => et.includes(qt) || qt.includes(et))) sc += 1.1; return { entry: e, score: sc }; }).sort((a, b) => b.score - a.score).slice(0, limit).map(s => s.entry);
       },
       getPromptBlock(q = '', limit = 10) { const list = this.query(q, limit); return list.length ? 'TRAINING MEMORY (training_memory.txt):\n' + list.map(m => `- [${m.section}] ${m.text}`).join('\n') : ''; },
       learn(ruleText, section = 'Learned Experience') {
@@ -2269,18 +2094,13 @@
       const orig = APP.ai.chat.bind(APP.ai); APP.ai._tmWrapped = true;
       APP.ai.chat = async (opts = {}) => {
         const nextOpts = Object.assign({}, opts), sys = String(nextOpts.systemPrompt || '');
-        if (!sys.includes('TRAINING MEMORY')) {
-          const last = Array.isArray(nextOpts.messages) && nextOpts.messages.length ? String(nextOpts.messages[nextOpts.messages.length - 1]?.content || '') : String(nextOpts.prompt || '');
-          nextOpts.systemPrompt = [sys, APP.trainingMemory?.getPromptBlock?.(last, 10)].filter(Boolean).join('\n\n');
-        }
+        if (!sys.includes('TRAINING MEMORY')) { const last = Array.isArray(nextOpts.messages) && nextOpts.messages.length ? String(nextOpts.messages[nextOpts.messages.length - 1]?.content || '') : String(nextOpts.prompt || ''); nextOpts.systemPrompt = [sys, APP.trainingMemory?.getPromptBlock?.(last, 10)].filter(Boolean).join('\n\n'); }
         return await orig(nextOpts);
       };
     }
 
-    // Repo & GitHub Assets Scanning
     const ASSET_EXT_GLB = /\.(glb|gltf)$/i, ASSET_EXT_IMG = /\.(png|jpe?g|webp)$/i, ASSET_EXT_VID = /\.(mp4|webm)$/i, ASSET_EXT_SPLAT = /\.(vsplat|spz|ply|splat|ksplat|sog|rad)$/i;
     const ASSET_EXT_ANIM = /\.(fbx|glb|gltf)$/i, ASSET_EXT_AUDIO = /\.(mp3|wav|ogg|m4a)$/i;
-
     function registerAssetRecord(name, url, ext, relPath = '') {
       const cleanName = name.replace(/\.[^.]+$/, '').toLowerCase().trim(), key = relPath ? relPath.toLowerCase() : cleanName;
       const rec = { name, cleanName, relPath: relPath || name, url, ext: ext.toLowerCase() };
@@ -2300,16 +2120,7 @@
         const headers = APP.repo.pat ? { Authorization: `Bearer ${APP.repo.pat}` } : {}, br = encodeURIComponent(APP.repo.branch || 'main');
         try {
           const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/git/trees/${br}?recursive=1&t=${Date.now()}`, { cache: 'no-store', headers });
-          if (res.ok) {
-            const data = await res.json();
-            for (const it of (data?.tree || [])) {
-              if (it.type !== 'blob') continue;
-              const fn = it.path.split('/').pop();
-              if (ASSET_EXT_GLB.test(fn) || ASSET_EXT_IMG.test(fn) || ASSET_EXT_VID.test(fn) || ASSET_EXT_SPLAT.test(fn) || ASSET_EXT_AUDIO.test(fn) || ASSET_EXT_ANIM.test(fn)) {
-                registerAssetRecord(fn, './' + it.path.split('/').map(encodeURIComponent).join('/'), fn.split('.').pop(), it.path);
-              }
-            }
-          }
+          if (res.ok) { const data = await res.json(); for (const it of (data?.tree || [])) { if (it.type !== 'blob') continue; const fn = it.path.split('/').pop(); if (ASSET_EXT_GLB.test(fn) || ASSET_EXT_IMG.test(fn) || ASSET_EXT_VID.test(fn) || ASSET_EXT_SPLAT.test(fn) || ASSET_EXT_AUDIO.test(fn) || ASSET_EXT_ANIM.test(fn)) registerAssetRecord(fn, './' + it.path.split('/').map(encodeURIComponent).join('/'), fn.split('.').pop(), it.path); } }
         } catch (_) {}
       }
       APP.xrUI?.refreshAssets();
@@ -2326,14 +2137,8 @@
         else if (ASSET_EXT_IMG.test(rawInput)) imgRec = { name: fn, cleanName: key, url: rawInput };
         else if (ASSET_EXT_VID.test(rawInput)) vidRec = { name: fn, cleanName: key, url: rawInput };
       }
-      if (splatRec) {
-        const isChar = splatRec.name.toLowerCase().endsWith('.vsplat') || /character/i.test(splatRec.relPath || '');
-        return await loadSingleSource(splatRec.url, splatRec.name, true, Object.assign({ classification: isChar ? 'character' : 'scene' }, opts));
-      }
-      if (glbRec) {
-        const isChar = /character/i.test(glbRec.relPath || '');
-        return await loadSingleSource(glbRec.url, glbRec.name, true, Object.assign(isChar ? { classification: 'character' } : {}, opts));
-      }
+      if (splatRec) { const isChar = splatRec.name.toLowerCase().endsWith('.vsplat') || /character/i.test(splatRec.relPath || ''); return await loadSingleSource(splatRec.url, splatRec.name, true, Object.assign({ classification: isChar ? 'character' : 'scene' }, opts)); }
+      if (glbRec) { const isChar = /character/i.test(glbRec.relPath || ''); return await loadSingleSource(glbRec.url, glbRec.name, true, Object.assign(isChar ? { classification: 'character' } : {}, opts)); }
       if (imgRec) {
         try {
           const tex = await (new THREE.TextureLoader()).loadAsync(imgRec.url); tex.colorSpace = THREE.SRGBColorSpace;
@@ -2358,22 +2163,13 @@
 
     const ghModal = document.getElementById('ghModal'), ghRepoInput = document.getElementById('ghRepoInput'), ghStatusEl = document.getElementById('ghStatus'), ghListEl = document.getElementById('ghList');
     const GH_ASSET_EXT = new Set(['spz', 'ply', 'splat', 'ksplat', 'sog', 'rad', 'glb', 'gltf', 'vsplat', 'fbx', 'mp3', 'wav', 'ogg', 'm4a']);
-    function parseGitHubRepo(raw) {
-      const s = (raw || '').trim().replace(/\.git$/i, '');
-      let m = s.match(/github\.com\/([^/\s]+)\/([^/\s#?]+)(?:\/tree\/([^/\s?#]+))?/i);
-      if (m) return { owner: m[1], repo: m[2], branch: m[3] || 'main' };
-      m = s.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
-      return m ? { owner: m[1], repo: m[2], branch: 'main' } : null;
-    }
+    function parseGitHubRepo(raw) { const s = (raw || '').trim().replace(/\.git$/i, ''); let m = s.match(/github\.com\/([^/\s]+)\/([^/\s#?]+)(?:\/tree\/([^/\s?#]+))?/i); if (m) return { owner: m[1], repo: m[2], branch: m[3] || 'main' }; m = s.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/); return m ? { owner: m[1], repo: m[2], branch: 'main' } : null; }
     async function fetchGHAssetsModal(owner, repo, branch) {
       const headers = APP.repo.pat ? { Authorization: `Bearer ${APP.repo.pat}`, Accept: 'application/vnd.github+json' } : { Accept: 'application/vnd.github+json' };
-      const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1&t=${Date.now()}`;
-      const res = await fetch(url, { headers }); if (!res.ok) throw new Error(`GitHub ${res.status}`);
+      const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1&t=${Date.now()}`, { headers }); if (!res.ok) throw new Error(`GitHub ${res.status}`);
       const data = await res.json(); const out = [];
       for (const it of (data.tree || [])) {
-        if (it.type !== 'blob') continue;
-        const name = it.path.split('/').pop(), ext = name.split('.').pop().toLowerCase();
-        if (!GH_ASSET_EXT.has(ext)) continue;
+        if (it.type !== 'blob') continue; const name = it.path.split('/').pop(), ext = name.split('.').pop().toLowerCase(); if (!GH_ASSET_EXT.has(ext)) continue;
         const parts = it.path.split('/'), folder = parts.length > 1 ? parts.slice(0, -1).join('/') : '/';
         const kind = (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') ? 'audio' : (ext === 'fbx' ? 'anim' : (/character/i.test(folder) || ext === 'vsplat' ? 'character' : (/object|prop/i.test(folder) ? 'object' : 'scene')));
         out.push({ name, path: it.path, folder, url: `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${it.path.split('/').map(encodeURIComponent).join('/')}`, kind });
@@ -2390,19 +2186,13 @@
         for (const a of assets) { if (!folders.has(a.folder)) folders.set(a.folder, []); folders.get(a.folder).push(a); }
         ghStatusEl.textContent = `${assets.length} asset(s) in ${folders.size} folder(s).`;
         for (const [folderName, items] of Array.from(folders.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
-          const hdr = document.createElement('div'); hdr.style.cssText = 'font-size:11px;font-weight:800;color:var(--accent);padding:6px 4px 2px;border-bottom:1px solid rgba(255,255,255,0.1);';
-          hdr.textContent = `📁 ${folderName} (${items.length})`; ghListEl.appendChild(hdr);
+          const hdr = document.createElement('div'); hdr.style.cssText = 'font-size:11px;font-weight:800;color:var(--accent);padding:6px 4px 2px;border-bottom:1px solid rgba(255,255,255,0.1);'; hdr.textContent = `📁 ${folderName} (${items.length})`; ghListEl.appendChild(hdr);
           for (const a of items) {
             const row = document.createElement('div'); row.className = 'gh-row';
             const nameEl = document.createElement('span'); nameEl.className = 'gh-row-name'; nameEl.textContent = a.name;
             const tagEl = document.createElement('span'); tagEl.className = 'gh-tag'; tagEl.textContent = a.kind;
             const spawnBtn = document.createElement('button'); spawnBtn.className = 'btn active'; spawnBtn.textContent = a.kind === 'audio' ? 'Bind MP3' : (a.kind === 'anim' ? 'Apply Anim' : 'Spawn');
-            spawnBtn.onclick = async () => {
-              ghModal.classList.remove('open'); scenePanel.classList.remove('collapsed');
-              if (a.kind === 'audio') await bindAudioSourceToItem(a.url, a.name, selectedItem);
-              else if (a.kind === 'anim') await APP.applyAnimationToItem(a.url, a.name, selectedItem);
-              else await loadSingleSource(a.url, a.name, true, { classification: a.kind });
-            };
+            spawnBtn.onclick = async () => { ghModal.classList.remove('open'); scenePanel.classList.remove('collapsed'); if (a.kind === 'audio') await bindAudioSourceToItem(a.url, a.name, selectedItem); else if (a.kind === 'anim') await APP.applyAnimationToItem(a.url, a.name, selectedItem); else await loadSingleSource(a.url, a.name, true, { classification: a.kind }); };
             row.append(nameEl, tagEl, spawnBtn); ghListEl.appendChild(row);
           }
         }
@@ -2410,7 +2200,7 @@
     };
 
     // =========================================================================
-    // 10. WEBXR INPUTS, HAND TRACKING, 3D POKE, & DESKTOP CAMERA/GRAB
+    // 10. WEBXR INPUTS, ZERO-NETWORK FALLBACK HANDS & DESKTOP CAMERA/GRAB
     // =========================================================================
     const isObjVisible = (o) => { let c = o; while (c) { if (c.visible === false) return false; c = c.parent; } return true; };
     function createHandSlot(id, isCtrl = false, isHand = false) {
@@ -2432,30 +2222,15 @@
     }
     APP.hands.left = createHandSlot('left', true, false); APP.hands.right = createHandSlot('right', true, false); APP.hands.dhand = createHandSlot('dhand', false, false);
 
-    // Hand fallback: joint dots keep hands visible while the hand mesh is still loading or missing
-    const JOINT_NAMES = ['wrist', 'thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip',
-      'index-finger-metacarpal', 'index-finger-phalanx-proximal', 'index-finger-phalanx-intermediate', 'index-finger-phalanx-distal', 'index-finger-tip',
-      'middle-finger-metacarpal', 'middle-finger-phalanx-proximal', 'middle-finger-phalanx-intermediate', 'middle-finger-phalanx-distal', 'middle-finger-tip',
-      'ring-finger-metacarpal', 'ring-finger-phalanx-proximal', 'ring-finger-phalanx-intermediate', 'ring-finger-phalanx-distal', 'ring-finger-tip',
-      'pinky-finger-metacarpal', 'pinky-finger-phalanx-proximal', 'pinky-finger-phalanx-intermediate', 'pinky-finger-phalanx-distal', 'pinky-finger-tip'];
-    const _jointGeo = new THREE.SphereGeometry(0.006, 8, 6);
-    const _jointMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.9 });
-    function makeHandFallback() {
-      const group = new THREE.Group(); group.visible = false; group.frustumCulled = false; group.userData.skipRealism = true;
-      const dots = JOINT_NAMES.map(() => { const m = new THREE.Mesh(_jointGeo, _jointMat); m.frustumCulled = false; group.add(m); return m; });
-      scene.add(group);
-      return { group, dots };
-    }
-    function updateHandFallback(entry, show) {
-      const fb = entry.fallback; if (!fb) return;
-      const hand = entry.hand;
-      const meshReady = !!hand && !!(hand.getObjectByProperty('isSkinnedMesh', true) || hand.getObjectByProperty('isMesh', true));
-      fb.group.visible = !!show && !!hand && !meshReady;
-      if (!fb.group.visible) return;
-      for (let i = 0; i < JOINT_NAMES.length; i++) {
-        const j = hand.joints?.[JOINT_NAMES[i]], d = fb.dots[i];
-        if (j) { j.getWorldPosition(d.position); d.visible = true; } else d.visible = false;
-      }
+    // Zero-network local fallback hand meshes (instantly visible even offline / slow internet!)
+    const _fbGeo = new THREE.SphereGeometry(0.0085, 8, 6);
+    const _fbMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.4, metalness: 0.1, transparent: true, opacity: 0.78 });
+    function buildLocalFallbackHand(xrHand) {
+      const grp = new THREE.Group(); grp.visible = false; grp.userData.isFallbackHand = true;
+      const jointNames = ['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-distal','thumb-tip','index-finger-metacarpal','index-finger-phalanx-proximal','index-finger-phalanx-intermediate','index-finger-phalanx-distal','index-finger-tip','middle-finger-metacarpal','middle-finger-phalanx-proximal','middle-finger-phalanx-intermediate','middle-finger-phalanx-distal','middle-finger-tip','ring-finger-metacarpal','ring-finger-phalanx-proximal','ring-finger-phalanx-intermediate','ring-finger-phalanx-distal','ring-finger-tip','pinky-finger-metacarpal','pinky-finger-phalanx-proximal','pinky-finger-phalanx-intermediate','pinky-finger-phalanx-distal','pinky-finger-tip'];
+      const dots = jointNames.map((jn) => { const m = new THREE.Mesh(_fbGeo, _fbMat); m.userData.jointName = jn; m.frustumCulled = false; grp.add(m); return m; });
+      xrHand.add(grp);
+      return { grp, dots };
     }
 
     const controllerModelFactory = new XRControllerModelFactory(), handModelFactory = new XRHandModelFactory();
@@ -2463,7 +2238,8 @@
     const xrControllers = [0, 1].map((idx) => {
       const ctrl = renderer.xr.getController(idx), grip = renderer.xr.getControllerGrip(idx), hand = renderer.xr.getHand(idx);
       grip.add(controllerModelFactory.createControllerModel(grip));
-      hand.add(handModelFactory.createHandModel(hand, 'mesh'));
+      try { hand.add(handModelFactory.createHandModel(hand, 'mesh')); } catch (_) {}
+      const fallbackHand = buildLocalFallbackHand(hand);
       xrRig.add(ctrl, grip, hand);
       let handedness = idx === 0 ? 'left' : 'right';
       ctrl.addEventListener('connected', (e) => {
@@ -2474,6 +2250,7 @@
         slot.isController = !e.data.hand; slot.isHand = !!e.data.hand;
         if (e.data.gamepad) slot.gamepad = e.data.gamepad; else if (e.data.hand) slot.gamepad = null;
         slot.active = true; slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
+        hand.visible = true; ctrl.visible = true;
       });
       ctrl.addEventListener('disconnected', () => {
         isSelectDown[idx] = false; isSqueezeDown[idx] = false; ctrl.userData.xrSource = null;
@@ -2485,11 +2262,12 @@
           slot.trigger = false; slot.pinching = false; slot.gripping = false;
           slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
           slot.rayLine.visible = false; slot.hitDot.visible = false;
+          fallbackHand.grp.visible = false;
         }
       });
       ctrl.addEventListener('selectstart', () => { isSelectDown[idx] = true; }); ctrl.addEventListener('selectend', () => { isSelectDown[idx] = false; });
       ctrl.addEventListener('squeezestart', () => { isSqueezeDown[idx] = true; }); ctrl.addEventListener('squeezeend', () => { isSqueezeDown[idx] = false; });
-      return { idx, ctrl, grip, hand, fallback: makeHandFallback(), getHandedness: () => ctrl.userData.handedness || handedness };
+      return { idx, ctrl, grip, hand, fallbackHand, getHandedness: () => ctrl.userData.handedness || handedness };
     });
 
     const raycaster = new THREE.Raycaster(), pointerNDC = new THREE.Vector2();
@@ -2601,9 +2379,7 @@
       const k = e.key.toLowerCase(); keys.add(k);
       if (k === 'f') frameObject(contentRoot);
       if (k === 'h') { document.getElementById('hud-root').classList.toggle('hidden'); scenePanel.classList.toggle('hidden', document.getElementById('hud-root').classList.contains('hidden')); }
-      if (k === 'g') setGizmoMode('translate');
-      if (k === 't') setGizmoMode('rotate');
-      if (k === 'y') setGizmoMode('scale');
+      if (k === 'g') setGizmoMode('translate'); if (k === 't') setGizmoMode('rotate'); if (k === 'y') setGizmoMode('scale');
       if (k === 'delete' || k === 'backspace') deleteSelectedTarget();
       if (k === 'escape') setGizmoMode('off');
     });
@@ -2622,10 +2398,10 @@
       function drawRoundRect(ctx, x, y, w, h, r, fill, stroke, lw = 2) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
       function drawTxt(ctx, txt, x, y, align = 'center', maxW = null) { const s = String(txt || ''); ctx.direction = /[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'; ctx.textAlign = align; ctx.textBaseline = 'middle'; if (maxW) ctx.fillText(s, x, y, maxW); else ctx.fillText(s, x, y); }
 
-      function makeBoard({ id, width, height, canvasW, canvasH, drawFn }) {
+      function makeBoard({ id,width, height, canvasW, canvasH, drawFn }) {
         const grp = new THREE.Group(); grp.visible = false; grp.userData.skipRealism = true; uiRoot.add(grp);
         const cv = document.createElement('canvas'); cv.width = canvasW; cv.height = canvasH;
-        const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+        const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 2;
         const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
         grp.add(screen);
         const dragBar = new THREE.Mesh(new THREE.BoxGeometry(width * 0.56, 0.026, 0.016), new THREE.MeshStandardMaterial({ color: 0x0f2942, emissive: 0x00f0b4, emissiveIntensity: 0.75, roughness: 0.3 }));
@@ -2720,7 +2496,7 @@
             drawTxt(ctx, emptyMsg, W / 2, 310);
           } else {
             const cols = 3, gx = 20, gy = 124, gap = 14, cw = (W - gx * 2 - gap * 2) / cols, ch = 124;
-slice.forEach((a, idx) => {
+            slice.forEach((a, idx) => {
               const c = idx % cols, r = Math.floor(idx / cols), ax = gx + c * (cw + gap), ay = gy + r * (ch + gap), zid = 'asset_' + idx, hov = state.hoveredAssetId === zid;
               const isSel = !!a.selected;
               drawRoundRect(ctx, ax, ay, cw, ch, 14, isSel ? '#0c4a6e' : (hov ? '#103b54' : '#0b2238'), isSel ? '#00f0b4' : (hov ? '#ffffff' : 'rgba(56,189,248,0.45)'), (isSel || hov) ? 3.5 : 2);
@@ -2728,18 +2504,10 @@ slice.forEach((a, idx) => {
               ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 18px system-ui,sans-serif'; drawTxt(ctx, a.name, ax + cw / 2, ay + 66, 'center', cw - 20);
               ctx.fillStyle = isSel ? '#6ee7b7' : '#94a3b8'; ctx.font = '13px system-ui,sans-serif'; drawTxt(ctx, a.sub || 'Tap', ax + cw / 2, ay + 100, 'center', cw - 20);
               b.addZone(zid, ax, ay, cw, ch, () => {
-                if (a.kind === 'scene_item') {
-                  selectItem(a.item);
-                  APP.ui.toast(`Selected: ${a.name}`, 1600);
-                  assetsBoard.redraw();
-                } else if (a.kind === 'anim') {
-                  APP.applyAnimationToItem(a.url, a.name, selectedItem);
-                } else if (a.kind === 'audio') {
-                  APP.bindAudioToItem(a.url, a.name, selectedItem);
-                } else {
-                  APP.spawnAsset(a.url || a.cleanName);
-                  APP.ui.toast(`Spawning ${a.name}...`, 1800);
-                }
+                if (a.kind === 'scene_item') { selectItem(a.item); APP.ui.toast(`Selected: ${a.name}`, 1600); assetsBoard.redraw(); }
+                else if (a.kind === 'anim') APP.applyAnimationToItem(a.url, a.name, selectedItem);
+                else if (a.kind === 'audio') APP.bindAudioToItem(a.url, a.name, selectedItem);
+                else { APP.spawnAsset(a.url || a.cleanName); APP.ui.toast(`Spawning ${a.name}...`, 1800); }
               });
             });
           }
@@ -3018,23 +2786,19 @@ slice.forEach((a, idx) => {
     }
     APP.clearModuleCache = () => { try { for (let i = localStorage.length - 1; i >= 0; i--) if (localStorage.key(i)?.startsWith('APP_CACHE_')) localStorage.removeItem(localStorage.key(i)); APP.sandboxFiles = {}; } catch (_) {} };
 
-    const fetchWithTimeout = (url, opts = {}, ms = 6000) => {
-      const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), ms);
-      return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(timer));
-    };
     async function fetchTextWithCache(filename) {
       if (typeof APP.sandboxFiles[filename] === 'string') return APP.sandboxFiles[filename];
       let got404 = false, netFail = false;
       if (APP.repo.pat && APP.repo.owner && APP.repo.name) {
         try {
-          const res = await fetchWithTimeout(`https://api.github.com/repos/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/contents/${encodeURIComponent(filename)}?ref=${encodeURIComponent(APP.repo.branch || 'main')}&t=${Date.now()}`, { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw+json', Authorization: `Bearer ${APP.repo.pat}` } });
+          const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/contents/${encodeURIComponent(filename)}?ref=${encodeURIComponent(APP.repo.branch || 'main')}&t=${Date.now()}`, { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw+json', Authorization: `Bearer ${APP.repo.pat}` } });
           if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; }
           if (res.status === 404) { localStorage.removeItem(`APP_CACHE_${filename}`); return null; }
         } catch (_) { netFail = true; }
       }
-      try { const res = await fetchWithTimeout(`./${filename}?t=${Date.now()}`, { cache: 'no-store' }); if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; } if (res.status === 404) got404 = true; } catch (_) { netFail = true; }
+      try { const res = await fetch(`./${filename}?t=${Date.now()}`, { cache: 'no-store' }); if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; } if (res.status === 404) got404 = true; } catch (_) { netFail = true; }
       if (APP.repo.owner && APP.repo.name) {
-        try { const res = await fetchWithTimeout(`https://raw.githubusercontent.com/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/${encodeURIComponent(APP.repo.branch || 'main')}/${encodeURIComponent(filename)}?t=${Date.now()}`, { cache: 'no-store' }); if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; } if (res.status === 404) got404 = true; } catch (_) { netFail = true; }
+        try { const res = await fetch(`https://raw.githubusercontent.com/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/${encodeURIComponent(APP.repo.branch || 'main')}/${encodeURIComponent(filename)}?t=${Date.now()}`, { cache: 'no-store' }); if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; } if (res.status === 404) got404 = true; } catch (_) { netFail = true; }
       }
       if (got404 && !netFail) { localStorage.removeItem(`APP_CACHE_${filename}`); return null; }
       return netFail ? localStorage.getItem(`APP_CACHE_${filename}`) : null;
@@ -3046,7 +2810,7 @@ slice.forEach((a, idx) => {
       await Promise.all(Array.from({ length: 12 }, (_, idx) => {
         const name = `instruction${idx + 1}.txt`;
         if (typeof APP.sandboxFiles[name] === 'string') { found.add(name); return Promise.resolve(); }
-        return fetchWithTimeout(`./${name}?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store' }).then(r => { if (r.ok) found.add(name); else if (r.status === 404) localStorage.removeItem(`APP_CACHE_${name}`); }).catch(() => { if (localStorage.getItem(`APP_CACHE_${name}`)) found.add(name); });
+        return fetch(`./${name}?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store' }).then(r => { if (r.ok) found.add(name); else if (r.status === 404) localStorage.removeItem(`APP_CACHE_${name}`); }).catch(() => { if (localStorage.getItem(`APP_CACHE_${name}`)) found.add(name); });
       }));
       if (!found.size && APP.repo.owner && APP.repo.name) {
         try {
@@ -3114,7 +2878,6 @@ slice.forEach((a, idx) => {
       APP.ui.setStatus(`Ready (${loaded.length} modules)`, loaded.length ? 'ok' : 'err');
     };
 
-    // Voice & Command Execution
     const HALLUCINATIONS = ['gracias', 'subtitulos', 'subtítulos', 'thank you for watching', 'thanks for watching', 'subscribe', 'amara.org', 'mbc', 'you', '.'];
     const isPhantomTranscript = (t) => { const n = APP.normalizeText(t); return !n || n.length < 2 || HALLUCINATIONS.some(h => n === APP.normalizeText(h)); };
     let recognition = null, whisperRecorder = null, whisperStream = null, _speechCommitTimer = null, _lastVoiceTxt = '', _lastVoiceAt = 0;
@@ -3132,8 +2895,7 @@ slice.forEach((a, idx) => {
         if (SpeechRec) {
           recognition = new SpeechRec(); recognition.lang = APP.lang || 'en-US'; recognition.continuous = true; recognition.interimResults = true;
           recognition.onresult = (ev) => {
-            const res = ev.results[ev.results.length - 1], tr = (res[0]?.transcript || '').trim();
-            if (!tr || isPhantomTranscript(tr)) return;
+            const res = ev.results[ev.results.length - 1], tr = (res[0]?.transcript || '').trim(); if (!tr || isPhantomTranscript(tr)) return;
             if (APP.isSpeakingTTS || APP.botSpeaking) { APP.bot?.interruptSpeech?.(); try { window.speechSynthesis?.cancel?.(); } catch (_) {} APP.isSpeakingTTS = false; }
             clearTimeout(_speechCommitTimer);
             const commit = (txt) => { const now = Date.now(); if (txt === _lastVoiceTxt && now - _lastVoiceAt < 1500) return; _lastVoiceTxt = txt; _lastVoiceAt = now; APP.executeCommand(txt, 'voice'); };
@@ -3185,73 +2947,19 @@ slice.forEach((a, idx) => {
     };
 
     // =========================================================================
-    // 14. STEREO-SAFE POSE, RIGIDBODY STEPPING, VISION & UNIFIED FRAME LOOP
+    // 14. STEREO-SAFE POSE, ZERO-NETWORK HAND FALLBACK, PHYSICS & FRAME LOOP
     // =========================================================================
     const _eyeLP = new THREE.Vector3(), _eyeRP = new THREE.Vector3();
     APP.updateHeadPose = () => {
       if (renderer.xr.isPresenting) {
         const xrCam = renderer.xr.getCamera();
         if (xrCam.isArrayCamera && xrCam.cameras && xrCam.cameras.length >= 2) {
-          xrCam.cameras[0].getWorldPosition(_eyeLP);
-          xrCam.cameras[1].getWorldPosition(_eyeRP);
-          APP.headPos.lerpVectors(_eyeLP, _eyeRP, 0.5);
-          xrCam.cameras[0].getWorldQuaternion(APP.headQuat);
-        } else {
-          xrCam.getWorldPosition(APP.headPos);
-          xrCam.getWorldQuaternion(APP.headQuat);
-        }
-      } else {
-        camera.updateMatrixWorld(true);
-        camera.getWorldPosition(APP.headPos);
-        camera.getWorldQuaternion(APP.headQuat);
-      }
+          xrCam.cameras[0].getWorldPosition(_eyeLP); xrCam.cameras[1].getWorldPosition(_eyeRP);
+          APP.headPos.lerpVectors(_eyeLP, _eyeRP, 0.5); xrCam.cameras[0].getWorldQuaternion(APP.headQuat);
+        } else { xrCam.getWorldPosition(APP.headPos); xrCam.getWorldQuaternion(APP.headQuat); }
+      } else { camera.updateMatrixWorld(true); camera.getWorldPosition(APP.headPos); camera.getWorldQuaternion(APP.headQuat); }
       APP.headFwd.set(0, 0, -1).applyQuaternion(APP.headQuat).normalize();
     };
-
-    // Game-style locomotion: RIGHT stick = move (relative to where you look), LEFT stick = smooth turn around your head
-    const LOCO = { deadzone: 0.15, moveSpeed: 2.2, turnDegPerSec: 90, response: 10 };
-    const _locoUp = new THREE.Vector3(0, 1, 0), _locoFwd = new THREE.Vector3(), _locoRight = new THREE.Vector3();
-    const _locoWish = new THREE.Vector3(), _locoVel = new THREE.Vector3(), _locoTmp = new THREE.Vector3();
-    let _locoYawVel = 0;
-    function locoAxes(gp) {
-      const a = gp?.axes; if (!a) return [0, 0];
-      return a.length >= 4 ? [a[2], a[3]] : [a[0] || 0, a[1] || 0];
-    }
-    function locoShape(v) {
-      const m = Math.abs(v);
-      if (m < LOCO.deadzone) return 0;
-      const s = (m - LOCO.deadzone) / (1 - LOCO.deadzone);
-      return Math.sign(v) * s * s; // soft curve: fine control near centre, full speed at full tilt
-    }
-    function updateGameLocomotion(dt) {
-      const session = renderer.xr.isPresenting ? renderer.xr.getSession() : null;
-      let moveX = 0, moveZ = 0, turn = 0;
-      if (session) {
-        for (const src of session.inputSources) {
-          if (!src.gamepad) continue;
-          const [ax, ay] = locoAxes(src.gamepad);
-          if (src.handedness === 'right') { moveX = locoShape(ax); moveZ = -locoShape(ay); }
-          else if (src.handedness === 'left') { turn = locoShape(ax); }
-        }
-      }
-      const k = 1 - Math.exp(-LOCO.response * dt); // eases start and stop so nothing jerks
-      _locoFwd.copy(APP.headFwd); _locoFwd.y = 0;
-      if (_locoFwd.lengthSq() < 1e-6) _locoFwd.set(0, 0, -1); else _locoFwd.normalize();
-      _locoRight.crossVectors(_locoFwd, _locoUp).normalize();
-      _locoWish.set(0, 0, 0).addScaledVector(_locoFwd, moveZ).addScaledVector(_locoRight, moveX);
-      if (_locoWish.lengthSq() > 1) _locoWish.normalize();
-      _locoWish.multiplyScalar(LOCO.moveSpeed);
-      _locoVel.lerp(_locoWish, k);
-      if (_locoVel.lengthSq() > 1e-8) xrRig.position.addScaledVector(_locoVel, dt);
-      const wantYaw = -turn * LOCO.turnDegPerSec * (Math.PI / 180);
-      _locoYawVel += (wantYaw - _locoYawVel) * k;
-      if (Math.abs(_locoYawVel) > 1e-6) {
-        const ang = _locoYawVel * dt;
-        _locoTmp.copy(xrRig.position).sub(APP.headPos).applyAxisAngle(_locoUp, ang).add(APP.headPos);
-        xrRig.position.copy(_locoTmp);
-        xrRig.rotateY(ang);
-      }
-    }
 
     const xrRaycaster = new THREE.Raycaster(), _handVelTmp = new THREE.Vector3();
     function updateSlotVelocity(slot, dt) {
@@ -3265,38 +2973,48 @@ slice.forEach((a, idx) => {
       if (!renderer.xr.isPresenting || !frame || !refSpace) {
         APP.hands.left.active = false; APP.hands.right.active = false; APP.hands.left.hasPrevPos = false; APP.hands.right.hasPrevPos = false;
         APP.hands.left.rayLine.visible = false; APP.hands.right.rayLine.visible = false; APP.hands.left.hitDot.visible = false; APP.hands.right.hitDot.visible = false;
-        APP.hands.dhand.active = true; updateSlotVelocity(APP.hands.dhand, dt);
-        for (const e of xrControllers) if (e.fallback) e.fallback.group.visible = false;
-        return;
+        APP.hands.dhand.active = true; updateSlotVelocity(APP.hands.dhand, dt); return;
       }
       APP.hands.dhand.active = false; APP.hands.dhand.hasPrevPos = false;
+      const armsLoaded = !!(APP.vrArms?.isEnabled?.() && APP.vrArms?.hasLoadedArms?.());
+
       for (const entry of xrControllers) {
         const slot = APP.hands[entry.getHandedness()] || APP.hands.right;
         const srcData = entry.ctrl.userData.xrSource;
         const prevPinch = slot.pinching, prevGrip = slot.gripping, prevTrig = slot.trigger;
-        const jIndex = entry.hand?.joints?.['index-finger-tip'];
-        const handTrackedNow = !!(jIndex && jIndex.visible && (!srcData || srcData.hand));
-        const inGrace = slot.isHand && slot.xrController === entry.ctrl && (performance.now() - (slot.lastHandMs || 0)) < 350;
-        updateHandFallback(entry, handTrackedNow || inGrace);
+        const jWrist = entry.hand?.joints?.['wrist'], jIndex = entry.hand?.joints?.['index-finger-tip'];
+        const handTrackedNow = !!((jIndex?.visible || jWrist?.visible) && (!srcData || srcData.hand));
 
         if (handTrackedNow) {
-          const jW = entry.hand.joints['wrist'], jT = entry.hand.joints['thumb-tip'], jM = entry.hand.joints['middle-finger-tip'], jR = entry.hand.joints['ring-finger-tip'], jP = entry.hand.joints['pinky-finger-tip'];
-          slot.xrController = entry.ctrl; slot.xrHand = entry.hand; slot.lastHandMs = performance.now();
+          const jT = entry.hand.joints['thumb-tip'], jM = entry.hand.joints['middle-finger-tip'], jR = entry.hand.joints['ring-finger-tip'], jP = entry.hand.joints['pinky-finger-tip'];
+          slot.xrController = entry.ctrl; slot.xrHand = entry.hand;
           slot.active = true; slot.isHand = true; slot.isController = false;
-          jIndex.getWorldPosition(slot.fingerTips.index);
-          if (jT) jT.getWorldPosition(slot.fingerTips.thumb); if (jM) jM.getWorldPosition(slot.fingerTips.middle);
-          if (jR) jR.getWorldPosition(slot.fingerTips.ring); if (jP) jP.getWorldPosition(slot.fingerTips.pinky);
-          if (jW) { jW.getWorldPosition(slot.wristPos); jW.getWorldQuaternion(slot.quat); }
+          if (jIndex?.visible) jIndex.getWorldPosition(slot.fingerTips.index);
+          if (jT?.visible) jT.getWorldPosition(slot.fingerTips.thumb); if (jM?.visible) jM.getWorldPosition(slot.fingerTips.middle);
+          if (jR?.visible) jR.getWorldPosition(slot.fingerTips.ring); if (jP?.visible) jP.getWorldPosition(slot.fingerTips.pinky);
+          if (jWrist?.visible) { jWrist.getWorldPosition(slot.wristPos); jWrist.getWorldQuaternion(slot.quat); }
           slot.pos.lerpVectors(slot.fingerTips.index, slot.fingerTips.thumb, 0.5);
           if (entry.ctrl?.visible) { entry.ctrl.updateMatrixWorld(true); entry.ctrl.getWorldPosition(slot.rayOrigin); entry.ctrl.getWorldQuaternion(slot.rayQuat); slot.dir.set(0, 0, -1).applyQuaternion(slot.rayQuat).normalize(); slot.rayDir.copy(slot.dir); }
           else { slot.rayOrigin.copy(slot.pos); slot.rayQuat.copy(slot.quat); slot.dir.set(0, 0, -1).applyQuaternion(slot.quat).normalize(); slot.rayDir.copy(slot.dir); }
           slot.pinching = slot.fingerTips.index.distanceTo(slot.fingerTips.thumb) < 0.028 || isSelectDown[entry.idx]; slot.trigger = slot.pinching;
           slot.gripping = (slot.fingerTips.middle.distanceTo(slot.wristPos) < 0.085) || isSqueezeDown[entry.idx];
-        } else if (inGrace) {
-          continue; // brief tracking dropout: keep the last hand pose instead of dropping the hand
+
+          // Guarantee hands NEVER vanish on slow/offline internet when switching from controllers to hands!
+          let hasDownloadedMesh = false;
+          for (const ch of entry.hand.children) {
+            if (ch !== entry.fallbackHand.grp && !ch.isXRJointSpace && ch.visible && ch.children?.length > 0) { hasDownloadedMesh = true; break; }
+          }
+          const showFallback = !armsLoaded && !hasDownloadedMesh;
+          entry.fallbackHand.grp.visible = showFallback;
+          if (showFallback) {
+            for (const dot of entry.fallbackHand.dots) {
+              const j = entry.hand.joints?.[dot.userData.jointName];
+              if (j?.visible) { dot.visible = true; dot.position.copy(j.position); } else dot.visible = false;
+            }
+          }
         } else if (entry.ctrl && (srcData?.gamepad || entry.ctrl.visible)) {
-          slot.xrController = entry.ctrl;
-          slot.isHand = false; slot.isController = true; slot.active = true;
+          entry.fallbackHand.grp.visible = false;
+          slot.xrController = entry.ctrl; slot.isHand = false; slot.isController = true; slot.active = true;
           if (srcData?.gamepad) slot.gamepad = srcData.gamepad;
           entry.ctrl.updateMatrixWorld(true); entry.ctrl.getWorldPosition(slot.pos); entry.ctrl.getWorldQuaternion(slot.quat);
           slot.rayQuat.copy(slot.quat); slot.dir.set(0, 0, -1).applyQuaternion(slot.quat).normalize(); slot.rayOrigin.copy(slot.pos); slot.rayDir.copy(slot.dir);
@@ -3304,6 +3022,7 @@ slice.forEach((a, idx) => {
           slot.trigger = !!(src?.buttons?.[0] && (src.buttons[0].pressed || src.buttons[0].value > 0.35)) || isSelectDown[entry.idx]; slot.pinching = slot.trigger;
           slot.gripping = !!(src?.buttons?.[1] && (src.buttons[1].pressed || src.buttons[1].value > 0.35)) || isSqueezeDown[entry.idx];
         } else {
+          entry.fallbackHand.grp.visible = false;
           if (slot.xrController === entry.ctrl) {
             if (slot.heldEntity) releaseFromSlot(slot);
             slot.active = false; slot.isHand = false; slot.isController = false;
@@ -3331,15 +3050,20 @@ slice.forEach((a, idx) => {
       }
     }
 
-    function updateXRPlanes(frame, refSpace) {
-      if (!frame?.detectedPlanes || !refSpace) return;
-      if ((APP._planeTick = (APP._planeTick || 0) + 1) % 6) return; // ~10-12 Hz plane refresh avoids per-frame garbage/stutter
+    let _lastPlanesMs = 0;
+    const _plM = new THREE.Matrix4(), _plQ = new THREE.Quaternion(), _plPt = new THREE.Vector3();
+    function updateXRPlanes(frame, refSpace, nowMs) {
+      if (!frame?.detectedPlanes || !refSpace || nowMs - _lastPlanesMs < 250) return;
+      _lastPlanesMs = nowMs;
       APP.planes = [];
       for (const xrPlane of frame.detectedPlanes) {
         const pose = frame.getPose(xrPlane.planeSpace, refSpace); if (!pose) continue;
-        const m = new THREE.Matrix4().fromArray(pose.transform.matrix), pos = new THREE.Vector3().setFromMatrixPosition(m), quat = new THREE.Quaternion().setFromRotationMatrix(m);
-        const normal = new THREE.Vector3(0, 1, 0).applyQuaternion(quat).normalize();
-        const box = new THREE.Box3().setFromPoints(xrPlane.polygon.map(p => new THREE.Vector3(p.x, 0, p.z).applyMatrix4(m)));
+        _plM.fromArray(pose.transform.matrix);
+        const pos = new THREE.Vector3().setFromMatrixPosition(_plM);
+        _plQ.setFromRotationMatrix(_plM);
+        const normal = new THREE.Vector3(0, 1, 0).applyQuaternion(_plQ).normalize();
+        const box = new THREE.Box3();
+        for (const p of xrPlane.polygon) { _plPt.set(p.x, 0, p.z).applyMatrix4(_plM); box.expandByPoint(_plPt); }
         box.min.y -= 0.03; box.max.y += 0.03;
         APP.planes.push({ semantic: xrPlane.semanticLabel || xrPlane.orientation || 'surface', orientation: xrPlane.orientation, pos, normal, box });
       }
@@ -3479,23 +3203,19 @@ slice.forEach((a, idx) => {
       return new Promise((resolve) => { APP._visionCaptureWanted = true; APP._visionFromRobotEye = !!fromRobotEye; APP._visionWaiters.push(resolve); setTimeout(() => resolve(APP.latestVisionB64 || null), 90); });
     };
 
-    // Unified Frame Loop (Zero double-ticks!)
     const clock = new THREE.Clock(), flyMove = new THREE.Vector3(), flyFwd = new THREE.Vector3(), flyRight = new THREE.Vector3();
     let lastPerfNow = performance.now(), fpsFrames = 0, fpsTimer = lastPerfNow;
 
     renderer.setAnimationLoop((now, frame) => {
-      const rawDtMs = now - lastPerfNow;
-      lastPerfNow = now;
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const inXR = renderer.xr.isPresenting;
+      const rawDtMs = now - lastPerfNow; lastPerfNow = now;
+      const dt = Math.min(clock.getDelta(), 0.05), inXR = renderer.xr.isPresenting;
 
       updateAutoPerformance(rawDtMs, now);
       APP.updateHeadPose();
-      updateGameLocomotion(dt);
 
       const refSpace = inXR ? renderer.xr.getReferenceSpace() : null;
       updateXRInputs(frame, refSpace, dt);
-      updateXRPlanes(frame, refSpace);
+      updateXRPlanes(frame, refSpace, now);
       syncVisualEffectsToSplats();
 
       if (!inXR) {
@@ -3512,8 +3232,7 @@ slice.forEach((a, idx) => {
 
       let selSpeechEnergy = 0;
       for (let i = 0; i < sceneItems.length; i++) {
-        const item = sceneItems[i];
-        if (!item.object.visible) continue;
+        const item = sceneItems[i]; if (!item.object.visible) continue;
         const scale = getEffectiveTimeScale(item);
         if (item.clips.length > 0 && scale !== 0) {
           item.animClock = (item.animClock || 0) + dt * scale;
