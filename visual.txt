@@ -1,6 +1,8 @@
 
 # ======================================================================
 # visual.txt — Fast Phone-Camera Visual Realism Engine (Browser & WebXR)
+#              (v22: + SPLAT REALISM — the same camera look on Gaussian splats (.spz .sog .ply .splat .ksplat .vsplat): per-splat grade, SH tint,
+#               ground/hemisphere AO, thin rim light, shimmer via a Spark dyno world-modifier + one clip-space grain triangle — still zero extra passes)
 #              (v21: + specular anti-aliasing, hemisphere occlusion, back-biased rim light, fabric/skin sheen,
 #               energy-sweep shimmer, headset-Hz-aware perf governor, throttled XR shadows — still zero extra passes)
 #              (v20: THIN green edge-light only, no white wash, lean + low-lag; mist, shafts, grain,
@@ -13,7 +15,7 @@
 @ability: visual_world_fx
 @autorun
 @desc: Lightweight phone-camera realism without lag: environment-aware SH lighting, zero-lag stereo-safe floor reflections, soft light bleed and bright edges, mutual object color bounce, subtle sensor grain, real-floor shadows, clean white ceramic تدريب platform, 360° photos/videos, GLB & Gaussian splats.
-@match: environment | passthrough | matrix mode | matrix black | training environment | training mode | تدريب | construct mode | construct gray | default room | 360 | glb scene | splat | ply | spz | sog | scene | realism | photorealism | smoke | clouds | mist | fog | grain | bleed | glow | light edges | rim light | light shafts | god rays | الواقعية | بيئة ماتريكس | الغرفة البيضاء | الواقع المعزز
+@match: environment | passthrough | vsplat | ksplat | splat realism | matrix mode | matrix black | training environment | training mode | تدريب | construct mode | construct gray | default room | 360 | glb scene | splat | ply | spz | sog | scene | realism | photorealism | smoke | clouds | mist | fog | grain | bleed | glow | light edges | rim light | light shafts | god rays | الواقعية | بيئة ماتريكس | الغرفة البيضاء | الواقع المعزز
 @code:
 (function () {
   const APP = window.APP || (window.APP = {});
@@ -69,7 +71,8 @@
   const emptyTex = new THREE.DataTexture(new Uint8Array([4, 10, 14, 255]), 1, 1, THREE.RGBAFormat);
   emptyTex.needsUpdate = true;
 
-  const TUNE = { exposureAdaptSpeed: 1.85, grainScale: 0.42, floorOffset: -0.04, edge: 1.0, bleed: 1.0, grain: 1.0, shafts: true, smokeDensity: 1.0, shimmer: 1.0 };
+  const TUNE = { exposureAdaptSpeed: 1.85, grainScale: 0.42, floorOffset: -0.04, edge: 1.0, bleed: 1.0, grain: 1.0, shafts: true, smokeDensity: 1.0, shimmer: 1.0,
+    splat: 1.0 /* 0 = splat realism off */, splatGrain: 1.0, splatShimmer: isMobileLike ? 0.0 : 1.0 /* shimmer re-generates splats ~11x/s, desktop only */ };
   let perfLevel = 0; // 0 = full FX | 1 = no shafts / sky glow | 2 = also no mist / halos (auto, driven by frame time)
   const sharedFX = { uGrain: { value: 1.0 }, uBleed: { value: 1.0 }, uEdgeK: { value: 1.0 }, uBleedK: { value: 1.0 }, uQ: { value: 1.0 }, uShimmer: { value: 1.0 } };
   // Film grain applied AFTER tone-mapping / colour-space so it is identical on sky, floor and objects
@@ -701,7 +704,7 @@
     let used = 0;
     for (let i = 0; i < APP.entities.length && used < 20; i++) {
       const ent = APP.entities[i];
-      if (!ent || !ent.group || !ent.group.visible || !ent.group.parent || ent.isStroke || ent.category === 'gaussian_splat') continue;
+      if (!ent || !ent.group || !ent.group.visible || !ent.group.parent || ent.isStroke) continue; // v22: spawned splats get the same real-floor contact shadow as meshes
       if (!ent.meta._shadowFootprint) {
         ent.group.updateMatrixWorld(true); tmpBox.setFromObject(ent.group);
         if (!tmpBox.isEmpty()) {
@@ -1166,10 +1169,10 @@
     return new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.015, vertexColors: hasColors, color: hasColors ? 0xffffff : 0x94a3b8 }));
   }
 
-  async function loadGaussianOrPLY(nameOrUrl) {
+  async function loadGaussianOrPLY(nameOrUrl, isEnv) {
     let url = String(nameOrUrl || '').trim(); const low = url.toLowerCase();
     if (!/^(https?:|blob:|data:|\.\/)/i.test(url)) {
-      const resolved = await resolveAssetUrl(url, ['spz', 'sog', 'ply', 'splat', 'ksplat', 'zip'], APP.importedSplats);
+      const resolved = await resolveAssetUrl(url, ['spz', 'sog', 'ply', 'splat', 'ksplat', 'vsplat', 'zip'], APP.importedSplats);
       if (!resolved) return { ok: false, error: `Splat/PLY "${nameOrUrl}" not found.` };
       url = resolved;
     }
@@ -1183,6 +1186,7 @@
       if (splat.initialized) await splat.initialized;
       if (/\.ply\b|\.splat\b|\.ksplat\b/.test(low + ' ' + url.toLowerCase()) && !/\.spz\b|\.sog\b/.test(low + ' ' + url.toLowerCase())) splat.quaternion.set(1, 0, 0, 0);
       splat.userData.skipRealism = true; const grp = new THREE.Group(); grp.add(splat); grp.userData.skipRealism = true;
+      attachSplatRealism(SPARK, splat, !!isEnv);
       diag.splatsLoaded++; APP.ui?.setStatus?.('Ready', 'ok');
       return { ok: true, group: grp, splat, isSplat: true, url };
     } catch (e) { APP.ui?.setStatus?.('Ready', 'ok'); return { ok: false, error: 'Splat/PLY load error: ' + e.message }; }
@@ -1205,6 +1209,193 @@
       APP.emit?.('entity:created', ent); return { ok: true, entity: ent };
     }
     scene.add(grp); return { ok: true, group: grp };
+  }
+
+  // ====================================================================
+  // 8b. SPLAT REALISM (v22) — the same phone-camera look on Gaussian splats
+  //     (.spz / .sog / .ply / .splat / .ksplat / .vsplat — any format Spark can decode)
+  //   • per-splat look through a Spark dyno WORLD-modifier: exposure + gentle filmic curve, SH light tint, micro-tone,
+  //     ground-contact AO, hemisphere occlusion, thin back-biased rim light, travelling shimmer.
+  //     Surface normal = shortest Gaussian axis, weighted by how flat the splat is (round blobs are left alone).
+  //   • ONE clip-space grain triangle (no render target, no extra pass) -> grain identical on splats, meshes and sky.
+  //   • modifier is regenerated only when the view/light changed (throttled) and is removed again when realism is OFF
+  //     or the perf governor reaches level 2.  APP.visual.tune.splat = 0 switches it off by hand.
+  // ====================================================================
+  const splatFX = { SPARK: null, recs: [], dyno: null, dynoOK: null, force: false, lastT: -10, lastSig: -1, lastCam: new THREE.Vector3(1e9, 0, 0), installedAll: false, warned: false };
+
+  const splatGrainGeo = new THREE.BufferGeometry();
+  splatGrainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  const splatGrainMat = new THREE.ShaderMaterial({
+    transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+    uniforms: { uTime: { value: 0 }, uK: { value: 1.0 } },
+    vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: [
+      'uniform float uTime, uK;',
+      'float wxrH(vec2 p){ vec3 p3=fract(vec3(p.xyx)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }',
+      'void main(){',
+      '  vec2 cell = floor(gl_FragCoord.xy * 0.62); float s = fract(uTime * 23.7) * 97.0;',
+      '  float n = (wxrH(cell + s + 13.7) - 0.5) + (wxrH(cell * 1.3 + s + 41.2) - 0.5) * 0.25;',
+      '  gl_FragColor = vec4(vec3(n > 0.0 ? 1.0 : 0.0), abs(n) * 0.12 * uK);',
+      '}'
+    ].join('\n')
+  });
+  const splatGrainQuad = new THREE.Mesh(splatGrainGeo, splatGrainMat);
+  splatGrainQuad.name = 'APP_SPLAT_GRAIN'; splatGrainQuad.frustumCulled = false; splatGrainQuad.renderOrder = 100000;
+  splatGrainQuad.visible = false; splatGrainQuad.userData.skipRealism = true; splatGrainQuad.raycast = function () {};
+  scene.add(splatGrainQuad);
+
+  function splatInScene(o) { let c = o; while (c) { if (c === scene) return true; c = c.parent; } return false; }
+  function splatShown(o) { let c = o; while (c) { if (c.visible === false) return false; if (c === scene) return true; c = c.parent; } return false; }
+
+  function getSplatDyno(d) {
+    if (splatFX.dyno) return splatFX.dyno;
+    splatFX.dyno = new d.Dyno({
+      inTypes: { gsplat: d.Gsplat, uCam: 'vec3', uKey: 'vec3', uRim: 'vec3', uTint: 'vec3', uA: 'vec3', uB: 'vec3', uC: 'vec3' },
+      outTypes: { gsplat: d.Gsplat },
+      globals: () => [d.unindent(`
+        float wxrSplatH(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+      `)],
+      // uA = (strength, exposure, floorY)   uB = (rimK, aoK, time)   uC = (shimmerK, tintK, microK)
+      statements: ({ inputs, outputs }) => d.unindentLines(`
+        ${outputs.gsplat} = ${inputs.gsplat};
+        float wS = ${inputs.uA}.x;
+        if (wS > 0.001) {
+          vec3 wC = ${inputs.gsplat}.rgba.rgb;
+          vec3 wP = ${inputs.gsplat}.center;
+          vec3 wSc = ${inputs.gsplat}.scales;
+          vec4 wQ = ${inputs.gsplat}.quaternion;
+          float wMn = min(wSc.x, min(wSc.y, wSc.z));
+          float wMx = max(wSc.x, max(wSc.y, wSc.z));
+          float wMd = wSc.x + wSc.y + wSc.z - wMn - wMx;
+          float wConf = 1.0 - smoothstep(0.22, 0.80, wMn / max(wMd, 1e-6));
+          vec3 wAx = (wSc.x <= wSc.y && wSc.x <= wSc.z) ? vec3(1.0, 0.0, 0.0) : ((wSc.y <= wSc.z) ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
+          vec3 wN = normalize(wAx + 2.0 * cross(wQ.xyz, cross(wQ.xyz, wAx) + wQ.w * wAx));
+          vec3 wV = normalize(${inputs.uCam} - wP);
+          if (dot(wN, wV) < 0.0) wN = -wN;
+          float wFres = 1.0 - clamp(dot(wN, wV), 0.0, 1.0);
+
+          vec3 wG = wC * ${inputs.uA}.y;
+          vec3 wCl = clamp(wG, 0.0, 1.0);
+          wG = mix(wG, wCl * wCl * (3.0 - 2.0 * wCl), 0.16);
+          float wL = dot(wG, vec3(0.299, 0.587, 0.114));
+          wG = mix(vec3(wL), wG, 1.05);
+          wG *= mix(vec3(1.0), ${inputs.uTint}, ${inputs.uC}.y);
+          wG *= 1.0 + (wxrSplatH(floor(wP * 48.0)) - 0.5) * 0.07 * ${inputs.uC}.z;
+
+          float wGround = mix(0.72, 1.0, smoothstep(-0.04, 0.30, wP.y - ${inputs.uA}.z));
+          float wHemi = mix(0.60, 1.0, smoothstep(-0.75, 0.35, wN.y));
+          wG *= mix(1.0, wGround, ${inputs.uB}.y) * mix(1.0, wHemi, 0.65 * wConf * ${inputs.uB}.y);
+
+          float wBack = 0.55 + 0.45 * (0.5 - 0.5 * dot(wN, normalize(${inputs.uKey})));
+          float wRim = pow(wFres, 5.0) * wBack * wConf;
+          float wSw = smoothstep(0.88, 1.0, sin(wP.y * 2.7 - ${inputs.uB}.z * 1.15) * 0.5 + 0.5) * ${inputs.uC}.x;
+          wRim *= 1.0 + wSw * 1.9;
+          wG += ${inputs.uRim} * wRim * ${inputs.uB}.x;
+
+          ${outputs.gsplat}.rgba.rgb = mix(wC, max(wG, vec3(0.0)), wS);
+        }
+      `)
+    });
+    return splatFX.dyno;
+  }
+
+  function attachSplatRealism(SPARK, splat, isEnv) {
+    splatFX.SPARK = SPARK;
+    if (splatFX.dynoOK === null) {
+      const d = SPARK && SPARK.dyno;
+      splatFX.dynoOK = Boolean(d && d.Dyno && d.dynoBlock && d.Gsplat && d.dynoVec3 && d.unindent && d.unindentLines);
+      if (!splatFX.dynoOK) console.warn('[VisualRealism] Spark dyno API not found — splats get film grain only.');
+    }
+    const rec = { splat, isEnv, installed: false, prevMod: undefined, born: performance.now(), u: null };
+    if (splatFX.dynoOK && typeof splat.updateGenerator === 'function') {
+      const v3 = (x, y, z) => splatFX.SPARK.dyno.dynoVec3(new THREE.Vector3(x, y, z));
+      rec.u = { cam: v3(0, 0, 0), key: v3(0.45, 0.8, 0.38), rim: v3(0.3, 1, 0.68), tint: v3(1, 1, 1), a: v3(isEnv ? 0.7 : 1.0, 1, 0), b: v3(0.3, isEnv ? 0.5 : 1.0, 0), c: v3(0, 0.25, 1) };
+    }
+    splatFX.recs.push(rec); splatFX.force = true;
+  }
+
+  function installSplatMod(rec) {
+    if (!rec.u || rec.installed) return;
+    const d = splatFX.SPARK.dyno, u = rec.u;
+    try {
+      const mod = getSplatDyno(d);
+      rec.prevMod = rec.splat.worldModifier;
+      rec.splat.worldModifier = d.dynoBlock({ gsplat: d.Gsplat }, { gsplat: d.Gsplat }, ({ gsplat }) => ({
+        gsplat: mod.apply({ gsplat, uCam: u.cam, uKey: u.key, uRim: u.rim, uTint: u.tint, uA: u.a, uB: u.b, uC: u.c }).gsplat
+      }));
+      rec.splat.updateGenerator(); rec.installed = true;
+    } catch (e) {
+      rec.u = null; rec.installed = false;
+      if (!splatFX.warned) { splatFX.warned = true; diag.lastError = 'splat-fx: ' + e.message; console.warn('[VisualRealism] Splat modifier failed, grain only:', e); }
+    }
+  }
+
+  function uninstallSplatMod(rec) {
+    if (!rec.installed) return;
+    try { rec.splat.worldModifier = rec.prevMod; rec.splat.updateGenerator(); } catch (_) {}
+    rec.installed = false; rec.prevMod = undefined;
+  }
+
+  function syncSplatRealism(force) {
+    splatFX.force = Boolean(force) || splatFX.force;
+    if (!realismEnabled) {
+      for (let i = 0; i < splatFX.recs.length; i++) uninstallSplatMod(splatFX.recs[i]);
+      splatGrainQuad.visible = false;
+    }
+  }
+
+  function updateSplatRealism(now, delta, floorBaseY, inXR) {
+    const sf = splatFX, nowMs = performance.now();
+    for (let i = sf.recs.length - 1; i >= 0; i--) {
+      const r = sf.recs[i];
+      if (nowMs - r.born > 2500 && !splatInScene(r.splat)) { uninstallSplatMod(r); sf.recs.splice(i, 1); }
+    }
+    let anyShown = false;
+    for (let i = 0; i < sf.recs.length; i++) if (splatShown(sf.recs[i].splat)) { anyShown = true; break; }
+
+    // film grain overlay: replaces the per-material grain while a splat is on screen so the whole frame has ONE identical grain
+    const grainK = TUNE.grain * TUNE.splatGrain;
+    const grainOn = realismEnabled && anyShown && grainK > 0.001;
+    splatGrainQuad.visible = grainOn;
+    if (grainOn) { splatGrainMat.uniforms.uTime.value = now; splatGrainMat.uniforms.uK.value = grainK; sharedFX.uGrain.value = 0.0; }
+
+    const want = realismEnabled && anyShown && perfLevel < 2 && TUNE.splat > 0.001 && sf.dynoOK;
+    if (!want) { if (sf.installedAll) { for (let i = 0; i < sf.recs.length; i++) uninstallSplatMod(sf.recs[i]); sf.installedAll = false; } return; }
+
+    const shimmerOn = TUNE.splatShimmer > 0.001 && !inXR && perfLevel === 0;
+    const sig = envField.adaptedExposure + envField.brightDir.x * 0.31 + envField.brightDir.y * 0.17 + envField.brightDir.z * 0.11 + floorBaseY * 0.07 + TUNE.splat * 0.9 + TUNE.edge * 0.13;
+    const moved = tmpCamPos.distanceToSquared(sf.lastCam) > 0.0144;
+    const changed = Math.abs(sig - sf.lastSig) > 0.004;
+    const gap = inXR ? 0.4 : (shimmerOn ? 0.09 : 0.15);
+    if (!(sf.force || ((changed || moved || shimmerOn) && now - sf.lastT >= gap))) return;
+    sf.force = false; sf.lastT = now; sf.lastSig = sig; sf.lastCam.copy(tmpCamPos); sf.installedAll = true;
+
+    const sh = envField.sh0, lum = Math.max(0.02, sh.x * 0.299 + sh.y * 0.587 + sh.z * 0.114);
+    const tr = THREE.MathUtils.clamp(sh.x / lum, 0.75, 1.3), tg = THREE.MathUtils.clamp(sh.y / lum, 0.75, 1.3), tb = THREE.MathUtils.clamp(sh.z / lum, 0.75, 1.3);
+    const er = globalRealismUniforms.uEnvRimCol.value, bc = envField.brightCol;
+    const rr = er.r * 0.8 + bc.x * 0.2, rg = er.g * 0.8 + bc.y * 0.2, rb = er.b * 0.8 + bc.z * 0.2;
+    const rimK = (0.30 + globalRealismUniforms.uRimStrength.value * 0.75) * TUNE.edge * 0.45;
+    const shimK = shimmerOn ? TUNE.shimmer * TUNE.splatShimmer : 0.0;
+    for (let i = 0; i < sf.recs.length; i++) {
+      const r = sf.recs[i];
+      if (!r.u) continue;
+      if (!r.installed) installSplatMod(r);
+      if (!r.installed) continue;
+      const u = r.u;
+      u.cam.value.copy(tmpCamPos); u.key.value.copy(globalRealismUniforms.uKeyLightDir.value);
+      u.rim.value.set(rr, rg, rb); u.tint.value.set(tr, tg, tb);
+      u.a.value.set((r.isEnv ? 0.7 : 1.0) * Math.min(1.0, TUNE.splat), envField.adaptedExposure, floorBaseY);
+      u.b.value.set(rimK, r.isEnv ? 0.5 : 1.0, now % 3000.0);
+      u.c.value.set(shimK, 0.25, 1.0);
+      if (typeof r.splat.updateVersion === 'function') r.splat.updateVersion();
+    }
+  }
+
+  function disposeSplatRealism() {
+    for (let i = 0; i < splatFX.recs.length; i++) uninstallSplatMod(splatFX.recs[i]);
+    splatFX.recs.length = 0;
+    if (splatGrainQuad.parent) splatGrainQuad.parent.remove(splatGrainQuad);
+    splatGrainGeo.dispose(); splatGrainMat.dispose();
   }
 
   // ====================================================================
@@ -1503,7 +1694,7 @@
   }
 
   async function setSplatEnvironment(nameOrUrl) {
-    const res = await loadGaussianOrPLY(nameOrUrl); if (!res.ok) return res;
+    const res = await loadGaussianOrPLY(nameOrUrl, true); if (!res.ok) return res;
     disposeActive360Video(); clearGLBEnvironment();
     if (trainingSet.root?.parent) trainingSet.root.parent.remove(trainingSet.root);
     trainingSet.root = null; trainingSet.platform = null; trainingSet.built = false;
@@ -1535,7 +1726,7 @@
     else if (clean.includes('construct') || clean.includes('training') || clean.includes('تدريب') || clean.includes('gray') || clean.includes('white')) target = 'training';
     else if (clean === 'default' || clean === 'passthrough') target = 'default';
     if (!target) {
-      const splatUrl = await resolveAssetUrl(clean, ['spz', 'sog', 'ply', 'splat'], APP.importedSplats); if (splatUrl) return await setSplatEnvironment(clean);
+      const splatUrl = await resolveAssetUrl(clean, ['spz', 'sog', 'ply', 'splat', 'ksplat', 'vsplat'], APP.importedSplats); if (splatUrl) return await setSplatEnvironment(clean);
       const glbUrl = await resolveAssetUrl(clean, ['glb', 'gltf'], APP.importedGLBs); if (glbUrl) return await setGLBEnvironment(clean);
       const vidUrl = await resolveAssetUrl(clean, ['mp4', 'webm', 'mov'], APP.importedVideos); if (vidUrl) return await set360VideoEnvironment(vidUrl);
       const imgUrl = await resolveAssetUrl(clean, ['jpg', 'jpeg', 'png', 'webp'], APP.importedImages); if (imgUrl) return await set360Environment(clean);
@@ -1560,7 +1751,7 @@
           const items = await res.json();
           if (!Array.isArray(items)) continue;
           items.forEach((it) => {
-            if (it.type === 'file' && /\.(ply|spz|sog|splat|ksplat)$/i.test(it.name)) {
+            if (it.type === 'file' && /\.(ply|spz|sog|splat|ksplat|vsplat)$/i.test(it.name)) {
               const cleanName = it.name.replace(/\.[^.]+$/, '').toLowerCase().trim();
               APP.importedSplats.set(cleanName, { name: it.name, cleanName, url: folder ? `./${folder}/${encodeURIComponent(it.name)}` : `./${encodeURIComponent(it.name)}`, ext: it.name.split('.').pop().toLowerCase() });
             }
@@ -1574,9 +1765,9 @@
   if (typeof origSpawnAsset === 'function' && !origSpawnAsset._splatWrapped) {
     const wrappedSpawn = async function (queryName, opts) {
       const q = String(queryName || '').trim(), key = q.replace(/\.[^.]+$/, '').toLowerCase();
-      if (/\.(ply|spz|sog|splat|ksplat)(\?|$)/i.test(q) || APP.importedSplats.has(key)) return await spawnGaussianSplat(q, opts || {});
+      if (/\.(ply|spz|sog|splat|ksplat|vsplat)(\?|$)/i.test(q) || APP.importedSplats.has(key)) return await spawnGaussianSplat(q, opts || {});
       const res = await origSpawnAsset.call(this, queryName, opts);
-      if (res && !res.ok) { const splatHit = await resolveAssetUrl(q, ['spz', 'sog', 'ply', 'splat'], APP.importedSplats); if (splatHit) return await spawnGaussianSplat(splatHit, opts || {}); }
+      if (res && !res.ok) { const splatHit = await resolveAssetUrl(q, ['spz', 'sog', 'ply', 'splat', 'ksplat', 'vsplat'], APP.importedSplats); if (splatHit) return await spawnGaussianSplat(splatHit, opts || {}); }
       return res;
     };
     wrappedSpawn._splatWrapped = true; APP.spawnAsset = wrappedSpawn; APP.spawnAssetByName = wrappedSpawn;
@@ -1664,12 +1855,12 @@
     const mkFileBtn = (txt, bg, col, onPick) => {
       const lbl = document.createElement('label'); lbl.textContent = txt;
       Object.assign(lbl.style, { display: 'block', padding: '6px 9px', marginTop: '4px', borderRadius: '7px', background: bg, color: col, fontSize: '11px', fontWeight: '700', cursor: 'pointer', textAlign: 'center' });
-      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glb,.gltf,.ply,.spz,.sog,.splat,.ksplat,.jpg,.jpeg,.png,.webp,.mp4,.webm'; inp.style.display = 'none';
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glb,.gltf,.ply,.spz,.sog,.splat,.ksplat,.vsplat,.jpg,.jpeg,.png,.webp,.mp4,.webm'; inp.style.display = 'none';
       inp.onchange = async (e) => { const f = e.target.files?.[0]; if (!f) return; envMenu.style.display = 'none'; await onPick(f.name, f.name.replace(/\.[^.]+$/, '').toLowerCase().trim(), URL.createObjectURL(f)); };
       lbl.appendChild(inp); envMenu.appendChild(lbl);
     };
     mkFileBtn('+ Set Local File as Env (.glb/.ply/.spz/.sog/360°)', 'rgba(56, 189, 248, 0.16)', '#7dd3fc', async (name, clean, url) => {
-      if (/\.(ply|spz|sog|splat|ksplat)$/i.test(name)) { APP.importedSplats.set(clean, { name, cleanName: clean, url, ext: name.split('.').pop().toLowerCase() }); await setSplatEnvironment(url); }
+      if (/\.(ply|spz|sog|splat|ksplat|vsplat)$/i.test(name)) { APP.importedSplats.set(clean, { name, cleanName: clean, url, ext: name.split('.').pop().toLowerCase() }); await setSplatEnvironment(url); }
       else if (/\.(glb|gltf)$/i.test(name)) { APP.importedGLBs?.set(clean, { name, cleanName: clean, url, ext: 'glb' }); await setGLBEnvironment(url); }
       else if (/\.(mp4|webm|mov|m4v)$/i.test(name)) { APP.importedVideos?.set(clean, { name, cleanName: clean, url, ext: 'mp4' }); await set360VideoEnvironment(url); }
       else { APP.importedImages?.set(clean, { name, cleanName: clean, url, ext: 'img' }); await set360Environment(url); }
@@ -1715,7 +1906,7 @@
     } else if (realismEnabled) scanAndPatchSceneMaterials();
     applyEnvironmentIBL(currentEnv, String(currentEnv).startsWith('360:') ? skyUniforms.uTex360B.value : null);
     syncFloorVisibility(envTransition.active ? skyUniforms.uProgress.value : 1.0);
-    updateContactShadows(); updateRealismButtonUI();
+    updateContactShadows(); updateRealismButtonUI(); syncSplatRealism(true);
     APP.emit?.('visual:realism_changed', realismEnabled); return realismEnabled;
   }
   function toggleRealism() { return setRealism(!realismEnabled); }
@@ -1927,6 +2118,7 @@
     updateEnvironmentAnalyzer(now, delta);
     stepObjectScaling(delta);
     updateFXExtras(now, delta, floorBaseY);
+    try { updateSplatRealism(now, delta, floorBaseY, inXR); } catch (err) { if (!splatFX.warned) { splatFX.warned = true; diag.lastError = 'splat-fx: ' + err.message; console.warn('[VisualRealism] Splat FX error:', err); } }
 
     if (renderer && renderer.shadowMap) {
       if (realismEnabled && inXR && perfLevel >= 1) { renderer.shadowMap.autoUpdate = false; if ((shadowFrame++ & 1) === 0) renderer.shadowMap.needsUpdate = true; }
@@ -2032,6 +2224,7 @@
     if (trainingSet.root?.parent) trainingSet.root.parent.remove(trainingSet.root);
     trainingSet.disposables.forEach((d) => { try { d.dispose?.(); } catch (_) {} });
     trainingSet.disposables.length = 0; trainingSet.root = null; trainingSet.platform = null; trainingSet.built = false;
+    disposeSplatRealism();
     if (sparkRendererRef?.parent) { sparkRendererRef.parent.remove(sparkRendererRef); sparkRendererRef = null; }
     [skyDome, envGroup, glbEnvContainer, splatEnvContainer, genGroup, envLightGroup, matrixAtmoGroup, localCloudsGroup, contactShadowGroup, shaftGroup, bleedGroup].forEach((g) => { if (g.parent) g.parent.remove(g); });
     if (envCubeCam?.parent) envCubeCam.parent.remove(envCubeCam);
@@ -2054,7 +2247,7 @@
     setRealism, toggleRealism, isRealismEnabled: () => realismEnabled, setSmokeClouds, isSmokeCloudsEnabled: () => smokeEnabled,
     setXRDOF: () => false, setXRMotionBlur: () => false, setXRPost: () => false, setDesktopPost: () => false,
     setAutoFocus: () => false, setFocusDistance: () => 1.35, setDOFAperture: () => 0.78,
-    tune: TUNE, refreshMaterials: scanAndPatchSceneMaterials, getDiagnostics: () => Object.assign({}, diag),
+    tune: TUNE, refreshSplatFX: () => syncSplatRealism(true), refreshMaterials: scanAndPatchSceneMaterials, getDiagnostics: () => Object.assign({}, diag),
     getLightField: () => ({ source: envField.source, sh0: envField.sh0.toArray(), brightDir: envField.brightDir.toArray(), brightCol: envField.brightCol.toArray(), darkDir: envField.darkDir.toArray(), adaptedExposure: envField.adaptedExposure }),
     applyDissolveShader, dissolveAndRemove, materializeObject, dissolveObject, startGenerationFX, stopGenerationFX, update
   };
