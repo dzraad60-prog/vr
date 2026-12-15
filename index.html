@@ -310,7 +310,7 @@
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:4px;">
         <button id="collisionBtn" class="btn active icon-btn">Floor Snap: ON</button>
-        <button id="autoPerfBtn" class="btn icon-btn">Auto-Perf: OFF</button>
+        
         <button id="appendBtn" class="btn icon-btn">Append: OFF</button>
         <button id="flipBtn" class="btn icon-btn">Flip Y</button>
         <button id="frameBtn" class="btn icon-btn">Frame</button>
@@ -784,14 +784,14 @@
     function applyVRSettings() {
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
       spark.preUpdate = false; // CRITICAL for WebXR stereo: updates inside ArrayCamera render pass!
-      spark.sortRadial = true; spark.minSortIntervalMs = 32;
+      spark.sortRadial = true; spark.minSortIntervalMs = 16; // re-sort often so fast motion never uses a stale order
       spark.lodSplatCount = splatBudget; spark.lodRenderScale = p.lodScale;
       spark.maxStdDev = Math.sqrt(5.0); spark.maxPixelRadius = 180; spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.45; spark.focalAdjustment = 1.15; spark.preBlurAmount = 0.0; spark.blurAmount = 0.24;
-      // Symmetric stereo foveation (1.0 across both eye lenses so left/right match 100%)
-      spark.coneFov0 = 140; spark.coneFov = 175; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 0.35;
+      spark.clipXY = 2.0; spark.focalAdjustment = 1.15; spark.preBlurAmount = 0.0; spark.blurAmount = 0.24; // wider clip: no hard cut lines at frame edges
+      // Nothing is faded or reduced as the head turns, so splats never shimmer or pop at the edges
+      spark.coneFov0 = 140; spark.coneFov = 175; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 1.0;
       setSplatsMaxSh(p.maxSh);
-      try { renderer.xr.setFoveation(p.foveation); } catch (_) {}
+      try { renderer.xr.setFoveation(0); } catch (_) {} // full-resolution periphery: foveation caused edge shimmer
     }
     function applyDesktopSettings() {
       spark.preUpdate = true;
@@ -805,25 +805,11 @@
     applyDesktopSettings();
 
     function applyPerfTier(tier) {
-      if (renderer.xr.isPresenting) {
-        applyVRSettings();
-        const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
-        if (tier === 1) { spark.lodRenderScale = p.lodScale + 0.15; try { renderer.xr.setFoveation(Math.min(1.0, p.foveation + 0.12)); } catch (_) {} }
-        else if (tier === 2) { spark.lodRenderScale = p.lodScale + 0.30; try { renderer.xr.setFoveation(Math.min(1.0, p.foveation + 0.22)); } catch (_) {} }
-      } else applyDesktopSettings();
+      // Every tier uses the same stable settings; changing LOD or foveation mid-motion caused popping
+      if (renderer.xr.isPresenting) applyVRSettings(); else applyDesktopSettings();
     }
     function updateAutoPerformance(rawDtMs, nowMs) {
-      if (!(rawDtMs > 0 && rawDtMs < 250)) return;
-      perfSamples[perfSampleIdx] = rawDtMs; perfSampleIdx = (perfSampleIdx + 1) % PERF_WINDOW;
-      if (perfSampleCount < PERF_WINDOW) perfSampleCount++;
-      if (!autoPerfEnabled || perfSampleCount < PERF_WINDOW || nowMs - perfLastChangeMs < 3500) return;
-      perfSorted.set(perfSamples); perfSorted.sort();
-      const medianMs = perfSorted[PERF_WINDOW >> 1], inXR = renderer.xr.isPresenting;
-      const targetHz = (inXR ? renderer.xr.getSession()?.frameRate : 0) || (inXR ? 72 : 60), budgetMs = 1000 / targetHz;
-      let next = perfTier;
-      if (medianMs > (inXR ? budgetMs * 1.18 : 28.0) && perfTier < 2) next++;
-      else if (medianMs < (inXR ? budgetMs * 0.88 : 18.0) && perfTier > 0) next--;
-      if (next !== perfTier) { perfTier = next; perfLastChangeMs = nowMs; perfSampleCount = 0; applyPerfTier(perfTier); }
+      // Auto-Perf removed: it changed LOD and foveation during movement, which caused shimmer.
     }
 
     splatResSlider.oninput = () => {
@@ -832,12 +818,6 @@
       if (renderer.xr.isPresenting) applyPerfTier(perfTier); else spark.lodSplatCount = splatBudget;
     };
     vrPreset.onchange = () => { if (renderer.xr.isPresenting) applyPerfTier(perfTier); };
-    document.getElementById('autoPerfBtn').onclick = (e) => {
-      autoPerfEnabled = !autoPerfEnabled;
-      e.target.textContent = `Auto-Perf: ${autoPerfEnabled ? 'ON' : 'OFF'}`;
-      e.target.classList.toggle('active', autoPerfEnabled);
-      if (!autoPerfEnabled) { perfTier = 0; if (renderer.xr.isPresenting) applyVRSettings(); else applyDesktopSettings(); }
-    };
 
     function applyExposure() {
       const exp = parseFloat(expSlider.value) || 0.95;
@@ -2452,6 +2432,32 @@
     }
     APP.hands.left = createHandSlot('left', true, false); APP.hands.right = createHandSlot('right', true, false); APP.hands.dhand = createHandSlot('dhand', false, false);
 
+    // Hand fallback: joint dots keep hands visible while the hand mesh is still loading or missing
+    const JOINT_NAMES = ['wrist', 'thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip',
+      'index-finger-metacarpal', 'index-finger-phalanx-proximal', 'index-finger-phalanx-intermediate', 'index-finger-phalanx-distal', 'index-finger-tip',
+      'middle-finger-metacarpal', 'middle-finger-phalanx-proximal', 'middle-finger-phalanx-intermediate', 'middle-finger-phalanx-distal', 'middle-finger-tip',
+      'ring-finger-metacarpal', 'ring-finger-phalanx-proximal', 'ring-finger-phalanx-intermediate', 'ring-finger-phalanx-distal', 'ring-finger-tip',
+      'pinky-finger-metacarpal', 'pinky-finger-phalanx-proximal', 'pinky-finger-phalanx-intermediate', 'pinky-finger-phalanx-distal', 'pinky-finger-tip'];
+    const _jointGeo = new THREE.SphereGeometry(0.006, 8, 6);
+    const _jointMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.9 });
+    function makeHandFallback() {
+      const group = new THREE.Group(); group.visible = false; group.frustumCulled = false; group.userData.skipRealism = true;
+      const dots = JOINT_NAMES.map(() => { const m = new THREE.Mesh(_jointGeo, _jointMat); m.frustumCulled = false; group.add(m); return m; });
+      scene.add(group);
+      return { group, dots };
+    }
+    function updateHandFallback(entry, show) {
+      const fb = entry.fallback; if (!fb) return;
+      const hand = entry.hand;
+      const meshReady = !!hand && !!(hand.getObjectByProperty('isSkinnedMesh', true) || hand.getObjectByProperty('isMesh', true));
+      fb.group.visible = !!show && !!hand && !meshReady;
+      if (!fb.group.visible) return;
+      for (let i = 0; i < JOINT_NAMES.length; i++) {
+        const j = hand.joints?.[JOINT_NAMES[i]], d = fb.dots[i];
+        if (j) { j.getWorldPosition(d.position); d.visible = true; } else d.visible = false;
+      }
+    }
+
     const controllerModelFactory = new XRControllerModelFactory(), handModelFactory = new XRHandModelFactory();
     const isSelectDown = [false, false], isSqueezeDown = [false, false];
     const xrControllers = [0, 1].map((idx) => {
@@ -2483,7 +2489,7 @@
       });
       ctrl.addEventListener('selectstart', () => { isSelectDown[idx] = true; }); ctrl.addEventListener('selectend', () => { isSelectDown[idx] = false; });
       ctrl.addEventListener('squeezestart', () => { isSqueezeDown[idx] = true; }); ctrl.addEventListener('squeezeend', () => { isSqueezeDown[idx] = false; });
-      return { idx, ctrl, grip, hand, getHandedness: () => ctrl.userData.handedness || handedness };
+      return { idx, ctrl, grip, hand, fallback: makeHandFallback(), getHandedness: () => ctrl.userData.handedness || handedness };
     });
 
     const raycaster = new THREE.Raycaster(), pointerNDC = new THREE.Vector2();
@@ -3012,19 +3018,23 @@ slice.forEach((a, idx) => {
     }
     APP.clearModuleCache = () => { try { for (let i = localStorage.length - 1; i >= 0; i--) if (localStorage.key(i)?.startsWith('APP_CACHE_')) localStorage.removeItem(localStorage.key(i)); APP.sandboxFiles = {}; } catch (_) {} };
 
+    const fetchWithTimeout = (url, opts = {}, ms = 6000) => {
+      const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), ms);
+      return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(timer));
+    };
     async function fetchTextWithCache(filename) {
       if (typeof APP.sandboxFiles[filename] === 'string') return APP.sandboxFiles[filename];
       let got404 = false, netFail = false;
       if (APP.repo.pat && APP.repo.owner && APP.repo.name) {
         try {
-          const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/contents/${encodeURIComponent(filename)}?ref=${encodeURIComponent(APP.repo.branch || 'main')}&t=${Date.now()}`, { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw+json', Authorization: `Bearer ${APP.repo.pat}` } });
+          const res = await fetchWithTimeout(`https://api.github.com/repos/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/contents/${encodeURIComponent(filename)}?ref=${encodeURIComponent(APP.repo.branch || 'main')}&t=${Date.now()}`, { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw+json', Authorization: `Bearer ${APP.repo.pat}` } });
           if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; }
           if (res.status === 404) { localStorage.removeItem(`APP_CACHE_${filename}`); return null; }
         } catch (_) { netFail = true; }
       }
-      try { const res = await fetch(`./${filename}?t=${Date.now()}`, { cache: 'no-store' }); if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; } if (res.status === 404) got404 = true; } catch (_) { netFail = true; }
+      try { const res = await fetchWithTimeout(`./${filename}?t=${Date.now()}`, { cache: 'no-store' }); if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; } if (res.status === 404) got404 = true; } catch (_) { netFail = true; }
       if (APP.repo.owner && APP.repo.name) {
-        try { const res = await fetch(`https://raw.githubusercontent.com/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/${encodeURIComponent(APP.repo.branch || 'main')}/${encodeURIComponent(filename)}?t=${Date.now()}`, { cache: 'no-store' }); if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; } if (res.status === 404) got404 = true; } catch (_) { netFail = true; }
+        try { const res = await fetchWithTimeout(`https://raw.githubusercontent.com/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/${encodeURIComponent(APP.repo.branch || 'main')}/${encodeURIComponent(filename)}?t=${Date.now()}`, { cache: 'no-store' }); if (res.ok) { const t = await res.text(); localStorage.setItem(`APP_CACHE_${filename}`, t); return t; } if (res.status === 404) got404 = true; } catch (_) { netFail = true; }
       }
       if (got404 && !netFail) { localStorage.removeItem(`APP_CACHE_${filename}`); return null; }
       return netFail ? localStorage.getItem(`APP_CACHE_${filename}`) : null;
@@ -3036,7 +3046,7 @@ slice.forEach((a, idx) => {
       await Promise.all(Array.from({ length: 12 }, (_, idx) => {
         const name = `instruction${idx + 1}.txt`;
         if (typeof APP.sandboxFiles[name] === 'string') { found.add(name); return Promise.resolve(); }
-        return fetch(`./${name}?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store' }).then(r => { if (r.ok) found.add(name); else if (r.status === 404) localStorage.removeItem(`APP_CACHE_${name}`); }).catch(() => { if (localStorage.getItem(`APP_CACHE_${name}`)) found.add(name); });
+        return fetchWithTimeout(`./${name}?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store' }).then(r => { if (r.ok) found.add(name); else if (r.status === 404) localStorage.removeItem(`APP_CACHE_${name}`); }).catch(() => { if (localStorage.getItem(`APP_CACHE_${name}`)) found.add(name); });
       }));
       if (!found.size && APP.repo.owner && APP.repo.name) {
         try {
@@ -3198,6 +3208,51 @@ slice.forEach((a, idx) => {
       APP.headFwd.set(0, 0, -1).applyQuaternion(APP.headQuat).normalize();
     };
 
+    // Game-style locomotion: RIGHT stick = move (relative to where you look), LEFT stick = smooth turn around your head
+    const LOCO = { deadzone: 0.15, moveSpeed: 2.2, turnDegPerSec: 90, response: 10 };
+    const _locoUp = new THREE.Vector3(0, 1, 0), _locoFwd = new THREE.Vector3(), _locoRight = new THREE.Vector3();
+    const _locoWish = new THREE.Vector3(), _locoVel = new THREE.Vector3(), _locoTmp = new THREE.Vector3();
+    let _locoYawVel = 0;
+    function locoAxes(gp) {
+      const a = gp?.axes; if (!a) return [0, 0];
+      return a.length >= 4 ? [a[2], a[3]] : [a[0] || 0, a[1] || 0];
+    }
+    function locoShape(v) {
+      const m = Math.abs(v);
+      if (m < LOCO.deadzone) return 0;
+      const s = (m - LOCO.deadzone) / (1 - LOCO.deadzone);
+      return Math.sign(v) * s * s; // soft curve: fine control near centre, full speed at full tilt
+    }
+    function updateGameLocomotion(dt) {
+      const session = renderer.xr.isPresenting ? renderer.xr.getSession() : null;
+      let moveX = 0, moveZ = 0, turn = 0;
+      if (session) {
+        for (const src of session.inputSources) {
+          if (!src.gamepad) continue;
+          const [ax, ay] = locoAxes(src.gamepad);
+          if (src.handedness === 'right') { moveX = locoShape(ax); moveZ = -locoShape(ay); }
+          else if (src.handedness === 'left') { turn = locoShape(ax); }
+        }
+      }
+      const k = 1 - Math.exp(-LOCO.response * dt); // eases start and stop so nothing jerks
+      _locoFwd.copy(APP.headFwd); _locoFwd.y = 0;
+      if (_locoFwd.lengthSq() < 1e-6) _locoFwd.set(0, 0, -1); else _locoFwd.normalize();
+      _locoRight.crossVectors(_locoFwd, _locoUp).normalize();
+      _locoWish.set(0, 0, 0).addScaledVector(_locoFwd, moveZ).addScaledVector(_locoRight, moveX);
+      if (_locoWish.lengthSq() > 1) _locoWish.normalize();
+      _locoWish.multiplyScalar(LOCO.moveSpeed);
+      _locoVel.lerp(_locoWish, k);
+      if (_locoVel.lengthSq() > 1e-8) xrRig.position.addScaledVector(_locoVel, dt);
+      const wantYaw = -turn * LOCO.turnDegPerSec * (Math.PI / 180);
+      _locoYawVel += (wantYaw - _locoYawVel) * k;
+      if (Math.abs(_locoYawVel) > 1e-6) {
+        const ang = _locoYawVel * dt;
+        _locoTmp.copy(xrRig.position).sub(APP.headPos).applyAxisAngle(_locoUp, ang).add(APP.headPos);
+        xrRig.position.copy(_locoTmp);
+        xrRig.rotateY(ang);
+      }
+    }
+
     const xrRaycaster = new THREE.Raycaster(), _handVelTmp = new THREE.Vector3();
     function updateSlotVelocity(slot, dt) {
       if (!slot.active) { slot.hasPrevPos = false; slot.vel.set(0, 0, 0); return; }
@@ -3210,7 +3265,9 @@ slice.forEach((a, idx) => {
       if (!renderer.xr.isPresenting || !frame || !refSpace) {
         APP.hands.left.active = false; APP.hands.right.active = false; APP.hands.left.hasPrevPos = false; APP.hands.right.hasPrevPos = false;
         APP.hands.left.rayLine.visible = false; APP.hands.right.rayLine.visible = false; APP.hands.left.hitDot.visible = false; APP.hands.right.hitDot.visible = false;
-        APP.hands.dhand.active = true; updateSlotVelocity(APP.hands.dhand, dt); return;
+        APP.hands.dhand.active = true; updateSlotVelocity(APP.hands.dhand, dt);
+        for (const e of xrControllers) if (e.fallback) e.fallback.group.visible = false;
+        return;
       }
       APP.hands.dhand.active = false; APP.hands.dhand.hasPrevPos = false;
       for (const entry of xrControllers) {
@@ -3219,10 +3276,12 @@ slice.forEach((a, idx) => {
         const prevPinch = slot.pinching, prevGrip = slot.gripping, prevTrig = slot.trigger;
         const jIndex = entry.hand?.joints?.['index-finger-tip'];
         const handTrackedNow = !!(jIndex && jIndex.visible && (!srcData || srcData.hand));
+        const inGrace = slot.isHand && slot.xrController === entry.ctrl && (performance.now() - (slot.lastHandMs || 0)) < 350;
+        updateHandFallback(entry, handTrackedNow || inGrace);
 
         if (handTrackedNow) {
           const jW = entry.hand.joints['wrist'], jT = entry.hand.joints['thumb-tip'], jM = entry.hand.joints['middle-finger-tip'], jR = entry.hand.joints['ring-finger-tip'], jP = entry.hand.joints['pinky-finger-tip'];
-          slot.xrController = entry.ctrl; slot.xrHand = entry.hand;
+          slot.xrController = entry.ctrl; slot.xrHand = entry.hand; slot.lastHandMs = performance.now();
           slot.active = true; slot.isHand = true; slot.isController = false;
           jIndex.getWorldPosition(slot.fingerTips.index);
           if (jT) jT.getWorldPosition(slot.fingerTips.thumb); if (jM) jM.getWorldPosition(slot.fingerTips.middle);
@@ -3233,6 +3292,8 @@ slice.forEach((a, idx) => {
           else { slot.rayOrigin.copy(slot.pos); slot.rayQuat.copy(slot.quat); slot.dir.set(0, 0, -1).applyQuaternion(slot.quat).normalize(); slot.rayDir.copy(slot.dir); }
           slot.pinching = slot.fingerTips.index.distanceTo(slot.fingerTips.thumb) < 0.028 || isSelectDown[entry.idx]; slot.trigger = slot.pinching;
           slot.gripping = (slot.fingerTips.middle.distanceTo(slot.wristPos) < 0.085) || isSqueezeDown[entry.idx];
+        } else if (inGrace) {
+          continue; // brief tracking dropout: keep the last hand pose instead of dropping the hand
         } else if (entry.ctrl && (srcData?.gamepad || entry.ctrl.visible)) {
           slot.xrController = entry.ctrl;
           slot.isHand = false; slot.isController = true; slot.active = true;
@@ -3272,6 +3333,7 @@ slice.forEach((a, idx) => {
 
     function updateXRPlanes(frame, refSpace) {
       if (!frame?.detectedPlanes || !refSpace) return;
+      if ((APP._planeTick = (APP._planeTick || 0) + 1) % 6) return; // ~10-12 Hz plane refresh avoids per-frame garbage/stutter
       APP.planes = [];
       for (const xrPlane of frame.detectedPlanes) {
         const pose = frame.getPose(xrPlane.planeSpace, refSpace); if (!pose) continue;
@@ -3429,6 +3491,7 @@ slice.forEach((a, idx) => {
 
       updateAutoPerformance(rawDtMs, now);
       APP.updateHeadPose();
+      updateGameLocomotion(dt);
 
       const refSpace = inXR ? renderer.xr.getReferenceSpace() : null;
       updateXRInputs(frame, refSpace, dt);
