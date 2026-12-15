@@ -1,6 +1,8 @@
 
 # ======================================================================
 # visual.txt — Fast Phone-Camera Visual Realism Engine (Browser & WebXR)
+#              (v21: + specular anti-aliasing, hemisphere occlusion, back-biased rim light, fabric/skin sheen,
+#               energy-sweep shimmer, headset-Hz-aware perf governor, throttled XR shadows — still zero extra passes)
 #              (v20: THIN green edge-light only, no white wash, lean + low-lag; mist, shafts, grain,
 #               light-bleed halos, film grain — all zero extra render passes)
 #              Zero-Lag Glossy Floor Reflections, Light Bleed & Edges,
@@ -67,9 +69,9 @@
   const emptyTex = new THREE.DataTexture(new Uint8Array([4, 10, 14, 255]), 1, 1, THREE.RGBAFormat);
   emptyTex.needsUpdate = true;
 
-  const TUNE = { exposureAdaptSpeed: 1.85, grainScale: 0.42, floorOffset: -0.04, edge: 1.0, bleed: 1.0, grain: 1.0, shafts: true, smokeDensity: 1.0 };
+  const TUNE = { exposureAdaptSpeed: 1.85, grainScale: 0.42, floorOffset: -0.04, edge: 1.0, bleed: 1.0, grain: 1.0, shafts: true, smokeDensity: 1.0, shimmer: 1.0 };
   let perfLevel = 0; // 0 = full FX | 1 = no shafts / sky glow | 2 = also no mist / halos (auto, driven by frame time)
-  const sharedFX = { uGrain: { value: 1.0 }, uBleed: { value: 1.0 }, uEdgeK: { value: 1.0 }, uBleedK: { value: 1.0 } };
+  const sharedFX = { uGrain: { value: 1.0 }, uBleed: { value: 1.0 }, uEdgeK: { value: 1.0 }, uBleedK: { value: 1.0 }, uQ: { value: 1.0 }, uShimmer: { value: 1.0 } };
   // Film grain applied AFTER tone-mapping / colour-space so it is identical on sky, floor and objects
   const GRAIN_FN = [
     'float wxrH(vec2 p){ vec3 p3=fract(vec3(p.xyx)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }',
@@ -839,7 +841,7 @@
 
   function setPerfLevel(lv) {
     if (lv === perfLevel) return;
-    perfLevel = lv; diag.perfLevel = lv;
+    perfLevel = lv; diag.perfLevel = lv; sharedFX.uQ.value = lv >= 2 ? 0.0 : 1.0;
     syncFloorVisibility(envTransition.active ? skyUniforms.uProgress.value : 1.0);
   }
   const perfState = { ema: 0.0139, slowT: 0, fastT: 0, promoteDelay: 12, lastPromote: -100 };
@@ -847,13 +849,16 @@
   let fxErrorLogged = false;
   function updateFXExtras(now, delta, floorBaseY) {
     try {
-      sharedFX.uGrain.value = TUNE.grain; sharedFX.uEdgeK.value = TUNE.edge; sharedFX.uBleedK.value = TUNE.bleed;
+      sharedFX.uShimmer.value = TUNE.shimmer; sharedFX.uGrain.value = TUNE.grain; sharedFX.uEdgeK.value = TUNE.edge; sharedFX.uBleedK.value = TUNE.bleed;
       sharedFX.uBleed.value = perfLevel >= 1 ? 0.0 : TUNE.bleed;
       // Frame-time governor: if the headset can't hold frame rate, the optional FX switch themselves off (no manual tuning needed)
       if (realismEnabled) {
         perfState.ema += (delta - perfState.ema) * 0.05;
-        if (perfState.ema > 0.0245) { perfState.slowT += delta; perfState.fastT = 0; }
-        else if (perfState.ema < 0.0185) { perfState.fastT += delta; perfState.slowT = 0; }
+        let hz = 60;
+        if (renderer && renderer.xr && renderer.xr.isPresenting) { hz = 72; try { const xs = renderer.xr.getSession(); if (xs && xs.frameRate) hz = xs.frameRate; } catch (_) {} }
+        const tgtDt = 1 / hz;
+        if (perfState.ema > tgtDt * 1.28) { perfState.slowT += delta; perfState.fastT = 0; }
+        else if (perfState.ema < tgtDt * 1.05) { perfState.fastT += delta; perfState.slowT = 0; }
         else { perfState.slowT = 0; perfState.fastT = 0; }
         if (perfState.slowT > 2.5 && perfLevel < 2) {
           perfState.slowT = 0;
@@ -974,7 +979,7 @@
     const matProfile = classifyMaterialProfile(mat);
     const prevCompile = mat.onBeforeCompile;
     const prevKey = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey() : '';
-    mat.customProgramCacheKey = function () { return (prevKey ? prevKey + '|' : '') + 'wxr_phone_realism_v20_' + (isStd ? 'std' : (isLit ? 'lit' : 'bas')); };
+    mat.customProgramCacheKey = function () { return (prevKey ? prevKey + '|' : '') + 'wxr_phone_realism_v21_' + (isStd ? 'std' : (isLit ? 'lit' : 'bas')); };
 
     mat.onBeforeCompile = function (shader, r) {
       if (prevCompile && prevCompile !== mat.onBeforeCompile) { try { prevCompile.call(mat, shader, r); } catch (_) {} }
@@ -986,7 +991,7 @@
         uKeyLightDir: globalRealismUniforms.uKeyLightDir, uSh0: globalRealismUniforms.uSh0, uSh1x: globalRealismUniforms.uSh1x,
         uSh1y: globalRealismUniforms.uSh1y, uSh1z: globalRealismUniforms.uSh1z, uBrightDir: globalRealismUniforms.uBrightDir,
         uBrightCol: globalRealismUniforms.uBrightCol, uDarkDir: globalRealismUniforms.uDarkDir, uDarkCol: globalRealismUniforms.uDarkCol,
-        uVRGrain: globalRealismUniforms.uVRGrain, uEdgeK: sharedFX.uEdgeK, uBleedK: sharedFX.uBleedK, uGrainK: sharedFX.uGrain, uDetailTex: globalRealismUniforms.uDetailTex,
+        uVRGrain: globalRealismUniforms.uVRGrain, uFXQ: sharedFX.uQ, uShimmerK: sharedFX.uShimmer, uEdgeK: sharedFX.uEdgeK, uBleedK: sharedFX.uBleedK, uGrainK: sharedFX.uGrain, uDetailTex: globalRealismUniforms.uDetailTex,
         uOccPos: globalRealismUniforms.uOccPos, uOccCol: globalRealismUniforms.uOccCol, uMatProfile: { value: matProfile }
       });
 
@@ -1009,7 +1014,7 @@
 
       const fragCommon = [
         '#include <common>',
-        'uniform float uRealism, uRealTime, uBounceStrength, uRimStrength, uVRGrain, uEdgeK, uBleedK, uGrainK;',
+        'uniform float uRealism, uRealTime, uBounceStrength, uRimStrength, uVRGrain, uEdgeK, uBleedK, uGrainK, uFXQ, uShimmerK;',
         GRAIN_FN,
         'uniform vec3 uEnvBounceCol, uEnvRimCol, uHorizonFogCol, uKeyLightDir, uSh0, uSh1x, uSh1y, uSh1z, uBrightDir, uBrightCol, uDarkDir, uDarkCol;',
         'uniform vec4 uMatProfile, uOccPos[4], uOccCol[4]; uniform sampler2D uDetailTex;',
@@ -1035,18 +1040,29 @@
         'if (uRealism > 0.5) {',
         '  float origR = roughnessFactor, minClamp = (origR > 0.32) ? 0.30 : 0.06;',
         '  roughnessFactor = clamp(origR + (realDet.g - 0.5) * 0.20, minClamp, 0.98);',
+        '  vec3 saN = normalize(vRealWNorm); vec3 saX = dFdx(saN), saY = dFdy(saN);',
+        '  float saVar = 0.25 * (dot(saX, saX) + dot(saY, saY));',
+        '  roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + min(2.0 * saVar, 0.18), 0.0, 1.0));',
         '}'
       ].join('\n');
 
-      // v20: NO added lighting. Only a thin, coloured contour line on the silhouette. Nothing brightens the object itself.
+      // v21: still NO added lighting. Depth cues only: ground-occluded indirect, back-biased coloured rim, soft sheen, travelling shimmer.
       const fragLightsHook = [
         '#include <lights_fragment_end>',
         'if (uRealism > 0.5) {',
-        '  vec3 Vdir = normalize(vViewPosition);',
-        '  float NdotV = clamp(abs(dot(normalize(normal), Vdir)), 0.0, 1.0);',
-        '  float edgeF = 1.0 - NdotV;',
-        '  float edgeThin = pow(edgeF, 6.0);',
-        '  reflectedLight.indirectDiffuse += uEnvRimCol * edgeThin * (0.30 + uRimStrength * 0.75) * uEdgeK;',
+        '  vec3 Vw = normalize(cameraPosition - vRealWPos);',
+        '  vec3 Nw = normalize(vRealWNorm);',
+        '  float fres = 1.0 - clamp(abs(dot(Nw, Vw)), 0.0, 1.0);',
+        '  float hemiOcc = mix(0.60, 1.0, smoothstep(-0.75, 0.35, Nw.y));',
+        '  reflectedLight.indirectDiffuse *= mix(1.0, hemiOcc, 0.65);',
+        '  reflectedLight.indirectSpecular *= mix(1.0, hemiOcc, 0.85);',
+        '  float back = 0.55 + 0.45 * (0.5 - 0.5 * dot(Nw, normalize(uKeyLightDir)));',
+        '  float rim = pow(fres, 5.0) * back;',
+        '  float sweep = smoothstep(0.88, 1.0, sin(vRealWPos.y * 2.7 - uRealTime * 1.15) * 0.5 + 0.5) * uShimmerK * uFXQ;',
+        '  rim *= 1.0 + sweep * 1.9;',
+        '  vec3 rimCol = mix(uEnvRimCol, uBrightCol, 0.20);',
+        '  reflectedLight.indirectDiffuse += rimCol * rim * (0.30 + uRimStrength * 0.75) * uEdgeK;',
+        '  reflectedLight.indirectDiffuse += uSh0 * pow(fres, 2.5) * uMatProfile.y * 0.50 * uFXQ;',
         '}'
       ].join('\n');
 
@@ -1054,7 +1070,8 @@
         'if (uRealism > 0.5) {',
         '  vec3 lgV = normalize(cameraPosition - vRealWPos);',
         '  float lgNV = clamp(abs(dot(realSmoothWN, lgV)), 0.0, 1.0);',
-        '  gl_FragColor.rgb += uEnvRimCol * pow(1.0 - lgNV, 6.0) * (0.30 + uRimStrength * 0.75) * uEdgeK;',
+        '  float lgSw = smoothstep(0.88, 1.0, sin(vRealWPos.y * 2.7 - uRealTime * 1.15) * 0.5 + 0.5) * uShimmerK * uFXQ;',
+        '  gl_FragColor.rgb += uEnvRimCol * pow(1.0 - lgNV, 6.0) * (1.0 + lgSw * 1.9) * (0.30 + uRimStrength * 0.75) * uEdgeK;',
         '}'
       ].join('\n');
 
@@ -1692,6 +1709,7 @@
     globalRealismUniforms.uRealism.value = val; skyUniforms.uRealism.value = val; studioDeck.uniforms.uRealism.value = val; matrixDeck.uniforms.uRealism.value = val; trainingDeck.uniforms.uRealism.value = val;
     if (!realismEnabled && renderer && origRendererState) {
       renderer.toneMapping = origRendererState.toneMapping; renderer.toneMappingExposure = origRendererState.toneMappingExposure;
+      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = true;
       if (renderer.shadowMap) { renderer.shadowMap.enabled = origRendererState.shadowEnabled; renderer.shadowMap.type = origRendererState.shadowType; }
       diag.toneMapping = 'default';
     } else if (realismEnabled) scanAndPatchSceneMaterials();
@@ -1858,7 +1876,7 @@
   // ====================================================================
   // 14. PER-FRAME UPDATE (ZERO-LAG NATIVE RENDERING, ZERO EXTRA PASSES)
   // ====================================================================
-  let lastMatScan = 0, lastDiagLog = 0, lastXRHeavyUpdate = 0;
+  let lastMatScan = 0, lastDiagLog = 0, lastXRHeavyUpdate = 0, shadowFrame = 0;
   const tmpCamPos = new THREE.Vector3(), tmpCamPosB = new THREE.Vector3(), tmpCamDir = new THREE.Vector3(), tmpQuat = new THREE.Quaternion();
 
   function getActiveCameraInfo(cam) {
@@ -1909,6 +1927,11 @@
     updateEnvironmentAnalyzer(now, delta);
     stepObjectScaling(delta);
     updateFXExtras(now, delta, floorBaseY);
+
+    if (renderer && renderer.shadowMap) {
+      if (realismEnabled && inXR && perfLevel >= 1) { renderer.shadowMap.autoUpdate = false; if ((shadowFrame++ & 1) === 0) renderer.shadowMap.needsUpdate = true; }
+      else if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.autoUpdate = true;
+    }
 
     if (localCloudsGroup.visible) {
       for (let i = 0; i < smokePuffs.length; i++) {
@@ -2042,6 +2065,7 @@
     const low = String(text || '').toLowerCase();
     const wantOff = /\boff\b|disable|remove|hide|stop/.test(low);
     if (low.includes('grain')) { TUNE.grain = wantOff ? 0.0 : 1.0; return { ok: true, message: 'Film grain: ' + (wantOff ? 'OFF' : 'ON') }; }
+    if (low.includes('shimmer') || low.includes('sweep') || low.includes('pulse')) { TUNE.shimmer = wantOff ? 0.0 : 1.0; return { ok: true, message: 'Edge shimmer: ' + (wantOff ? 'OFF' : 'ON') }; }
     if (low.includes('shaft') || low.includes('god ray') || low.includes('light ray')) { TUNE.shafts = !wantOff; syncFloorVisibility(envTransition.active ? skyUniforms.uProgress.value : 1.0); return { ok: true, message: 'Light shafts: ' + (TUNE.shafts ? 'ON' : 'OFF') }; }
     if (low.includes('bleed') || low.includes('glow') || low.includes('light edge') || low.includes('rim')) { TUNE.bleed = wantOff ? 0.0 : 1.0; TUNE.edge = wantOff ? 0.0 : 1.0; return { ok: true, message: 'Light edges + bleed: ' + (wantOff ? 'OFF' : 'ON') }; }
     if (low.includes('smoke') || low.includes('cloud') || low.includes('mist') || low.includes('fog')) {
