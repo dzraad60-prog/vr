@@ -1,4 +1,5 @@
 
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -25,10 +26,7 @@
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       touch-action: none; user-select: none;
     }
-    canvas#xr-canvas {
-      position: fixed; inset: 0; width: 100%; height: 100%; display: block;
-      z-index: 1; outline: none;
-    }
+    canvas#xr-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; outline: none; }
     #hud-root {
       position: fixed; inset: 0; z-index: 10; pointer-events: none;
       display: flex; flex-direction: column; justify-content: space-between;
@@ -46,26 +44,16 @@
       box-shadow: 0 8px 32px rgba(0,0,0,0.45);
     }
     .btn, button.btn, select.btn-sel {
-      background: rgba(255,255,255,0.08);
-      color: var(--text);
-      border: 1px solid rgba(255,255,255,0.16);
-      border-radius: 10px;
-      padding: 6px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
+      background: rgba(255,255,255,0.08); color: var(--text);
+      border: 1px solid rgba(255,255,255,0.16); border-radius: 10px;
+      padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
       transition: transform .12s, background .15s, border-color .15s;
-      display: inline-flex; align-items: center; gap: 5px;
-      white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
     }
     .btn:hover { background: rgba(255,255,255,0.15); }
     .btn:active { transform: scale(0.96); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn.active {
-      background: rgba(0, 240, 180, 0.22);
-      border-color: var(--accent);
-      color: #fff;
-    }
+    .btn.active { background: rgba(0, 240, 180, 0.22); border-color: var(--accent); color: #fff; }
     .btn.active-blue { background: rgba(56, 189, 248, 0.24); border-color: var(--accent-2); color: #bae6fd; }
     .btn.active-amber { background: rgba(245, 158, 11, 0.24); border-color: var(--warn); color: #fde68a; }
     .btn.active-purple { background: rgba(168, 85, 247, 0.24); border-color: #a855f7; color: #e9d5ff; }
@@ -74,79 +62,33 @@
     .btn.danger { border-color: rgba(239,68,68,0.55); color: #fecaca; }
     .btn.warn { border-color: rgba(245,158,11,0.55); color: #fde68a; }
     input, select, textarea {
-      background: rgba(0,0,0,0.45);
-      color: var(--text);
-      border: 1px solid rgba(255,255,255,0.18);
-      border-radius: 8px;
-      padding: 6px 9px;
-      font-size: 12px;
-      outline: none;
+      background: rgba(0,0,0,0.45); color: var(--text);
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 8px;
+      padding: 6px 9px; font-size: 12px; outline: none;
     }
     input[type="range"] { padding: 0; accent-color: var(--accent); cursor: pointer; }
     input[type="number"] { padding: 4px 6px; font-size: 11px; width: 100%; font-variant-numeric: tabular-nums; }
     input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-    #top-bar {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      gap: 6px; padding: 7px 11px;
-    }
-    #status-pill {
-      display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted);
-      max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
+    #top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 11px; }
+    #status-pill { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
     .dot.busy { background: var(--warn); animation: pulse 1s infinite; }
     .dot.err { background: var(--danger); }
     @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
-    .badge {
-      display: inline-flex; align-items: center; gap: 5px;
-      font-size: 11px; font-weight: 600; padding: 4px 8px;
-      border-radius: 8px; background: rgba(255,255,255,0.06);
-      border: 1px solid rgba(255,255,255,0.14);
-      font-variant-numeric: tabular-nums;
-    }
-    #log-toast {
-      align-self: center;
-      max-width: min(92vw, 660px);
-      padding: 8px 14px;
-      font-size: 13px;
-      line-height: 1.4;
-      text-align: center;
-      opacity: 0;
-      transform: translateY(-6px);
-      transition: opacity .25s, transform .25s;
-      pointer-events: none;
-    }
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); font-variant-numeric: tabular-nums; }
+    #log-toast { align-self: center; max-width: min(92vw, 660px); padding: 8px 14px; font-size: 13px; line-height: 1.4; text-align: center; opacity: 0; transform: translateY(-6px); transition: opacity .25s, transform .25s; pointer-events: none; }
     #log-toast.show { opacity: 1; transform: translateY(0); }
     #log-toast.error { border-color: rgba(239,68,68,0.7); color: #fecaca; }
 
-    /* Scene & Splat Inspector Panel */
-    #scenePanel {
-      position: fixed; top: 64px; left: 12px; width: 312px;
-      max-height: calc(100vh - 180px); z-index: 15;
-      display: flex; flex-direction: column; gap: 8px;
-      padding: 10px; overflow-y: auto;
-      transition: opacity 0.15s ease, transform 0.15s ease;
-    }
+    #scenePanel { position: fixed; top: 64px; left: 12px; width: 312px; max-height: calc(100vh - 180px); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; transition: opacity 0.15s ease, transform 0.15s ease; }
     #scenePanel.collapsed { display: none; }
-    .panel-head {
-      display: flex; align-items: center; justify-content: space-between;
-      font-size: 11px; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.04em; color: var(--muted);
-    }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
     .obj-list { display: flex; flex-direction: column; gap: 4px; max-height: 136px; overflow-y: auto; }
-    .obj-item {
-      display: flex; align-items: center; justify-content: space-between; gap: 5px;
-      padding: 5px 7px; border-radius: 8px;
-      background: rgba(255,255,255,0.05); border: 1px solid transparent;
-      cursor: pointer; font-size: 12px;
-    }
+    .obj-item { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 5px 7px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid transparent; cursor: pointer; font-size: 12px; }
     .obj-item:hover { background: rgba(255,255,255,0.10); }
     .obj-item.selected { background: rgba(56,189,248,0.18); border-color: var(--accent-2); }
     .obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .obj-tag {
-      font-size: 9px; font-weight: 700; padding: 2px 5px; border-radius: 4px;
-      background: rgba(255,255,255,0.09); color: var(--muted);
-    }
+    .obj-tag { font-size: 9px; font-weight: 700; padding: 2px 5px; border-radius: 4px; background: rgba(255,255,255,0.09); color: var(--muted); }
     .obj-tag.cls-object { background: rgba(245,158,11,0.22); color: #fcd34d; }
     .obj-tag.cls-character { background: rgba(56,189,248,0.22); color: #7dd3fc; }
     .obj-tag.cls-scene { background: rgba(148,163,184,0.18); color: #cbd5e1; }
@@ -157,46 +99,23 @@
     .mode-row button, .gizmo-row button { padding: 5px 3px; font-size: 10.5px; justify-content: center; }
     .vec-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
     .field { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--muted); }
-    .anim-box {
-      display: flex; flex-direction: column; gap: 6px; padding: 8px;
-      border-radius: 9px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10);
-    }
+    .anim-box { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 9px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); }
     .anim-row { display: flex; gap: 5px; align-items: center; }
     .anim-row select { flex: 1; min-width: 0; font-size: 11px; padding: 4px 6px; }
     .lip-meter-wrap { height: 5px; width: 100%; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; }
     .lip-meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #00f0b4); transition: width 0.04s linear; }
-    .splat-box {
-      display: flex; flex-direction: column; gap: 6px; padding-top: 8px;
-      border-top: 1px solid rgba(255,255,255,0.10);
-    }
+    .splat-box { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.10); }
     .slider-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
     .slider-row input[type="range"] { flex: 1; }
 
-    #dropzone {
-      position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-      background: rgba(56, 189, 248, 0.12); backdrop-filter: blur(4px); z-index: 40; pointer-events: none;
-    }
+    #dropzone { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(56, 189, 248, 0.12); backdrop-filter: blur(4px); z-index: 40; pointer-events: none; }
     #dropzone.dragging { display: flex; pointer-events: auto; }
-    #dropzone .card {
-      text-align: center; padding: 26px 32px; border-radius: 16px;
-      background: rgba(10, 14, 22, 0.94); border: 2px dashed var(--accent);
-    }
+    #dropzone .card { text-align: center; padding: 26px 32px; border-radius: 16px; background: rgba(10, 14, 22, 0.94); border: 2px dashed var(--accent); }
 
-    .modal-backdrop {
-      position: fixed; inset: 0; z-index: 30;
-      background: rgba(0,0,0,0.68); backdrop-filter: blur(6px);
-      display: none; align-items: center; justify-content: center; padding: 14px;
-      pointer-events: auto;
-    }
+    .modal-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,0.68); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 14px; pointer-events: auto; }
     .modal-backdrop.open { display: flex; }
-    .modal-card {
-      width: min(95vw, 760px); max-height: 86vh; overflow-y: auto;
-      padding: 16px; display: flex; flex-direction: column; gap: 12px;
-    }
-    .modal-header {
-      display: flex; align-items: center; justify-content: space-between;
-      border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px;
-    }
+    .modal-card { width: min(95vw, 760px); max-height: 86vh; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; }
     .modal-header h3 { margin: 0; font-size: 16px; color: var(--accent); }
     .gh-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); }
     .gh-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
@@ -205,11 +124,7 @@
     #bottom-hud-mount { width: min(96vw, 880px); margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
     #core-bottom-bar { display: flex; flex-direction: column; gap: 7px; padding: 9px 11px; }
     .core-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-    .slider-wrap {
-      display: inline-flex; align-items: center; gap: 7px;
-      background: rgba(255,255,255,0.06); border: 1px solid rgba(0,240,180,0.28);
-      border-radius: 10px; padding: 4px 10px; font-size: 11px; font-weight: 700;
-    }
+    .slider-wrap { display: inline-flex; align-items: center; gap: 7px; background: rgba(255,255,255,0.06); border: 1px solid rgba(0,240,180,0.28); border-radius: 10px; padding: 4px 10px; font-size: 11px; font-weight: 700; }
     .hidden { display: none !important; }
   </style>
 
@@ -237,10 +152,7 @@
     <div id="top-bar" class="glass interactive">
       <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
         <strong style="color:var(--accent);letter-spacing:.4px;">NexusXR</strong>
-        <div id="status-pill">
-          <span id="status-dot" class="dot"></span>
-          <span id="status-text">Initializing WebXR Core...</span>
-        </div>
+        <div id="status-pill"><span id="status-dot" class="dot"></span><span id="status-text">Initializing WebXR Core...</span></div>
         <span class="badge" id="fpsBadge">-- FPS</span>
         <span class="badge" id="infoBadge">Empty</span>
       </div>
@@ -302,10 +214,11 @@
 
     <div id="inspector" class="inspector" style="display:none;">
       <div class="panel-head">
-        <span id="selTitle" style="color:#fff;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Selected</span>
+        <span id="selTitle" style="color:#fff;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Selected</span>
         <div style="display:flex;gap:4px;">
           <button id="centerObjBtn" class="btn icon-btn">Center</button>
           <button id="focusObjBtn" class="btn icon-btn">Focus</button>
+          <button id="deleteObjBtn" class="btn icon-btn danger" title="Delete only this selected item">Del</button>
         </div>
       </div>
 
@@ -354,9 +267,7 @@
           <span id="speedVal">1.00x</span>
         </div>
         <button id="loadAnimBtn" class="btn active" style="width:100%;justify-content:center;"></button>
-        <div id="clipRow" class="anim-row" style="display:none;">
-          <select id="clipSelect"></select>
-        </div>
+        <div id="clipRow" class="anim-row" style="display:none;"><select id="clipSelect"></select></div>
         <div class="anim-row">
           <button id="bindAudioBtn" class="btn" style="flex:1;justify-content:center;">+ Bind Audio (MP3)</button>
           <button id="playAudioBtn" class="btn icon-btn" style="display:none;">🔊</button>
@@ -372,13 +283,13 @@
     </div>
 
     <div class="splat-box">
-      <div class="panel-head"><span>Splat High-Res & Performance</span><button id="resetAiDefaultBtn" class="btn icon-btn" title="Restore Gemini AI Brain to Default Xbot">Reset AI</button></div>
+      <div class="panel-head"><span>Splat Resolution & XR</span><button id="resetAiDefaultBtn" class="btn icon-btn" title="Restore Gemini AI Brain to Default Xbot">Reset AI</button></div>
       <div class="anim-row">
         <select id="vrPreset" style="flex:1;font-size:11px;padding:4px 6px;">
-          <option value="maxfps">XR Render: 1.00x (Fast)</option>
-          <option value="smooth">XR Render: 1.08x (Smooth)</option>
-          <option value="ultrasharp" selected>XR Render: 1.15x (Crisp)</option>
-          <option value="nograin">XR Render: 1.25x (Ultra)</option>
+          <option value="maxfps">XR Render: 0.95x (Fastest)</option>
+          <option value="smooth" selected>XR Render: 1.00x (Smooth)</option>
+          <option value="ultrasharp">XR Render: 1.08x (Crisp)</option>
+          <option value="nograin">XR Render: 1.15x (Ultra)</option>
         </select>
         <select id="dprSelect" style="font-size:11px;padding:4px 6px;">
           <option value="1">1.0x</option>
@@ -389,8 +300,8 @@
       </div>
       <div class="slider-row">
         <span>Splats</span>
-        <input id="splatResSlider" type="range" min="400000" max="2000000" step="50000" value="1000000" />
-        <span id="splatResVal">1.0M</span>
+        <input id="splatResSlider" type="range" min="300000" max="690000" step="10000" value="400000" />
+        <span id="splatResVal">400K</span>
       </div>
       <div class="slider-row">
         <span>Exp</span>
@@ -415,36 +326,12 @@
     </div>
   </div>
 
-  <div id="modal-ai" class="modal-backdrop">
-    <div class="modal-card glass">
-      <div class="modal-header">
-        <h3>AI Models & API Keys</h3>
-        <button class="btn" id="btn-close-ai">Close</button>
-      </div>
-      <div id="modal-ai-body"></div>
-    </div>
-  </div>
-
-  <div id="modal-editor" class="modal-backdrop">
-    <div class="modal-card glass">
-      <div class="modal-header">
-        <h3>GitHub .txt Natural-Language Editor & Sandbox</h3>
-        <button class="btn" id="btn-close-editor">Close</button>
-      </div>
-      <div id="modal-editor-body"></div>
-    </div>
-  </div>
-
+  <div id="modal-ai" class="modal-backdrop"><div class="modal-card glass"><div class="modal-header"><h3>AI Models & API Keys</h3><button class="btn" id="btn-close-ai">Close</button></div><div id="modal-ai-body"></div></div></div>
+  <div id="modal-editor" class="modal-backdrop"><div class="modal-card glass"><div class="modal-header"><h3>GitHub .txt Natural-Language Editor & Sandbox</h3><button class="btn" id="btn-close-editor">Close</button></div><div id="modal-editor-body"></div></div></div>
   <div id="ghModal" class="modal-backdrop">
     <div class="modal-card glass" style="width:min(94vw,540px);">
-      <div class="modal-header">
-        <h3>GitHub Scenes & Characters Browser</h3>
-        <button class="btn" id="ghCloseBtn">Close</button>
-      </div>
-      <div style="display:flex;gap:8px;">
-        <input id="ghRepoInput" type="text" placeholder="owner/repo or GitHub URL" style="flex:1;" />
-        <button id="ghFetchBtn" class="btn active">Fetch</button>
-      </div>
+      <div class="modal-header"><h3>GitHub Scenes & Characters Browser</h3><button class="btn" id="ghCloseBtn">Close</button></div>
+      <div style="display:flex;gap:8px;"><input id="ghRepoInput" type="text" placeholder="owner/repo or GitHub URL" style="flex:1;" /><button id="ghFetchBtn" class="btn active">Fetch</button></div>
       <div id="ghStatus" style="font-size:12px;color:var(--muted);">Scans root, scenes/, characters/, and assets/.</div>
       <div id="ghList" style="display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow-y:auto;"></div>
     </div>
@@ -467,20 +354,16 @@
     import { XREstimatedLight } from 'three/addons/webxr/XREstimatedLight.js';
     import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
     import * as SparkMod from '@sparkjsdev/spark';
-    const { SparkRenderer, SplatMesh, dyno } = SparkMod;
     import { VSplatLoader, SplatClipLoader } from '@viggle/splat-engine-three';
 
+    const { SparkRenderer, SplatMesh, dyno } = SparkMod;
+
     // =========================================================================
-    // 1. WEBGL2 RENDERER, XR RIG, SCENE, SPARK HIGH-RES & CANNON-ES PHYSICS
+    // 1. RENDERER, XR RIG, SCENE, SPARK (STEREO-SAFE) & CANNON-ES PHYSICS
     // =========================================================================
     const canvas = document.getElementById('xr-canvas');
     const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: true,
-      powerPreference: 'high-performance',
-      stencil: false,
-      depth: true
+      canvas, antialias: false, alpha: true, powerPreference: 'high-performance', stencil: false, depth: true
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = false;
@@ -546,40 +429,35 @@
     try {
       xrEstimatedLight = new XREstimatedLight(renderer);
       xrEstimatedLight.addEventListener('estimationstart', () => {
-        APP.xrLightEstimationActive = true;
-        scene.add(xrEstimatedLight);
-        hemiLight.intensity = 0.35;
+        APP.xrLightEstimationActive = true; scene.add(xrEstimatedLight); hemiLight.intensity = 0.35;
         if (xrEstimatedLight.environment) scene.environment = xrEstimatedLight.environment;
       });
       xrEstimatedLight.addEventListener('estimationend', () => {
-        APP.xrLightEstimationActive = false;
-        scene.remove(xrEstimatedLight);
-        hemiLight.intensity = 0.45;
+        APP.xrLightEstimationActive = false; scene.remove(xrEstimatedLight); hemiLight.intensity = 0.45;
         scene.environment = roomEnvTexture;
       });
     } catch (_) {}
 
-    // SparkRenderer configured with radial sorting (sortRadial: true) so head rotation never causes re-sort stutter!
-    const IS_STANDALONE_XR = /OculusBrowser|Quest|Pico|Android/i.test(navigator.userAgent || '');
+    // Stereo-safe SparkRenderer: outsideFoveate = 1.0, coneFoveate = 1.0, wide clipXY = 1.45, sortRadial = true, preUpdate = false in XR!
     const spark = new SparkRenderer({
       renderer,
       preUpdate: true,
       sortRadial: true,
-      minSortIntervalMs: 36,
+      minSortIntervalMs: 32,
       maxStdDev: Math.sqrt(5.0),
-      maxPixelRadius: 220,
+      maxPixelRadius: 180,
       minAlpha: 2.5 / 255,
-      clipXY: 1.32,
-      lodSplatCount: 1_000_000,
+      clipXY: 1.45,
+      lodSplatCount: 400_000,
       lodRenderScale: 1.0,
-      coneFov0: 112,
-      coneFov: 165,
+      coneFov0: 140,
+      coneFov: 175,
       coneFoveate: 1.0,
-      outsideFoveate: 0.45,
-      behindFoveate: 0.14,
-      focalAdjustment: 1.95,
+      outsideFoveate: 1.0,
+      behindFoveate: 0.35,
+      focalAdjustment: 1.15,
       preBlurAmount: 0.0,
-      blurAmount: 0.16,
+      blurAmount: 0.24,
       pagedExtSplats: true
     });
     scene.add(spark);
@@ -588,7 +466,6 @@
     contentRoot.name = 'NXR_SCENE_ITEMS_ROOT';
     scene.add(contentRoot);
 
-    // Cannon-es Physics World
     const physicsWorld = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.81, 0) });
     physicsWorld.broadphase = new CANNON.SAPBroadphase(physicsWorld);
     physicsWorld.allowSleep = true;
@@ -673,15 +550,10 @@
         pat: localStorage.getItem('GH_PAT') || ''
       },
 
-      on(event, fn) {
-        if (!eventListeners.has(event)) eventListeners.set(event, new Set());
-        eventListeners.get(event).add(fn);
-        return () => eventListeners.get(event)?.delete(fn);
-      },
+      on(event, fn) { if (!eventListeners.has(event)) eventListeners.set(event, new Set()); eventListeners.get(event).add(fn); return () => eventListeners.get(event)?.delete(fn); },
       emit(event, payload) {
         if (event === 'status') APP.ui.toast(String(payload), 3500);
-        const set = eventListeners.get(event);
-        if (!set) return;
+        const set = eventListeners.get(event); if (!set) return;
         for (const fn of set) { try { fn(payload); } catch (e) { console.warn(`[APP.on ${event}]`, e); } }
       },
       onUpdate(fn) { APP.frameHooks.add(fn); return () => APP.frameHooks.delete(fn); },
@@ -709,8 +581,7 @@
       if (isGhPages) {
         const hostOwner = location.hostname.split('.')[0], parts = location.pathname.split('/').filter(Boolean);
         const pathRepo = (parts.length > 0 && !/\.html?$/i.test(parts[0])) ? parts[0] : `${hostOwner}.github.io`;
-        if (!APP.repo.owner) APP.repo.owner = hostOwner;
-        if (!APP.repo.name) APP.repo.name = pathRepo;
+        if (!APP.repo.owner) APP.repo.owner = hostOwner; if (!APP.repo.name) APP.repo.name = pathRepo;
       } else {
         if (!APP.repo.owner) APP.repo.owner = localStorage.getItem('GH_OWNER') || '';
         if (!APP.repo.name) APP.repo.name = localStorage.getItem('GH_REPO') || '';
@@ -785,13 +656,13 @@
     syncCoreHUD();
 
     // =========================================================================
-    // 4. HIGH-RES SPLAT SETTINGS, GPU VISUAL EFFECTS (EDGE/GRAIN/SHADOW) & FLOOR
+    // 4. SPLAT SETTINGS (300K-690K, DEFAULT 400K), STEREO-SAFE XR & VISUAL FX
     // =========================================================================
     const VR_PRESETS = {
-      maxfps:     { scale: 1.00, foveation: 0.60, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.15 },
-      smooth:     { scale: 1.08, foveation: 0.45, maxSh: 3, minAlpha: 2.0 / 255, lodScale: 1.05 },
-      ultrasharp: { scale: 1.15, foveation: 0.35, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 1.00 },
-      nograin:    { scale: 1.25, foveation: 0.25, maxSh: 3, minAlpha: 1.0 / 255, lodScale: 0.95 }
+      maxfps:     { scale: 0.95, foveation: 0.65, maxSh: 1, minAlpha: 3.5 / 255, lodScale: 1.08 },
+      smooth:     { scale: 1.00, foveation: 0.55, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
+      ultrasharp: { scale: 1.08, foveation: 0.45, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 0.96 },
+      nograin:    { scale: 1.15, foveation: 0.35, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 0.92 }
     };
     const vrPreset = document.getElementById('vrPreset');
     const splatResSlider = document.getElementById('splatResSlider');
@@ -801,17 +672,16 @@
     const fpsBadge = document.getElementById('fpsBadge');
     const infoBadge = document.getElementById('infoBadge');
 
-    let splatBudget = THREE.MathUtils.clamp(parseInt(splatResSlider.value, 10) || 1_000_000, 400_000, 2_000_000);
+    let splatBudget = THREE.MathUtils.clamp(parseInt(splatResSlider.value, 10) || 400_000, 300_000, 690_000);
     let autoPerfEnabled = false, perfTier = 0;
     const PERF_WINDOW = 36, perfSamples = new Float32Array(PERF_WINDOW), perfSorted = new Float32Array(PERF_WINDOW);
     let perfSampleIdx = 0, perfSampleCount = 0, perfLastChangeMs = -Infinity;
 
-    // GPU Dyno Splat Visual Effects (Light Edges, Grain, Shadows, Exposure synced with visual.txt)
+    // Dirty-checked GPU Dyno Splat Visual Effects (zero per-frame re-evaluation!)
     const splatFxUniforms = {
-      uTime: dyno?.dynoFloat ? dyno.dynoFloat(0) : null,
-      uEdgeLight: dyno?.dynoFloat ? dyno.dynoFloat(0.28) : null,
-      uGrain: dyno?.dynoFloat ? dyno.dynoFloat(0.06) : null,
-      uShadow: dyno?.dynoFloat ? dyno.dynoFloat(0.32) : null,
+      uEdgeLight: dyno?.dynoFloat ? dyno.dynoFloat(0.24) : null,
+      uGrain: dyno?.dynoFloat ? dyno.dynoFloat(0.04) : null,
+      uShadow: dyno?.dynoFloat ? dyno.dynoFloat(0.30) : null,
       uExposure: dyno?.dynoFloat ? dyno.dynoFloat(0.95) : null,
       uFloorY: dyno?.dynoFloat ? dyno.dynoFloat(0.0) : null,
       uSunDir: dyno?.dynoVec3 ? dyno.dynoVec3(new THREE.Vector3(0.42, 0.84, 0.34).normalize()) : null,
@@ -824,17 +694,7 @@
       if (!dyno?.dynoBlock || !dyno?.Dyno || !dyno?.Gsplat) return null;
       try {
         const fxDyno = new dyno.Dyno({
-          inTypes: {
-            gsplat: dyno.Gsplat,
-            uTime: 'float',
-            uEdgeLight: 'float',
-            uGrain: 'float',
-            uShadow: 'float',
-            uExposure: 'float',
-            uFloorY: 'float',
-            uSunDir: 'vec3',
-            uTint: 'vec3'
-          },
+          inTypes: { gsplat: dyno.Gsplat, uEdgeLight: 'float', uGrain: 'float', uShadow: 'float', uExposure: 'float', uFloorY: 'float', uSunDir: 'vec3', uTint: 'vec3' },
           outTypes: { gsplat: dyno.Gsplat },
           globals: () => [dyno.unindent(`
             float nxrHash13(vec3 p3) {
@@ -842,54 +702,37 @@
               p3 += dot(p3, p3.zyx + 31.32);
               return fract((p3.x + p3.y) * p3.z);
             }
-            void nxrApplySplatVisuals(inout Gsplat s, float t, float edgeAmt, float grainAmt, float shadowAmt, float expVal, float floorY, vec3 sunDir, vec3 tint) {
+            void nxrApplySplatVisuals(inout Gsplat s, float edgeAmt, float grainAmt, float shadowAmt, float expVal, float floorY, vec3 sunDir, vec3 tint) {
               vec3 pos = s.center;
-              // Pseudo-normal from splat local orientation & vertical gradient for lighting/shadows/rim
               float hAboveFloor = max(0.0, pos.y - floorY);
-              float contactAO = mix(1.0 - shadowAmt * 0.65, 1.0, smoothstep(0.0, 0.55, hAboveFloor));
-              float sunTerm = clamp(dot(normalize(pos + vec3(0.0, 0.5, 0.0)), sunDir) * 0.5 + 0.5, 0.25, 1.0);
-              float shadowFactor = mix(1.0, contactAO * mix(0.68, 1.12, sunTerm), clamp(shadowAmt * 1.4, 0.0, 1.0));
-
-              // Light edges / rim illumination based on splat anisotropy & silhouette elevation
+              float contactAO = mix(1.0 - shadowAmt * 0.60, 1.0, smoothstep(0.0, 0.55, hAboveFloor));
+              float sunTerm = clamp(dot(normalize(pos + vec3(0.0, 0.5, 0.0)), sunDir) * 0.5 + 0.5, 0.30, 1.0);
+              float shadowFactor = mix(1.0, contactAO * mix(0.72, 1.10, sunTerm), clamp(shadowAmt * 1.35, 0.0, 1.0));
               float maxSc = max(s.scales.x, max(s.scales.y, s.scales.z));
               float minSc = min(s.scales.x, min(s.scales.y, s.scales.z));
               float flatRatio = clamp((maxSc - minSc) / max(maxSc, 0.0001), 0.0, 1.0);
               float rimGlow = edgeAmt * (0.35 + 0.65 * flatRatio) * smoothstep(0.02, 0.85, hAboveFloor + 0.15);
-
-              // Subtle animated film grain on splat luminance (zero screen-space pass overhead in VR!)
-              float n = (nxrHash13(pos * 37.0 + vec3(fract(t * 7.13) * 19.0)) - 0.5) * grainAmt;
-
+              float n = (nxrHash13(pos * 47.0) - 0.5) * grainAmt;
               vec3 col = s.rgba.rgb * tint * expVal * shadowFactor;
-              col += vec3(0.76, 0.90, 1.0) * (rimGlow * 0.22);
-              col = max(vec3(0.0), col + vec3(n));
-              s.rgba.rgb = col;
+              col += vec3(0.76, 0.90, 1.0) * (rimGlow * 0.20);
+              s.rgba.rgb = max(vec3(0.0), col + vec3(n));
             }
           `)],
           statements: ({ inputs, outputs }) => dyno.unindentLines(`
             ${outputs.gsplat} = ${inputs.gsplat};
-            nxrApplySplatVisuals(${outputs.gsplat}, ${inputs.uTime}, ${inputs.uEdgeLight}, ${inputs.uGrain}, ${inputs.uShadow}, ${inputs.uExposure}, ${inputs.uFloorY}, ${inputs.uSunDir}, ${inputs.uTint});
+            nxrApplySplatVisuals(${outputs.gsplat}, ${inputs.uEdgeLight}, ${inputs.uGrain}, ${inputs.uShadow}, ${inputs.uExposure}, ${inputs.uFloorY}, ${inputs.uSunDir}, ${inputs.uTint});
           `)
         });
-
         sharedSplatWorldModifier = dyno.dynoBlock(
-          { gsplat: dyno.Gsplat },
-          { gsplat: dyno.Gsplat },
+          { gsplat: dyno.Gsplat }, { gsplat: dyno.Gsplat },
           ({ gsplat }) => fxDyno.apply({
             gsplat,
-            uTime: splatFxUniforms.uTime,
-            uEdgeLight: splatFxUniforms.uEdgeLight,
-            uGrain: splatFxUniforms.uGrain,
-            uShadow: splatFxUniforms.uShadow,
-            uExposure: splatFxUniforms.uExposure,
-            uFloorY: splatFxUniforms.uFloorY,
-            uSunDir: splatFxUniforms.uSunDir,
-            uTint: splatFxUniforms.uTint
+            uEdgeLight: splatFxUniforms.uEdgeLight, uGrain: splatFxUniforms.uGrain,
+            uShadow: splatFxUniforms.uShadow, uExposure: splatFxUniforms.uExposure,
+            uFloorY: splatFxUniforms.uFloorY, uSunDir: splatFxUniforms.uSunDir, uTint: splatFxUniforms.uTint
           })
         );
-      } catch (err) {
-        console.warn('[Splat Dyno Visual FX fallback]', err);
-        sharedSplatWorldModifier = null;
-      }
+      } catch (err) { sharedSplatWorldModifier = null; }
       return sharedSplatWorldModifier;
     }
 
@@ -897,12 +740,7 @@
       if (!(splat instanceof SplatMesh)) return;
       const mod = getSharedSplatWorldModifier();
       if (mod && splat.worldModifier !== mod) {
-        try {
-          splat.worldModifier = mod;
-          splat.updateGenerator();
-        } catch (err) {
-          console.warn('[SplatModifier]', err);
-        }
+        try { splat.worldModifier = mod; splat.updateGenerator(); } catch (_) {}
       }
     }
 
@@ -914,21 +752,24 @@
       if (splatFxUniforms.uTint && opts.tint) splatFxUniforms.uTint.value.copy(opts.tint);
     };
 
-    function syncVisualEffectsToSplats(nowSec) {
-      if (splatFxUniforms.uTime) splatFxUniforms.uTime.value = nowSec;
-      if (splatFxUniforms.uFloorY) splatFxUniforms.uFloorY.value = collisionGrid.active ? collisionGrid.baseFloorY : 0;
+    const _fxSunTmp = new THREE.Vector3();
+    function syncVisualEffectsToSplats() {
+      const fy = collisionGrid.active ? collisionGrid.baseFloorY : 0;
+      if (splatFxUniforms.uFloorY && Math.abs(splatFxUniforms.uFloorY.value - fy) > 1e-4) splatFxUniforms.uFloorY.value = fy;
       if (splatFxUniforms.uSunDir) {
-        splatFxUniforms.uSunDir.value.copy(dirLight.position).normalize();
+        _fxSunTmp.copy(dirLight.position).normalize();
+        if (splatFxUniforms.uSunDir.value.distanceToSquared(_fxSunTmp) > 1e-4) splatFxUniforms.uSunDir.value.copy(_fxSunTmp);
       }
       const vis = APP.visual;
       const realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true;
-      const grainOn = vis?.isGrainEnabled ? vis.isGrainEnabled() : realOn;
-      const edgeOn = vis?.isEdgeLightEnabled ? vis.isEdgeLightEnabled() : realOn;
-      const shadowOn = vis?.isShadowsEnabled ? vis.isShadowsEnabled() : realOn;
-      if (splatFxUniforms.uEdgeLight) splatFxUniforms.uEdgeLight.value = realOn && edgeOn ? (vis?.getEdgeLightStrength?.() ?? 0.28) : 0.0;
-      if (splatFxUniforms.uGrain) splatFxUniforms.uGrain.value = realOn && grainOn ? (vis?.getGrainStrength?.() ?? 0.055) : 0.0;
-      if (splatFxUniforms.uShadow) splatFxUniforms.uShadow.value = realOn && shadowOn ? (vis?.getShadowStrength?.() ?? 0.34) : 0.0;
-      if (splatFxUniforms.uExposure) splatFxUniforms.uExposure.value = parseFloat(expSlider.value) || 0.95;
+      const edgeV = realOn && (vis?.isEdgeLightEnabled ? vis.isEdgeLightEnabled() : true) ? (vis?.getEdgeLightStrength?.() ?? 0.24) : 0.0;
+      const grainV = realOn && (vis?.isGrainEnabled ? vis.isGrainEnabled() : true) ? (vis?.getGrainStrength?.() ?? 0.04) : 0.0;
+      const shadowV = realOn && (vis?.isShadowsEnabled ? vis.isShadowsEnabled() : true) ? (vis?.getShadowStrength?.() ?? 0.30) : 0.0;
+      const expV = parseFloat(expSlider.value) || 0.95;
+      if (splatFxUniforms.uEdgeLight && Math.abs(splatFxUniforms.uEdgeLight.value - edgeV) > 1e-4) splatFxUniforms.uEdgeLight.value = edgeV;
+      if (splatFxUniforms.uGrain && Math.abs(splatFxUniforms.uGrain.value - grainV) > 1e-4) splatFxUniforms.uGrain.value = grainV;
+      if (splatFxUniforms.uShadow && Math.abs(splatFxUniforms.uShadow.value - shadowV) > 1e-4) splatFxUniforms.uShadow.value = shadowV;
+      if (splatFxUniforms.uExposure && Math.abs(splatFxUniforms.uExposure.value - expV) > 1e-4) splatFxUniforms.uExposure.value = expV;
     }
 
     function setSplatsMaxSh(targetSh) {
@@ -941,37 +782,35 @@
       });
     }
     function applyVRSettings() {
-      const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.ultrasharp;
-      spark.preUpdate = true; spark.sortRadial = true; spark.minSortIntervalMs = 36;
+      const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
+      spark.preUpdate = false; // CRITICAL for WebXR stereo: updates inside ArrayCamera render pass!
+      spark.sortRadial = true; spark.minSortIntervalMs = 32;
       spark.lodSplatCount = splatBudget; spark.lodRenderScale = p.lodScale;
-      spark.maxStdDev = Math.sqrt(5.0); spark.maxPixelRadius = 200; spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.30; spark.focalAdjustment = 1.95; spark.preBlurAmount = 0.0; spark.blurAmount = 0.16;
-      spark.coneFov0 = 112; spark.coneFov = 165; spark.coneFoveate = 1.0; spark.outsideFoveate = 0.45; spark.behindFoveate = 0.14;
+      spark.maxStdDev = Math.sqrt(5.0); spark.maxPixelRadius = 180; spark.minAlpha = p.minAlpha;
+      spark.clipXY = 1.45; spark.focalAdjustment = 1.15; spark.preBlurAmount = 0.0; spark.blurAmount = 0.24;
+      // Symmetric stereo foveation (1.0 across both eye lenses so left/right match 100%)
+      spark.coneFov0 = 140; spark.coneFov = 175; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 0.35;
       setSplatsMaxSh(p.maxSh);
       try { renderer.xr.setFoveation(p.foveation); } catch (_) {}
     }
     function applyDesktopSettings() {
-      spark.preUpdate = true; spark.sortRadial = true; spark.minSortIntervalMs = 28;
+      spark.preUpdate = true;
+      spark.sortRadial = true; spark.minSortIntervalMs = 28;
       spark.lodSplatCount = splatBudget; spark.lodRenderScale = 1.0;
-      spark.maxStdDev = Math.sqrt(5.0); spark.maxPixelRadius = 240; spark.minAlpha = 2.0 / 255;
-      spark.clipXY = 1.35; spark.focalAdjustment = 1.95; spark.preBlurAmount = 0.0; spark.blurAmount = 0.16;
-      spark.coneFov0 = 120; spark.coneFov = 170; spark.coneFoveate = 1.0; spark.outsideFoveate = 0.55; spark.behindFoveate = 0.18;
+      spark.maxStdDev = Math.sqrt(5.0); spark.maxPixelRadius = 220; spark.minAlpha = 2.0 / 255;
+      spark.clipXY = 1.45; spark.focalAdjustment = 1.15; spark.preBlurAmount = 0.0; spark.blurAmount = 0.22;
+      spark.coneFov0 = 140; spark.coneFov = 175; spark.coneFoveate = 1.0; spark.outsideFoveate = 1.0; spark.behindFoveate = 0.35;
       setSplatsMaxSh(null);
     }
-
     applyDesktopSettings();
 
     function applyPerfTier(tier) {
       if (renderer.xr.isPresenting) {
         applyVRSettings();
-        const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.ultrasharp;
-        if (tier === 1) { spark.outsideFoveate = 0.34; spark.behindFoveate = 0.10; try { renderer.xr.setFoveation(Math.min(1.0, p.foveation + 0.12)); } catch (_) {} }
-        else if (tier === 2) { spark.outsideFoveate = 0.25; spark.behindFoveate = 0.08; try { renderer.xr.setFoveation(Math.min(1.0, p.foveation + 0.20)); } catch (_) {} }
-      } else {
-        applyDesktopSettings();
-        if (tier === 1) { spark.outsideFoveate = 0.35; }
-        else if (tier === 2) { spark.outsideFoveate = 0.25; spark.behindFoveate = 0.12; }
-      }
+        const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
+        if (tier === 1) { spark.lodRenderScale = p.lodScale + 0.15; try { renderer.xr.setFoveation(Math.min(1.0, p.foveation + 0.12)); } catch (_) {} }
+        else if (tier === 2) { spark.lodRenderScale = p.lodScale + 0.30; try { renderer.xr.setFoveation(Math.min(1.0, p.foveation + 0.22)); } catch (_) {} }
+      } else applyDesktopSettings();
     }
     function updateAutoPerformance(rawDtMs, nowMs) {
       if (!(rawDtMs > 0 && rawDtMs < 250)) return;
@@ -988,8 +827,8 @@
     }
 
     splatResSlider.oninput = () => {
-      splatBudget = THREE.MathUtils.clamp(parseInt(splatResSlider.value, 10) || 1_000_000, 400_000, 2_000_000);
-      splatResVal.textContent = splatBudget >= 1_000_000 ? `${(splatBudget / 1_000_000).toFixed(2)}M` : `${Math.round(splatBudget / 1000)}K`;
+      splatBudget = THREE.MathUtils.clamp(parseInt(splatResSlider.value, 10) || 400_000, 300_000, 690_000);
+      splatResVal.textContent = `${Math.round(splatBudget / 1000)}K`;
       if (renderer.xr.isPresenting) applyPerfTier(perfTier); else spark.lodSplatCount = splatBudget;
     };
     vrPreset.onchange = () => { if (renderer.xr.isPresenting) applyPerfTier(perfTier); };
@@ -1006,11 +845,10 @@
       hemiLight.intensity = 0.45 * exp; dirLight.intensity = 0.95 * exp; rimLight.intensity = 0.25 * exp;
       scene.environmentIntensity = 0.48 * exp;
       if (splatFxUniforms.uExposure) splatFxUniforms.uExposure.value = exp;
-      else contentRoot.traverse((node) => { if (node instanceof SplatMesh && node.recolor) node.recolor.setScalar(exp); });
     }
     expSlider.oninput = applyExposure; applyExposure();
 
-    // 64x64 Floor Heightmap for Splat & Scene Environments
+    // 64x64 Floor Heightmap
     const GRID_N = 64;
     let collisionsEnabled = true;
     const sceneBounds = new THREE.Box3(new THREE.Vector3(-12, 0, -12), new THREE.Vector3(12, 12, 12));
@@ -1023,7 +861,7 @@
         if (node instanceof SplatMesh) {
           if (!node.userData.cachedBox) { try { const b = node.getBoundingBox(true); if (b && !b.isEmpty()) node.userData.cachedBox = b; } catch (_) {} }
           if (node.userData.cachedBox) { tmp.copy(node.userData.cachedBox).applyMatrix4(node.matrixWorld); box.union(tmp); has = true; }
-        } else if ((node.isMesh || node.isPoints) && node.geometry && (!excludeVsplat || !node.userData.isVsplat)) {
+        } else if ((node.isMesh || node.isPoints) && node.geometry && !node.userData.isVsplatHitProxy && (!excludeVsplat || !node.userData.isVsplat)) {
           if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
           if (node.geometry.boundingBox && !node.geometry.boundingBox.isEmpty()) { tmp.copy(node.geometry.boundingBox).applyMatrix4(node.matrixWorld); box.union(tmp); has = true; }
         }
@@ -1075,7 +913,7 @@
               const idx = gz * GRID_N + gx;
               if (pt.y < floorArr[idx] && pt.y >= b.min.y - 0.2) floorArr[idx] = pt.y;
             }
-          } else if (node.isMesh && node.geometry?.attributes?.position) {
+          } else if (node.isMesh && !node.userData.isVsplatHitProxy && node.geometry?.attributes?.position) {
             const pos = node.geometry.attributes.position, step = Math.max(1, Math.floor(pos.count / 12000)), mat = node.matrixWorld;
             for (let i = 0; i < pos.count; i += step) {
               pt.fromBufferAttribute(pos, i).applyMatrix4(mat);
@@ -1165,23 +1003,18 @@
       _rbPosTmp.copy(group.position); _rbQuatTmp.copy(group.quaternion);
       group.position.set(0, 0, 0); group.quaternion.identity(); group.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(group);
-      let hasSphereGeo = false, hasCylinderGeo = false; const subBoxes = [];
+      let hasSphereGeo = false, hasCylinderGeo = false;
       group.traverse((c) => {
         if (c.isMesh && c.geometry) {
           const gt = c.geometry.type || '';
           if (gt === 'SphereGeometry' || gt === 'IcosahedronGeometry' || gt === 'DodecahedronGeometry') hasSphereGeo = true;
           else if (gt === 'CylinderGeometry') hasCylinderGeo = true;
-          c.geometry.computeBoundingBox?.();
-          if (c.geometry.boundingBox && subBoxes.length < 18) {
-            const sb = c.geometry.boundingBox.clone().applyMatrix4(c.matrixWorld);
-            if (!sb.isEmpty() && isFinite(sb.min.y)) subBoxes.push(sb);
-          }
         }
       });
       const localCenter = new THREE.Vector3(0, 0.06, 0), size = new THREE.Vector3(0.12, 0.12, 0.12); let minY = 0;
       if (!box.isEmpty() && isFinite(box.min.y)) { box.getSize(size); box.getCenter(localCenter); minY = box.min.y; }
       group.position.copy(_rbPosTmp); group.quaternion.copy(_rbQuatTmp); group.updateMatrixWorld(true);
-      return { size, localCenter, minY, hasSphereGeo, hasCylinderGeo, subBoxes };
+      return { size, localCenter, minY, hasSphereGeo, hasCylinderGeo };
     }
 
     function attachCannonBodyToEntity(ent) {
@@ -1296,11 +1129,7 @@
           bounce: opts.restitution ?? 0.22, friction: 0.65, mass: opts.mass ?? undefined, radius: 0.12, grounded: false, sleeping: false, body: null
         }, opts.physics || {}),
         onUpdate: opts.onUpdate || null, onGrab: opts.onGrab || null, onRelease: opts.onRelease || null,
-        meta: Object.assign({
-          isStatic,
-          defaultGravity: resolvedGrav,
-          defaultPhysicsEnabled: resolvedPhysEnabled
-        }, opts.meta || {})
+        meta: Object.assign({ isStatic, defaultGravity: resolvedGrav, defaultPhysicsEnabled: resolvedPhysEnabled }, opts.meta || {})
       };
       if (isStatic && !isNonRigid) { record.physics.enabled = true; record.physics.gravity = false; record.meta.defaultGravity = false; record.meta.defaultPhysicsEnabled = true; }
 
@@ -1321,10 +1150,7 @@
       return record;
     };
 
-    APP.rebuildEntityPhysics = function (entOrId) {
-      const ent = APP.findEntity(entOrId); if (!ent) return null;
-      return attachCannonBodyToEntity(ent);
-    };
+    APP.rebuildEntityPhysics = function (entOrId) { const ent = APP.findEntity(entOrId); return ent ? attachCannonBodyToEntity(ent) : null; };
     APP.findEntity = function (query) {
       if (!query) return null; if (typeof query === 'object' && query.group) return query;
       const q = String(query).toLowerCase().trim();
@@ -1350,15 +1176,11 @@
       return true;
     };
 
-    APP.clearAllEntities = function () {
-      clearScene();
-      for (const e of [...APP.entities]) APP.removeEntity(e, false);
-      APP.ui.toast('Cleared all objects.');
-    };
+    APP.clearAllEntities = function () { clearScene(); for (const e of [...APP.entities]) APP.removeEntity(e, false); APP.ui.toast('Cleared all objects.'); };
     APP.clearAll = APP.clearAllEntities;
 
     // =========================================================================
-    // 6. SCENE ITEMS, CLASSIFICATIONS, MODES (EDIT / IK / ANIM), & AI BRAIN SWITCH
+    // 6. SCENE ITEMS, VSPLAT HIT/IK CAPSULE PROXIES, MODES & POINTER SELECTION
     // =========================================================================
     const sceneItems = [];
     let selectedItem = null, nextItemId = 1, appendMode = false, nextFilePickAdds = false;
@@ -1398,6 +1220,75 @@
     document.getElementById('btn-open-scene').onclick = () => scenePanel.classList.toggle('collapsed');
     document.getElementById('hideScenePanelBtn').onclick = () => scenePanel.classList.add('collapsed');
 
+    // Invisible humanoid bone-aligned hit proxies for VSPLAT characters (raycasting + Bonelab capsules)
+    const _proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 });
+    function buildVSplatHitProxies(vsplatRoot) {
+      const proxyGroup = new THREE.Group();
+      proxyGroup.name = 'VSPLAT_HIT_PROXIES';
+      proxyGroup.userData.isVsplatHitProxy = true;
+      const parts = [
+        { name: 'head',     r: 0.13, h: 0.24, pos: [0, 1.56, 0] },
+        { name: 'chest',    r: 0.19, h: 0.42, pos: [0, 1.20, 0] },
+        { name: 'hips',     r: 0.17, h: 0.26, pos: [0, 0.90, 0] },
+        { name: 'armL',     r: 0.08, h: 0.56, pos: [-0.27, 1.15, 0] },
+        { name: 'armR',     r: 0.08, h: 0.56, pos: [0.27, 1.15, 0] },
+        { name: 'legL',     r: 0.10, h: 0.80, pos: [-0.11, 0.42, 0] },
+        { name: 'legR',     r: 0.10, h: 0.80, pos: [0.11, 0.42, 0] }
+      ];
+      const proxies = [];
+      for (const p of parts) {
+        const m = new THREE.Mesh(new THREE.CapsuleGeometry(p.r, Math.max(0.05, p.h - p.r * 2), 4, 8), _proxyMat);
+        m.position.set(p.pos[0], p.pos[1], p.pos[2]);
+        m.userData.isVsplatHitProxy = true;
+        m.userData.partName = p.name;
+        proxyGroup.add(m);
+        proxies.push(m);
+      }
+      vsplatRoot.add(proxyGroup);
+
+      // Expose VSPLAT bones & capsules directly so ik.txt & hands.txt treat it identically to GLB & Robot!
+      const rawBones = [];
+      const addBoneIfNew = (b) => { if (b && b.isObject3D && !rawBones.includes(b)) rawBones.push(b); };
+      vsplatRoot.traverse((n) => { if (n.isBone) addBoneIfNew(n); });
+      if (Array.isArray(vsplatRoot.bones)) vsplatRoot.bones.forEach(addBoneIfNew);
+      if (Array.isArray(vsplatRoot.skeleton?.bones)) vsplatRoot.skeleton.bones.forEach(addBoneIfNew);
+
+      return { proxyGroup, proxies, rawBones };
+    }
+
+    function syncVSplatHitProxies(item) {
+      if (!item || item.type !== 'VSPLAT' || !item.vsplatProxies) return;
+      const bones = item.vsplatProxies.rawBones || [];
+      if (!bones.length) return;
+      const findBone = (re) => bones.find((b) => re.test(b.name || ''));
+      const map = [
+        ['head', /head/i], ['chest', /spine2|chest|upperchest/i], ['hips', /hips|pelvis/i],
+        ['armL', /left.*(forearm|arm)|arm.*l/i], ['armR', /right.*(forearm|arm)|arm.*r/i],
+        ['legL', /left.*(leg|thigh)|leg.*l/i], ['legR', /right.*(leg|thigh)|leg.*r/i]
+      ];
+      const wp = new THREE.Vector3();
+      for (const [partName, re] of map) {
+        const b = findBone(re), m = item.vsplatProxies.proxies.find(p => p.userData.partName === partName);
+        if (b && m) { b.getWorldPosition(wp); item.object.worldToLocal(wp); m.position.lerp(wp, 0.5); }
+      }
+    }
+
+    APP.getItemCharacterCapsules = function (item) {
+      if (!item || item.classification !== 'character' || !item.object?.visible) return [];
+      const out = [];
+      if (item.vsplatProxies?.proxies?.length) {
+        const wp = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+        item.object.updateMatrixWorld(true);
+        for (const m of item.vsplatProxies.proxies) {
+          m.getWorldPosition(wp);
+          const halfH = (m.userData.partName === 'legL' || m.userData.partName === 'legR') ? 0.34 : 0.16;
+          a.set(wp.x, wp.y - halfH, wp.z); b.set(wp.x, wp.y + halfH, wp.z);
+          out.push({ item, part: m.userData.partName, bone: m, a: a.clone(), b: b.clone(), r: m.userData.partName === 'chest' ? 0.19 : 0.12 });
+        }
+      }
+      return out;
+    };
+
     function updateInfoBadge() {
       let splats = 0, tris = 0;
       for (const it of sceneItems) { splats += it.splats; tris += it.tris; }
@@ -1411,7 +1302,7 @@
       let splats = 0, tris = 0;
       obj.traverse((n) => {
         if (n instanceof SplatMesh) splats += n.numSplats || 0;
-        else if (n.isMesh && n.geometry) tris += n.geometry.index ? n.geometry.index.count / 3 : (n.geometry.attributes.position?.count || 0) / 3;
+        else if (n.isMesh && !n.userData.isVsplatHitProxy && n.geometry) tris += n.geometry.index ? n.geometry.index.count / 3 : (n.geometry.attributes.position?.count || 0) / 3;
         else if (n.isPoints && n.geometry?.attributes?.position) splats += n.geometry.attributes.position.count;
       });
       return { splats, tris };
@@ -1511,14 +1402,11 @@
         for (const it of sceneItems) it.isAICharacter = (it === item);
         renderScenePanel(); renderInspector();
         APP.ui.toast(item ? `🧠 "${item.name}" now has the Gemini 4 Live AI Brain!` : '🧠 Restored AI Brain to Default Xbot.');
-      } else {
-        APP.ui.toast(res?.error || 'Could not assign AI brain.', true);
-      }
+      } else APP.ui.toast(res?.error || 'Could not assign AI brain.', true);
     }
     giveAiBrainBtn.onclick = () => {
       if (!selectedItem || selectedItem.classification !== 'character') return;
-      if (selectedItem.isAICharacter) assignAIBrainToItem(null);
-      else assignAIBrainToItem(selectedItem);
+      if (selectedItem.isAICharacter) assignAIBrainToItem(null); else assignAIBrainToItem(selectedItem);
     };
     document.getElementById('resetAiDefaultBtn').onclick = () => assignAIBrainToItem(null);
 
@@ -1556,8 +1444,7 @@
       }
       APP.bvh?.clearEntityCache?.(item.entity);
       if (prev === 'scene' || cls === 'scene') { rebuildSceneCollision(); reClampAllCharacters(); }
-      renderScenePanel(); renderInspector();
-      APP.xrUI?.refreshSceneList?.();
+      renderScenePanel(); renderInspector(); APP.xrUI?.refreshSceneList?.();
     }
     classSelect.onchange = () => { if (selectedItem) setItemClassification(selectedItem, classSelect.value); };
 
@@ -1570,10 +1457,7 @@
       if (item.standaloneAudio) disposeAudioEntry(item.standaloneAudio);
       APP.ik?.detachNonAICharacter?.(item);
       if (item.entity && !fromRemoveEntity) { item.entity.sceneItem = null; APP.removeEntity(item.entity, false); }
-      else {
-        contentRoot.remove(item.object);
-        APP.disposeObject3D(item.object);
-      }
+      else { contentRoot.remove(item.object); APP.disposeObject3D(item.object); }
       sceneItems.splice(idx, 1);
       if (item.classification === 'scene') rebuildSceneCollision();
       if (!selectedItem && sceneItems.length) selectedItem = sceneItems[sceneItems.length - 1];
@@ -1586,32 +1470,96 @@
       rebuildSceneCollision(); updateInfoBadge(); renderScenePanel(); renderInspector(); APP.xrUI?.refreshSceneList?.();
     }
 
+    // Direct Pointer-Ray Selection across ALL sceneItems + procedural APP.entities!
+    const _pickRay = new THREE.Raycaster(), _pickBox = new THREE.Box3(), _pickPt = new THREE.Vector3();
+    function findTargetFromRay(rayOrigin, rayDir, preferNonScene = true) {
+      _pickRay.set(rayOrigin, rayDir);
+      // 1) Try exact mesh raycast against visible sceneItems + procedural entities (excluding background splat scenes first)
+      const candidates = [];
+      for (const it of sceneItems) {
+        if (!it.object?.visible) continue;
+        if (preferNonScene && it.classification === 'scene') continue;
+        candidates.push({ kind: 'item', item: it, entity: it.entity, obj: it.object });
+      }
+      for (const ent of APP.entities) {
+        if (!ent?.group?.parent || !ent.group.visible || ent.sceneItem) continue;
+        if (ent._drawingInProgress || ent.category === 'portal' || ent.category === 'sign') continue;
+        candidates.push({ kind: 'entity', item: null, entity: ent, obj: ent.group });
+      }
+
+      if (candidates.length) {
+        const hits = _pickRay.intersectObjects(candidates.map(c => c.obj), true);
+        if (hits.length && hits[0].distance < 18.0) {
+          let cur = hits[0].object;
+          while (cur) {
+            const match = candidates.find(c => c.obj === cur);
+            if (match) return { ...match, point: hits[0].point.clone(), distance: hits[0].distance };
+            cur = cur.parent;
+          }
+        }
+      }
+
+      // 2) Box/Splat fallback (for SplatMesh items or loose ray hits)
+      let best = null, bestDist = 18.0;
+      for (const it of sceneItems) {
+        if (!it.object?.visible) continue;
+        if (preferNonScene && it.classification === 'scene') continue;
+        getItemWorldBox(it, _pickBox);
+        if (_pickRay.ray.intersectBox(_pickBox, _pickPt)) {
+          const d = rayOrigin.distanceTo(_pickPt);
+          if (d < bestDist) { bestDist = d; best = { kind: 'item', item: it, entity: it.entity, point: _pickPt.clone(), distance: d }; }
+        }
+      }
+      if (best) return best;
+
+      // 3) Finally allow selecting static 'scene' items if nothing else was hit
+      if (preferNonScene) {
+        for (const it of sceneItems) {
+          if (!it.object?.visible || it.classification !== 'scene') continue;
+          getItemWorldBox(it, _pickBox);
+          if (_pickRay.ray.intersectBox(_pickBox, _pickPt)) {
+            const d = rayOrigin.distanceTo(_pickPt);
+            if (d < bestDist) { bestDist = d; best = { kind: 'item', item: it, entity: it.entity, point: _pickPt.clone(), distance: d }; }
+          }
+        }
+      }
+      return best;
+    }
+
+    function deleteSelectedTarget() {
+      if (selectedItem) {
+        const name = selectedItem.name;
+        removeItem(selectedItem, false);
+        APP.ui.toast(`🗑️ Deleted "${name}"`, 1800);
+        return true;
+      }
+      const selEnt = APP.toolbar?.getSelectedEntity?.();
+      if (selEnt) {
+        const name = selEnt.name;
+        APP.removeEntity(selEnt, false);
+        APP.ui.toast(`🗑️ Deleted "${name}"`, 1800);
+        return true;
+      }
+      return false;
+    }
+    document.getElementById('deleteObjBtn').onclick = deleteSelectedTarget;
+
     function renderScenePanel() {
       objListEl.innerHTML = '';
       for (const item of sceneItems) {
         const row = document.createElement('div');
         row.className = 'obj-item' + (item === selectedItem ? ' selected' : '');
         row.onclick = () => selectItem(item);
-
         const tag = document.createElement('span');
         tag.className = `obj-tag cls-${item.classification}`;
         tag.textContent = item.classification === 'character' ? 'CHAR' : (item.classification === 'object' ? 'OBJ' : 'SCENE');
-
-        const name = document.createElement('span');
-        name.className = 'obj-name'; name.textContent = item.name; name.title = item.name;
-
+        const name = document.createElement('span'); name.className = 'obj-name'; name.textContent = item.name; name.title = item.name;
         row.append(tag);
-        if (item.isAICharacter) {
-          const aiTag = document.createElement('span'); aiTag.className = 'obj-tag ai-on'; aiTag.textContent = '🧠AI'; row.append(aiTag);
-        }
-        const visBtn = document.createElement('button');
-        visBtn.className = 'btn icon-btn'; visBtn.textContent = item.object.visible ? '👁' : '🚫';
+        if (item.isAICharacter) { const aiTag = document.createElement('span'); aiTag.className = 'obj-tag ai-on'; aiTag.textContent = '🧠AI'; row.append(aiTag); }
+        const visBtn = document.createElement('button'); visBtn.className = 'btn icon-btn'; visBtn.textContent = item.object.visible ? '👁' : '🚫';
         visBtn.onclick = (e) => { e.stopPropagation(); item.object.visible = !item.object.visible; visBtn.textContent = item.object.visible ? '👁' : '🚫'; syncItemAudioPlayback(item, false); };
-
-        const delBtn = document.createElement('button');
-        delBtn.className = 'btn icon-btn danger'; delBtn.textContent = '✕';
+        const delBtn = document.createElement('button'); delBtn.className = 'btn icon-btn danger'; delBtn.textContent = '✕';
         delBtn.onclick = (e) => { e.stopPropagation(); removeItem(item, false); };
-
         row.append(name, visBtn, delBtn);
         objListEl.appendChild(row);
       }
@@ -1628,9 +1576,7 @@
         giveAiBrainBtn.style.display = 'flex';
         giveAiBrainBtn.textContent = selectedItem.isAICharacter ? '🧠 AI Brain: ACTIVE (Click to Restore Xbot)' : '🧠 Give Gemini 4 Live AI Brain';
         giveAiBrainBtn.classList.toggle('active', !!selectedItem.isAICharacter);
-      } else {
-        giveAiBrainBtn.style.display = 'none';
-      }
+      } else giveAiBrainBtn.style.display = 'none';
 
       if (gizmoMode !== 'off') { transformControls.attach(selectedItem.object); gizmoHelper.visible = !renderer.xr.isPresenting; }
 
@@ -1927,7 +1873,7 @@
       if (splat.recolor) splat.recolor.setScalar(1.0);
       applyVisualEffectsToSplatMesh(splat);
       if (renderer.xr.isPresenting) {
-        const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.ultrasharp, d = Math.min(p.maxSh, splat.userData.origMaxSh);
+        const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth, d = Math.min(p.maxSh, splat.userData.origMaxSh);
         if (splat.maxSh !== d) { splat.maxSh = d; splat.updateGenerator(); }
       }
       return splat;
@@ -2026,7 +1972,6 @@
 
       rawObj.traverse(n => { if (n.isMesh) { n.castShadow = false; n.receiveShadow = false; n.frustumCulled = true; } });
 
-      // Enforce real-world sizing for objects, characters, and scenes
       let targetH = Number.isFinite(opts.targetHeight) ? opts.targetHeight : null;
       if (targetH === null) {
         const inferred = inferRealWorldModelHeight(filename);
@@ -2055,6 +2000,7 @@
         else if (classification === 'character') n.renderOrder = 10;
       });
 
+      const vsplatProxies = (itemType === 'VSPLAT') ? buildVSplatHitProxies(finalObj) : null;
       const finalBox = computeRawBounds(finalObj, false);
       const finalSz = finalBox.getSize(new THREE.Vector3());
       const modelHorizRadius = Math.max(0.25, Math.hypot(finalSz.x, finalSz.z) * 0.5);
@@ -2063,7 +2009,7 @@
       const item = {
         id: nextItemId++, name: filename, type: itemType, classification,
         isCharacter: classification === 'character', isAICharacter: false,
-        object: finalObj, mixer, clips: initialClips, activeClipIdx: initialClips.length ? 0 : -1,
+        object: finalObj, vsplatProxies, mixer, clips: initialClips, activeClipIdx: initialClips.length ? 0 : -1,
         playing: true, timeScale: 1.0, animClock: 0, standaloneAudio: null,
         splats, tris, ik: null, entity: null
       };
@@ -2074,7 +2020,6 @@
         const spawnSpot = opts.position || findSpawnSpotNearUser(charCount, Math.max(1.35, modelHorizRadius + 0.85));
         finalObj.position.copy(spawnSpot);
         clampAndMoveItem(item, finalObj.position, true);
-        // Face the user smoothly on Y
         APP.updateHeadPose();
         finalObj.lookAt(APP.headPos.x, finalObj.position.y, APP.headPos.z);
         APP.ik?.attachNonAICharacter?.(item);
@@ -2083,7 +2028,6 @@
         finalObj.position.copy(opts.position || APP.getSpawnPosition(spawnDist, true, modelHorizRadius));
         finalObj.position.y = Math.max(finalObj.position.y, getFloorYAt(finalObj.position.x, finalObj.position.z) + 0.04);
       } else {
-        // Place scene comfortably around/in front of the user at floor height
         if (opts.position) finalObj.position.copy(opts.position);
         else {
           APP.updateHeadPose();
@@ -2097,8 +2041,7 @@
 
       item.entity = APP.registerEntity(finalObj, {
         name: filename.replace(/\.[^.]+$/, ''), category: classification, classification, sceneItem: item,
-        grabbable: classification === 'object',
-        holdable: false,
+        grabbable: classification === 'object', holdable: false,
         physics: classification === 'object' ? { enabled: true, gravity: opts.gravity !== false, mass: 1.4 } : { enabled: false, gravity: false }
       });
 
@@ -2151,7 +2094,6 @@
     document.getElementById('focusObjBtn').onclick = () => { if (selectedItem) frameObject(selectedItem.object); };
     dprSelect.onchange = applyDPR;
 
-    // Drag & drop
     const dropzone = document.getElementById('dropzone'); let dragDepth = 0;
     window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; dropzone.classList.add('dragging'); });
     window.addEventListener('dragover', (e) => e.preventDefault());
@@ -2167,6 +2109,7 @@
       setTimeScale, isCollisionsEnabled: () => collisionsEnabled,
       setCollisionsEnabled: (v) => { collisionsEnabled = !!v; if (collisionsEnabled) reClampAllCharacters(); },
       getSceneItems: () => sceneItems, getSelectedItem: () => selectedItem, selectItem,
+      findTargetFromRay, deleteSelectedTarget,
       setItemClassification, assignAIBrainToItem, clampAndMoveItem, getItemWorldBox,
       getSceneBounds: () => sceneBounds, syncInspectorInputs,
       cycleSelectedItem: (dir = 1) => { if (!sceneItems.length) return; const i = Math.max(0, sceneItems.indexOf(selectedItem)); selectItem(sceneItems[(i + dir + sceneItems.length) % sceneItems.length]); },
@@ -2203,8 +2146,7 @@
     function inferRealWorldModelHeight(name) {
       const low = String(name || '').toLowerCase().replace(/[_-]+/g, ' ');
       const sizes = [
-        [/\b(tree|oak|pine|palm)\b/, 3.8],
-        [/\b(house|building|cabin|tower)\b/, 4.2],
+        [/\b(tree|oak|pine|palm)\b/, 3.8], [/\b(house|building|cabin|tower)\b/, 4.2],
         [/\bgiraffe\b/, 4.5], [/\belephant\b/, 3.0], [/\b(truck|bus|van)\b/, 2.7], [/\b(plane|airplane|jet)\b/, 2.5], [/\btractor\b/, 2.4],
         [/\bdoor\b/, 2.05], [/\bcamel\b/, 1.85], [/\b(human|person|man|woman|boy|girl|soldier|knight|robot|avatar|character|xbot|ybot)\b/, 1.72],
         [/\bhorse\b/, 1.65], [/\bcar\b/, 1.5], [/\b(cow|deer|lion|tiger|bear|gorilla)\b/, 1.25], [/\bbike\b|\b(bicycle|motorcycle)\b/, 1.1],
@@ -2355,7 +2297,7 @@
       };
     }
 
-    // Repo & GitHub Assets Scanning (GLB, Splats, Images, Videos, Animations, Audios)
+    // Repo & GitHub Assets Scanning
     const ASSET_EXT_GLB = /\.(glb|gltf)$/i, ASSET_EXT_IMG = /\.(png|jpe?g|webp)$/i, ASSET_EXT_VID = /\.(mp4|webm)$/i, ASSET_EXT_SPLAT = /\.(vsplat|spz|ply|splat|ksplat|sog|rad)$/i;
     const ASSET_EXT_ANIM = /\.(fbx|glb|gltf)$/i, ASSET_EXT_AUDIO = /\.(mp3|wav|ogg|m4a)$/i;
 
@@ -2367,9 +2309,7 @@
       else if (ASSET_EXT_VID.test(name)) APP.importedVideos.set(key, rec);
       else if (ASSET_EXT_SPLAT.test(name)) APP.importedSplats.set(key, rec);
       if (ASSET_EXT_AUDIO.test(name)) APP.importedAudios.set(key, rec);
-      if (ASSET_EXT_ANIM.test(name) && (/fbx$/i.test(name) || /anim|motion|dance|walk|idle|mixamo|viggle/i.test(relPath || name))) {
-        APP.importedAnims.set(key, rec);
-      }
+      if (ASSET_EXT_ANIM.test(name) && (/fbx$/i.test(name) || /anim|motion|dance|walk|idle|mixamo|viggle/i.test(relPath || name))) APP.importedAnims.set(key, rec);
     }
     function clearNonLocalAssets(map) { for (const [k, rec] of map.entries()) if (!String(rec?.url || '').startsWith('blob:')) map.delete(k); }
 
@@ -2436,7 +2376,6 @@
     };
     APP.spawnAssetByName = APP.spawnAsset;
 
-    // GitHub Scenes & Characters Modal
     const ghModal = document.getElementById('ghModal'), ghRepoInput = document.getElementById('ghRepoInput'), ghStatusEl = document.getElementById('ghStatus'), ghListEl = document.getElementById('ghList');
     const GH_ASSET_EXT = new Set(['spz', 'ply', 'splat', 'ksplat', 'sog', 'rad', 'glb', 'gltf', 'vsplat', 'fbx', 'mp3', 'wav', 'ogg', 'm4a']);
     function parseGitHubRepo(raw) {
@@ -2449,41 +2388,30 @@
     async function fetchGHAssetsModal(owner, repo, branch) {
       const headers = APP.repo.pat ? { Authorization: `Bearer ${APP.repo.pat}`, Accept: 'application/vnd.github+json' } : { Accept: 'application/vnd.github+json' };
       const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1&t=${Date.now()}`;
-      const res = await fetch(url, { headers });
-      if (!res.ok) throw new Error(`GitHub ${res.status}`);
-      const data = await res.json();
-      const out = [];
+      const res = await fetch(url, { headers }); if (!res.ok) throw new Error(`GitHub ${res.status}`);
+      const data = await res.json(); const out = [];
       for (const it of (data.tree || [])) {
         if (it.type !== 'blob') continue;
         const name = it.path.split('/').pop(), ext = name.split('.').pop().toLowerCase();
         if (!GH_ASSET_EXT.has(ext)) continue;
-        const parts = it.path.split('/');
-        const folder = parts.length > 1 ? parts.slice(0, -1).join('/') : '/';
-        const kind = (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') ? 'audio'
-          : (ext === 'fbx' ? 'anim'
-          : (/character/i.test(folder) || ext === 'vsplat' ? 'character' : (/object|prop/i.test(folder) ? 'object' : 'scene')));
+        const parts = it.path.split('/'), folder = parts.length > 1 ? parts.slice(0, -1).join('/') : '/';
+        const kind = (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') ? 'audio' : (ext === 'fbx' ? 'anim' : (/character/i.test(folder) || ext === 'vsplat' ? 'character' : (/object|prop/i.test(folder) ? 'object' : 'scene')));
         out.push({ name, path: it.path, folder, url: `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${it.path.split('/').map(encodeURIComponent).join('/')}`, kind });
       }
       return out;
     }
-    document.getElementById('ghAssetsBtn').onclick = () => {
-      ghModal.classList.add('open');
-      if (!ghRepoInput.value && APP.repo.owner && APP.repo.name) ghRepoInput.value = `${APP.repo.owner}/${APP.repo.name}`;
-    };
+    document.getElementById('ghAssetsBtn').onclick = () => { ghModal.classList.add('open'); if (!ghRepoInput.value && APP.repo.owner && APP.repo.name) ghRepoInput.value = `${APP.repo.owner}/${APP.repo.name}`; };
     document.getElementById('ghCloseBtn').onclick = () => ghModal.classList.remove('open');
     document.getElementById('ghFetchBtn').onclick = async () => {
       const p = parseGitHubRepo(ghRepoInput.value); if (!p) { ghStatusEl.textContent = 'Enter owner/repo or GitHub URL.'; return; }
       ghStatusEl.textContent = `Fetching ${p.owner}/${p.repo}...`; ghListEl.innerHTML = '';
       try {
-        const assets = await fetchGHAssetsModal(p.owner, p.repo, p.branch);
-        const folders = new Map();
+        const assets = await fetchGHAssetsModal(p.owner, p.repo, p.branch), folders = new Map();
         for (const a of assets) { if (!folders.has(a.folder)) folders.set(a.folder, []); folders.get(a.folder).push(a); }
         ghStatusEl.textContent = `${assets.length} asset(s) in ${folders.size} folder(s).`;
         for (const [folderName, items] of Array.from(folders.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
-          const hdr = document.createElement('div');
-          hdr.style.cssText = 'font-size:11px;font-weight:800;color:var(--accent);padding:6px 4px 2px;border-bottom:1px solid rgba(255,255,255,0.1);';
-          hdr.textContent = `📁 ${folderName} (${items.length})`;
-          ghListEl.appendChild(hdr);
+          const hdr = document.createElement('div'); hdr.style.cssText = 'font-size:11px;font-weight:800;color:var(--accent);padding:6px 4px 2px;border-bottom:1px solid rgba(255,255,255,0.1);';
+          hdr.textContent = `📁 ${folderName} (${items.length})`; ghListEl.appendChild(hdr);
           for (const a of items) {
             const row = document.createElement('div'); row.className = 'gh-row';
             const nameEl = document.createElement('span'); nameEl.className = 'gh-row-name'; nameEl.textContent = a.name;
@@ -2495,8 +2423,7 @@
               else if (a.kind === 'anim') await APP.applyAnimationToItem(a.url, a.name, selectedItem);
               else await loadSingleSource(a.url, a.name, true, { classification: a.kind });
             };
-            row.append(nameEl, tagEl, spawnBtn);
-            ghListEl.appendChild(row);
+            row.append(nameEl, tagEl, spawnBtn); ghListEl.appendChild(row);
           }
         }
       } catch (e) { ghStatusEl.textContent = e.message; }
@@ -2535,18 +2462,15 @@
       let handedness = idx === 0 ? 'left' : 'right';
       ctrl.addEventListener('connected', (e) => {
         handedness = (e.data.handedness && e.data.handedness !== 'none') ? e.data.handedness : handedness;
-        ctrl.userData.xrSource = e.data;
-        ctrl.userData.handedness = handedness;
+        ctrl.userData.xrSource = e.data; ctrl.userData.handedness = handedness;
         const slot = APP.hands[handedness] || APP.hands.right;
         slot.xrController = ctrl; slot.xrHand = hand;
         slot.isController = !e.data.hand; slot.isHand = !!e.data.hand;
-        if (e.data.gamepad) slot.gamepad = e.data.gamepad;
-        else if (e.data.hand) slot.gamepad = null;
+        if (e.data.gamepad) slot.gamepad = e.data.gamepad; else if (e.data.hand) slot.gamepad = null;
         slot.active = true; slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
       });
       ctrl.addEventListener('disconnected', () => {
-        isSelectDown[idx] = false; isSqueezeDown[idx] = false;
-        ctrl.userData.xrSource = null;
+        isSelectDown[idx] = false; isSqueezeDown[idx] = false; ctrl.userData.xrSource = null;
         const slot = APP.hands[handedness];
         const otherOwns = xrControllers.some((o) => o.ctrl !== ctrl && o.ctrl.userData.xrSource && o.ctrl.userData.handedness === handedness);
         if (slot && slot.xrController === ctrl && !otherOwns) {
@@ -2580,17 +2504,14 @@
       return false;
     }
 
-    // Grab ALWAYS preserves exact anchor point where grabbed (unless entity.snapToHand === true)
     function grabWithSlot(slot, entity) {
       if (!entity || !entity.grabbable || entity._drawingInProgress || entity._drawingLocked) return;
       if (entity.heldByBot || (typeof entity.heldBy === 'string' && entity.heldBy.startsWith('robot'))) APP.ik?.releaseHeldEntity?.(entity);
       else if (entity.heldBy && typeof entity.heldBy === 'object' && entity.heldBy !== slot) releaseFromSlot(entity.heldBy);
       slot.heldEntity = entity; entity.isHeld = true; entity.grabbedByHand = true; entity.heldByBot = false; entity.heldBy = slot; entity.attachedHandKey = slot.id;
       if (entity.physics) { entity.physics.sleeping = false; entity.physics.grounded = false; }
-      if (entity.snapToHand) {
-        slot.heldOffsetPos.copy(entity.holdOffsetPos);
-        slot.heldOffsetQuat.copy(entity.holdOffsetQuat);
-      } else {
+      if (entity.snapToHand) { slot.heldOffsetPos.copy(entity.holdOffsetPos); slot.heldOffsetQuat.copy(entity.holdOffsetQuat); }
+      else {
         const invQ = slot.quat.clone().invert();
         slot.heldOffsetPos.copy(entity.group.position).sub(slot.pos).applyQuaternion(invQ);
         slot.heldOffsetQuat.copy(invQ).multiply(entity.group.quaternion);
@@ -2607,12 +2528,7 @@
         ent.physics.enabled = ent.meta?.defaultPhysicsEnabled !== undefined ? ent.meta.defaultPhysicsEnabled : ent.physics.enabled;
         ent.physics.gravity = ent.meta?.isStatic ? false : (ent.meta?.defaultGravity !== undefined ? ent.meta.defaultGravity : true);
         if (ent.physics.vel && slot.vel) { ent.physics.vel.copy(slot.vel); if (ent.physics.vel.lengthSq() > 100) ent.physics.vel.setLength(10); }
-        if (ent.physics.body) {
-          ent.physics.body.collisionResponse = true;
-          ent.physics.body.collisionFilterMask = -1;
-          ent.physics.body.gravityScale = ent.physics.gravity ? 1 : 0;
-          ent.physics.body.wakeUp?.();
-        }
+        if (ent.physics.body) { ent.physics.body.collisionResponse = true; ent.physics.body.collisionFilterMask = -1; ent.physics.body.gravityScale = ent.physics.gravity ? 1 : 0; ent.physics.body.wakeUp?.(); }
       }
       ent.onRelease?.(slot);
     }
@@ -2648,6 +2564,12 @@
       d.trigger = true; d.justTriggered = true; d.pinching = true; d.justPinched = true;
       if (APP.xrUI?.onDesktopPointerDown?.(d.rayOrigin, d.rayDir)) { pointerMode = 'ui_drag'; controls.enabled = false; return; }
       if (tryPoke3D(d.rayOrigin, d.rayDir, d)) { pointerMode = 'poke'; controls.enabled = false; return; }
+      if (editMode) {
+        const hitTarget = findTargetFromRay(d.rayOrigin, d.rayDir, true);
+        if (hitTarget?.item) selectItem(hitTarget.item);
+        else if (hitTarget?.entity) APP.toolbar?.selectEntity?.(hitTarget.entity);
+        pointerMode = 'orbit'; return;
+      }
       if (d.heldEntity?.isPen || APP.desktopDrawActive || APP.drawingEnabled || APP.toolbar?.vrDraw?.enabled) { if (!e.altKey) { pointerMode = 'draw'; controls.enabled = false; return; } }
       if (!d.heldEntity && tryGrabEntity(d)) { pointerMode = 'grab'; controls.enabled = false; return; }
       pointerMode = 'orbit';
@@ -2676,12 +2598,13 @@
       if (k === 'g') setGizmoMode('translate');
       if (k === 't') setGizmoMode('rotate');
       if (k === 'y') setGizmoMode('scale');
+      if (k === 'delete' || k === 'backspace') deleteSelectedTarget();
       if (k === 'escape') setGizmoMode('off');
     });
     window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
     // =========================================================================
-    // 11. IN-WEBXR 3D STUDIO BROWSER (Assets, Scene Model List, Anims, Audio & Keyboard)
+    // 11. IN-WEBXR 3D STUDIO BROWSER (Assets, Scene List, Anims, Audio, Keyboard)
     // =========================================================================
     APP.xrUI = (function () {
       const uiRoot = new THREE.Group(); uiRoot.name = 'NXR_IN_XR_STUDIO_UI'; uiRoot.userData.skipRealism = true; scene.add(uiRoot);
@@ -2703,7 +2626,6 @@
         dragBar.position.set(0, -height * 0.5 - 0.018, 0.005); grp.add(dragBar);
         const cursor = new THREE.Mesh(new THREE.RingGeometry(0.006, 0.011, 20), new THREE.MeshBasicMaterial({ color: 0x7ef7d4, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthTest: false }));
         cursor.visible = false; cursor.renderOrder = 999; grp.add(cursor);
-
         const board = {
           id, grp, screen, dragBar, cursor, width, height, canvasW, canvasH, cv, ctx, tex, zones: [], placed: false, lastAct: 0,
           addZone(zid, x, y, w, h, fn) { board.zones.push({ id: zid, u0: x / canvasW, u1: (x + w) / canvasW, v0: 1 - (y + h) / canvasH, v1: 1 - y / canvasH, fn }); },
@@ -2722,12 +2644,9 @@
         const q = state.searchQuery.trim().toLowerCase();
         if (state.assetsFilter === 'scene_list') {
           return sceneItems.map((it, idx) => ({
-            kind: 'scene_item',
-            item: it,
-            name: it.name,
+            kind: 'scene_item', item: it, name: it.name,
             tag: it.isAICharacter ? '🧠AI' : it.classification.toUpperCase(),
-            sub: `${it === selectedItem ? '✓ SELECTED · ' : ''}${it.type} (${idx + 1})`,
-            selected: it === selectedItem
+            sub: `${it === selectedItem ? '✓ SELECTED · ' : ''}${it.type} (${idx + 1})`, selected: it === selectedItem
           })).filter(a => !q || a.name.toLowerCase().includes(q));
         }
         if (state.assetsFilter === 'anim') {
@@ -2739,11 +2658,8 @@
           return list.filter(a => { const k = a.url || a.name; if (seen.has(k)) return false; seen.add(k); return !q || a.name.toLowerCase().includes(q); });
         }
         if (state.assetsFilter === 'audio') {
-          return Array.from(APP.importedAudios.values())
-            .map(r => ({ ...r, kind: 'audio', tag: r.ext?.toUpperCase() || 'MP3', sub: r.relPath || 'Bind Audio to Selected' }))
-            .filter(a => !q || a.name.toLowerCase().includes(q));
+          return Array.from(APP.importedAudios.values()).map(r => ({ ...r, kind: 'audio', tag: r.ext?.toUpperCase() || 'MP3', sub: r.relPath || 'Bind Audio to Selected' })).filter(a => !q || a.name.toLowerCase().includes(q));
         }
-
         const list = [
           ...Array.from(APP.importedGLBs.values()).map(r => ({ ...r, kind: 'glb', tag: 'GLB', sub: r.relPath || 'Tap to Spawn' })),
           ...Array.from(APP.importedSplats.values()).map(r => ({ ...r, kind: 'splat', tag: r.name.toLowerCase().endsWith('.vsplat') ? 'VSPLAT' : 'SPLAT', sub: r.relPath || 'Tap to Spawn' })),
@@ -2767,8 +2683,7 @@
           const tabs = [['all','All'],['scene_list','Scene List'],['anim','Anims'],['audio','MP3'],['splat','Splat'],['glb','GLB']];
           let tx = 268;
           for (const [tid, tlbl] of tabs) {
-            const act = state.assetsFilter === tid, hov = state.hoveredAssetId === 'tab_' + tid;
-            const tw = tid === 'scene_list' ? 104 : 72;
+            const act = state.assetsFilter === tid, hov = state.hoveredAssetId === 'tab_' + tid, tw = tid === 'scene_list' ? 104 : 72;
             drawRoundRect(ctx, tx, 15, tw, 38, 10, act ? '#065f46' : (hov ? '#0e7490' : '#0f253d'), act ? '#00f0b4' : '#38bdf8', 2);
             ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui,sans-serif'; drawTxt(ctx, tlbl, tx + tw * 0.5, 34);
             b.addZone('tab_' + tid, tx, 15, tw, 38, () => { state.assetsFilter = tid; state.assetsPage = 0; assetsBoard.redraw(); }); tx += tw + 6;
@@ -2799,7 +2714,7 @@
             drawTxt(ctx, emptyMsg, W / 2, 310);
           } else {
             const cols = 3, gx = 20, gy = 124, gap = 14, cw = (W - gx * 2 - gap * 2) / cols, ch = 124;
-            slice.forEach((a, idx) => {
+slice.forEach((a, idx) => {
               const c = idx % cols, r = Math.floor(idx / cols), ax = gx + c * (cw + gap), ay = gy + r * (ch + gap), zid = 'asset_' + idx, hov = state.hoveredAssetId === zid;
               const isSel = !!a.selected;
               drawRoundRect(ctx, ax, ay, cw, ch, 14, isSel ? '#0c4a6e' : (hov ? '#103b54' : '#0b2238'), isSel ? '#00f0b4' : (hov ? '#ffffff' : 'rgba(56,189,248,0.45)'), (isSel || hov) ? 3.5 : 2);
@@ -2896,7 +2811,7 @@
         kbdBoard.redraw();
       }
 
-      function placeInFront(board, dist = 0.85, yOffset = -0.10, xOffset = 0, pitchTilt = 0) {
+      function placeInFront(board, dist = 0.96, yOffset = -0.06, xOffset = 0, pitchTilt = 0) {
         APP.updateHeadPose(); const flat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z); if (flat.lengthSq() < 0.001) flat.set(0, 0, -1); flat.normalize();
         const right = new THREE.Vector3().crossVectors(flat, UP).normalize();
         board.grp.position.copy(APP.headPos).addScaledVector(flat, dist).addScaledVector(right, xOffset);
@@ -2914,14 +2829,14 @@
       function openAssets(show = true, filter = null) {
         if (filter) { state.assetsFilter = filter; state.assetsPage = 0; }
         state.assetsOpen = !!show; assetsBoard.grp.visible = state.assetsOpen;
-        if (state.assetsOpen) { placeInFront(assetsBoard, 0.92, 0.04, 0, 0); assetsBoard.redraw(); }
+        if (state.assetsOpen) { placeInFront(assetsBoard, 0.96, 0.04, 0, 0); assetsBoard.redraw(); }
         syncPokeRegistration();
       }
       function toggleAssets() { openAssets(!state.assetsOpen); }
       function openSceneList() { openAssets(true, 'scene_list'); }
       function openAnims() { openAssets(true, 'anim'); }
       function openAudios() { openAssets(true, 'audio'); }
-      function openKeyboard(show = true, mode = null) { if (mode) state.kbdMode = mode; state.kbdOpen = !!show; kbdBoard.grp.visible = state.kbdOpen; if (state.kbdOpen) { placeInFront(kbdBoard, 0.72, -0.34, 0, -0.36); kbdBoard.redraw(); } syncPokeRegistration(); }
+      function openKeyboard(show = true, mode = null) { if (mode) state.kbdMode = mode; state.kbdOpen = !!show; kbdBoard.grp.visible = state.kbdOpen; if (state.kbdOpen) { placeInFront(kbdBoard, 0.78, -0.32, 0, -0.36); kbdBoard.redraw(); } syncPokeRegistration(); }
       function toggleKeyboard(mode = null) { openKeyboard(!state.kbdOpen, mode); }
 
       const xrRay = new THREE.Raycaster(), tmpLocal = new THREE.Vector3(), tmpDir = new THREE.Vector3(), boards = [assetsBoard, kbdBoard];
@@ -2988,10 +2903,8 @@
     function applyXRVisualMode(mode) {
       const next = mode === 'ar' ? 'ar' : 'vr';
       APP.xrMode = next; APP.isAR = next === 'ar'; APP.isVR = next === 'vr';
-      if (next === 'ar') {
-        scene.background = null;
-        renderer.setClearAlpha(0);
-      } else {
+      if (next === 'ar') { scene.background = null; renderer.setClearAlpha(0); }
+      else {
         scene.background = (APP.activeEnv && APP.activeEnv !== 'default' && APP.visual?.getEnvironmentBgColor)
           ? APP.visual.getEnvironmentBgColor()
           : DEFAULT_STUDIO_BG;
@@ -3006,20 +2919,14 @@
     async function startXR(mode) {
       ensureLipAudioCtx();
       if (!navigator.xr) { APP.ui.toast('WebXR not available — using Desktop 3D mode.'); return; }
-      if (renderer.xr.isPresenting) {
-        await APP.toggleXRMode('button', mode);
-        return;
-      }
+      if (renderer.xr.isPresenting) { await APP.toggleXRMode('button', mode); return; }
       try {
-        if (xrSupportsAR === null) {
-          xrSupportsAR = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
-        }
-        // Always prefer an 'immersive-ar' session when available so switching AR <-> VR never exits the session!
+        if (xrSupportsAR === null) xrSupportsAR = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
         const sessionMode = xrSupportsAR ? 'immersive-ar' : 'immersive-vr';
         const supported = xrSupportsAR || await navigator.xr.isSessionSupported('immersive-vr');
-        if (!supported) { APP.ui.toast(`WebXR is not supported on this device.`); return; }
+        if (!supported) { APP.ui.toast('WebXR is not supported on this device.'); return; }
 
-        const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.ultrasharp;
+        const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
         try { renderer.xr.setFramebufferScaleFactor(p.scale); } catch (_) {}
         const sessionInit = sessionMode === 'immersive-ar'
           ? { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'plane-detection', 'light-estimation', 'hit-test', 'bounded-floor'] }
@@ -3038,28 +2945,21 @@
         applyVRSettings();
         const initialVisualMode = sessionMode === 'immersive-vr' ? 'vr' : mode;
         applyXRVisualMode(initialVisualMode);
-
-        xrRig.position.set(0, 0, 0);
-        xrRig.rotation.set(0, 0, 0); xrRig.updateMatrixWorld(true);
+        xrRig.position.set(0, 0, 0); xrRig.rotation.set(0, 0, 0); xrRig.updateMatrixWorld(true);
         APP.emit('xr:start', { mode: initialVisualMode, session });
       } catch (err) { APP.ui.toast(`XR Launch Error: ${err.message}`); }
     }
 
     APP.toggleXRMode = async function (reason = 'toggle', explicitMode = null) {
-      if (!renderer.xr.isPresenting) {
-        await startXR(explicitMode || 'ar');
-        return;
-      }
+      if (!renderer.xr.isPresenting) { await startXR(explicitMode || 'ar'); return; }
       const session = renderer.xr.getSession();
       const target = explicitMode || (APP.isAR ? 'vr' : 'ar');
       const blendMode = session?.environmentBlendMode;
-      // In any immersive-ar / alpha-blend session, flip AR <-> VR instantly in-place without exiting!
       if (blendMode !== 'opaque' || target === 'vr') {
         applyXRVisualMode(target);
         APP.ui.toast(target === 'ar' ? '📷 Switched to AR Passthrough (In-Session)' : '🕶️ Switched to VR Mode (In-Session)', 1800);
         return;
       }
-      // Fallback only if device forced an opaque-only session and user wants AR
       try { await session.end(); } catch (_) {}
       setTimeout(() => startXR('ar'), 120);
     };
@@ -3275,12 +3175,26 @@
     };
 
     // =========================================================================
-    // 14. POSE, RIGIDBODY STEPPING, VISION & UNIFIED SMOOTH FRAME LOOP
+    // 14. STEREO-SAFE POSE, RIGIDBODY STEPPING, VISION & UNIFIED FRAME LOOP
     // =========================================================================
+    const _eyeLP = new THREE.Vector3(), _eyeRP = new THREE.Vector3();
     APP.updateHeadPose = () => {
-      if (renderer.xr.isPresenting && typeof renderer.xr.updateCamera === 'function') { try { renderer.xr.updateCamera(camera); } catch (_) {} }
-      const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
-      cam.updateMatrixWorld(true); cam.getWorldPosition(APP.headPos); cam.getWorldQuaternion(APP.headQuat);
+      if (renderer.xr.isPresenting) {
+        const xrCam = renderer.xr.getCamera();
+        if (xrCam.isArrayCamera && xrCam.cameras && xrCam.cameras.length >= 2) {
+          xrCam.cameras[0].getWorldPosition(_eyeLP);
+          xrCam.cameras[1].getWorldPosition(_eyeRP);
+          APP.headPos.lerpVectors(_eyeLP, _eyeRP, 0.5);
+          xrCam.cameras[0].getWorldQuaternion(APP.headQuat);
+        } else {
+          xrCam.getWorldPosition(APP.headPos);
+          xrCam.getWorldQuaternion(APP.headQuat);
+        }
+      } else {
+        camera.updateMatrixWorld(true);
+        camera.getWorldPosition(APP.headPos);
+        camera.getWorldQuaternion(APP.headQuat);
+      }
       APP.headFwd.set(0, 0, -1).applyQuaternion(APP.headQuat).normalize();
     };
 
@@ -3341,8 +3255,8 @@
         slot.justPinched = slot.pinching && !prevPinch; slot.justTriggered = slot.trigger && !prevTrig; slot.justGripped = slot.gripping && !prevGrip;
         if (slot.active && (entry.ctrl?.visible || !slot.isHand)) {
           let beamLen = 3.0, hitPoint = null; xrRaycaster.set(slot.rayOrigin, slot.rayDir);
-          const targets = [...Array.from(APP.pokeTargets).filter(isObjVisible), ...APP.entities.filter(e => e && e.group?.parent && e.grabbable && !e._drawingInProgress && !e._drawingLocked && isObjVisible(e.group)).map(e => e.group)];
-          if (targets.length) { const hits = xrRaycaster.intersectObjects(targets, true).filter(h => h.object !== slot.rayLine && h.object !== slot.hitDot); if (hits.length && hits[0].distance < 5.0) { beamLen = Math.max(0.05, hits[0].distance); hitPoint = hits[0].point; } }
+          const targets = [...Array.from(APP.pokeTargets).filter(isObjVisible), ...APP.entities.filter(e => e && e.group?.parent && (e.grabbable || editMode) && !e._drawingInProgress && !e._drawingLocked && isObjVisible(e.group)).map(e => e.group)];
+          if (targets.length) { const hits = xrRaycaster.intersectObjects(targets, true).filter(h => h.object !== slot.rayLine && h.object !== slot.hitDot); if (hits.length && hits[0].distance < 8.0) { beamLen = Math.max(0.05, hits[0].distance); hitPoint = hits[0].point; } }
           slot.rayLine.visible = true; slot.rayLine.position.copy(slot.rayOrigin); slot.rayLine.quaternion.copy(slot.rayQuat); slot.rayLine.scale.set(1, 1, beamLen);
           if (hitPoint) { slot.hitDot.visible = true; slot.hitDot.position.copy(hitPoint); } else slot.hitDot.visible = false;
         } else { slot.rayLine.visible = false; slot.hitDot.visible = false; }
@@ -3405,8 +3319,7 @@
         if (typeof ent.onUpdate === 'function') { try { ent.onUpdate(dt, ent); } catch (_) {} }
         if (ent._drawingInProgress || ent._drawingLocked || ent.meta?.verletRope) continue;
         if (!ent.isHeld && !ent.heldByBot && ent.meta?.defaultPhysicsEnabled && !ent.physics.enabled) {
-          ent.physics.enabled = true;
-          ent.physics.gravity = ent.meta?.isStatic ? false : (ent.meta?.defaultGravity ?? true);
+          ent.physics.enabled = true; ent.physics.gravity = ent.meta?.isStatic ? false : (ent.meta?.defaultGravity ?? true);
         }
         if (!ent.physics.enabled) continue;
         if (!ent.physics.body) attachCannonBodyToEntity(ent);
@@ -3448,7 +3361,7 @@
       }
     }
 
-    // Off-screen Vision Capture (Only runs when explicitly requested so XR splats never hitch!)
+    // Off-screen Vision Capture (Only on explicit AI request)
     const VIS_W = 224, VIS_H = 168;
     const _visRT = new THREE.WebGLRenderTarget(VIS_W, VIS_H, { depthBuffer: true, type: THREE.UnsignedByteType });
     const _visCam = new THREE.PerspectiveCamera(84, VIS_W / VIS_H, 0.04, 80);
@@ -3520,7 +3433,7 @@
       const refSpace = inXR ? renderer.xr.getReferenceSpace() : null;
       updateXRInputs(frame, refSpace, dt);
       updateXRPlanes(frame, refSpace);
-      syncVisualEffectsToSplats(now * 0.001);
+      syncVisualEffectsToSplats();
 
       if (!inXR) {
         if (keys.size > 0) {
@@ -3534,7 +3447,6 @@
         controls.update();
       }
 
-      // Advance sceneItems animations + forward/reverse synced MP3 lip-sync
       let selSpeechEnergy = 0;
       for (let i = 0; i < sceneItems.length; i++) {
         const item = sceneItems[i];
@@ -3561,6 +3473,7 @@
             }
           } else { try { item.object.update(0); } catch (_) {} }
         }
+        if (item.type === 'VSPLAT') syncVSplatHitProxies(item);
         syncItemAudioPlayback(item, false);
         const actAudio = getActiveAudioForItem(item), speech = sampleSpeechFromAudio(actAudio, dt);
         if (item === selectedItem) {
@@ -3587,10 +3500,7 @@
         }
       } else {
         fpsFrames++;
-        if (now - fpsTimer >= 500) {
-          fpsBadge.textContent = `${Math.round((fpsFrames * 1000) / (now - fpsTimer))} FPS`;
-          fpsFrames = 0; fpsTimer = now;
-        }
+        if (now - fpsTimer >= 500) { fpsBadge.textContent = `${Math.round((fpsFrames * 1000) / (now - fpsTimer))} FPS`; fpsFrames = 0; fpsTimer = now; }
       }
       APP.hands.dhand.justPinched = false; APP.hands.dhand.justTriggered = false; APP.hands.dhand.justGripped = false;
     });
