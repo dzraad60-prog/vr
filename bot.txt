@@ -1,12 +1,12 @@
 
 
 # ======================================================================
-# bot.txt — Embodied Mixed Reality Being (Core Hub, Math, BVH & Lifecycle v6.4)
+# bot.txt — Embodied Mixed Reality Being (Core Hub, Math, BVH & Lifecycle v6.5)
 # ======================================================================
 
 @ability: robot_companion_sphere
 @autorun
-@desc: Core hub for Hybrid Gemini + FBX + Procedural IK Mixed Reality Robot Companion (Minimum-Jerk & Fitts kinematics, FBM organic noise, Quaternion Swing-Twist & anatomical clamping math, 3D ballistic root + xCOM somatic self-model, natural non-slippery surface touch, support-loss gravity fall, balance-step/attachment state, priority arbitration, multi-layer bone-masked FBX/improv/IK animation state, zero-stale BVH & 1H/2H container-aware placement solver, open room movement, universal GLB/GLTF/VRM loader, and unified frame pipeline).
+@desc: Core hub for Hybrid Gemini + FBX + Procedural IK Mixed Reality Companion (Single Active AI Brain switching to any GLB/VSPLAT character, Minimum-Jerk & Fitts kinematics, FBM organic noise, Quaternion Swing-Twist & anatomical clamping math, 3D ballistic root + xCOM somatic self-model, floor-heightmap awareness, zero-stale BVH & 1H/2H container-aware placement solver, universal GLB/GLTF/VRM loader, and unified frame pipeline).
 @match: robot | xbot | change robot | choose robot | load robot | walk | jump | hop | leap | cross arms | fold arms | sad | happy | dance | bow | think | hands on hips | turn around | turn left | turn right | come here | come close | follow | stop following | handshake | shake hands | lean | sit | crouch | kneel | lay down | stand up | point | show me | wave | grab | pick up | take | put down | hand me | give me | toss | throw | kick | release | drop | relax | reset robot | ik handles | copy me | hang | mount | rotate | wheel | swap | inspect | spar | fight | box | الروبوت | امش | امشي | اقفز | نط | تعال | اتبعني | صافحني | استدر | اجلس | استلق | أشر | لوح | امسك | خذ | اعطني | اترك | اركل | غير الروبوت | حزين | ارقص
 @code:
 (function () {
@@ -90,22 +90,16 @@
     if (outQ.dot(qTo) < 0) outQ.set(-outQ.x, -outQ.y, -outQ.z, -outQ.w);
     return outQ.slerp(qTo, a).normalize();
   }
-  function projectToPlane(vec, normal, outVec) {
-    return outVec.copy(vec).addScaledVector(normal, -vec.dot(normal));
-  }
+  function projectToPlane(vec, normal, outVec) { return outVec.copy(vec).addScaledVector(normal, -vec.dot(normal)); }
   function expSmoothingAlpha(rate, dt) { return 1 - Math.exp(-Math.max(0.01, rate) * Math.max(0.001, dt)); }
-  const math = {
-    clamp01, minJerk, minJerkVel, minJerkAcc, fittsDuration,
-    smoothNoise1D, fbm1D, swingTwistDecompose, clampSwingTwist,
-    safeQuatSlerp, projectToPlane, expSmoothingAlpha
-  };
+  const math = { clamp01, minJerk, minJerkVel, minJerkAcc, fittsDuration, smoothNoise1D, fbm1D, swingTwistDecompose, clampSwingTwist, safeQuatSlerp, projectToPlane, expSmoothingAlpha };
 
   // ====================================================================
   // 1. PERSONALITY, SOMATIC SELF-MODEL, PRIORITY & SOCIAL CONTEXT
   // ====================================================================
   const personality = { raw: '', name: 'Atlas', liveVoice: 'Aoede', ttsPitch: 1.0, ttsRate: 1.06 };
   const embodiedSelf = {
-    version: 'embodied-robot-v6.4', initialized: false, lastUpdateMs: 0,
+    version: 'embodied-robot-v6.5', initialized: false, lastUpdateMs: 0,
     body: {
       centerOfMass: new THREE.Vector3(), comVelocity: new THREE.Vector3(), extrapolatedCom: new THREE.Vector3(), prevCom: new THREE.Vector3(),
       supportCenter: new THREE.Vector3(), balanceOffset: new THREE.Vector3(), bodyVelocityXZ: new THREE.Vector2(), linearMomentum: new THREE.Vector3(),
@@ -210,8 +204,9 @@
     return Math.round(THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(_embodiedTempA.dot(_embodiedTempB) / (la * lb), -1, 1))));
   }
   function embodiedDeterminePosture() {
+    const floorY = APP.getFloorYAt ? APP.getFloorYAt(robot?.worldPos?.x || 0, robot?.worldPos?.z || 0) : 0;
     if (robot?.fallTask?.active) return (robot.fallTask.phase === 'recovering' || robot.fallTask.phase === 'push_up') ? 'getting_up' : (robot.fallTask.phase === 'impact' ? 'fallen' : 'falling');
-    if (robot?.jumpTask?.active || (robot?.worldPos?.y || 0) > 0.05) return 'airborne';
+    if (robot?.jumpTask?.active || ((robot?.worldPos?.y || 0) - floorY) > 0.05) return 'airborne';
     if (robot?.sparring?.active && robot.mode === 'idle') return `sparring_${robot.sparring.phase || 'guard'}`;
     if (robot?.mode === 'mounted') return 'mounted';
     if (robot?.mode === 'bar_hang') return 'hanging';
@@ -256,17 +251,18 @@
     embodiedSelf.limbStates.rightLeg = (robot.bodyGrabs?.right?.part?.endsWith('_thigh') || robot.bodyGrabs?.right?.part?.endsWith('_shin') || robot.bodyGrabs?.right?.part?.endsWith('_foot') || robot.legGrabOverride?.right) ? 'grabbed_by_user' : (robot.feet?.right?.stepping ? 'stepping' : 'planted');
 
     const rootY = Number(robot.worldPos?.y) || 0;
+    const floorY = APP.getFloorYAt ? APP.getFloorYAt(robot.worldPos.x, robot.worldPos.z) : 0;
     b.fallingActive = !!robot.fallTask?.active;
     b.sparringActive = !!robot.sparring?.active;
     b.balanceStepActive = !!robot.phys?.balanceStepActive;
     b.wornItems = robot.attachments ? Array.from(robot.attachments.values()).map((a) => ({ id: a.ent?.id, name: a.ent?.name || a.ent?.id, part: a.boneKey })) : [];
-    b.airborne = !!(robot.jumpTask?.active && (rootY > 0.03 || robot.jumpTask.phase === 'flight')) || !!(robot.fallTask?.active && robot.fallTask.phase === 'falling' && rootY > 0.03) || rootY > 0.05;
+    b.airborne = !!(robot.jumpTask?.active && ((rootY - floorY) > 0.03 || robot.jumpTask.phase === 'flight')) || !!(robot.fallTask?.active && robot.fallTask.phase === 'falling' && (rootY - floorY) > 0.03) || (rootY - floorY) > 0.05;
     b.verticalVel = Number(robot.fallTask?.active ? robot.fallTask.velY : robot.jumpTask?.velY) || 0;
     b.pelvisHeightM = Number((p.hips.y - rootY).toFixed(3));
     b.estimatedHeight = Math.max(0.9, p.head.y - Math.min(p.leftFoot.y, p.rightFoot.y));
     const supTol = Math.max(0.08, Math.min(0.16, b.estimatedHeight * 0.075));
-    b.leftFootContact = !b.airborne && ((p.leftFoot.y <= supTol && embodiedSelf.limbStates.leftLeg !== 'grabbed_by_user') || robot.mode === 'mounted');
-    b.rightFootContact = !b.airborne && ((p.rightFoot.y <= supTol && embodiedSelf.limbStates.rightLeg !== 'grabbed_by_user') || robot.mode === 'mounted');
+    b.leftFootContact = !b.airborne && (((p.leftFoot.y - floorY) <= supTol && embodiedSelf.limbStates.leftLeg !== 'grabbed_by_user') || robot.mode === 'mounted');
+    b.rightFootContact = !b.airborne && (((p.rightFoot.y - floorY) <= supTol && embodiedSelf.limbStates.rightLeg !== 'grabbed_by_user') || robot.mode === 'mounted');
     b.grounded = !b.airborne && (b.leftFootContact || b.rightFootContact || robot.mode === 'mounted');
     b.stanceFoot = (b.leftFootContact && b.rightFootContact) ? 'double' : (b.leftFootContact ? 'left' : (b.rightFootContact ? 'right' : 'none'));
 
@@ -313,7 +309,7 @@
     b.stable = b.balanceRisk < 0.85 || intentionalPose;
     b.jointStrain = clamp01((Math.max(0, Math.abs(robot.curTorsoLean?.x || 0) - 0.55) + Math.max(0, Math.abs(robot.curYaw || 0) - 0.90)) * 0.7 + (b.carriedTorqueNm / 22.0) * 0.45 + b.balanceRisk * 0.25);
     b.movementEnergy = THREE.MathUtils.lerp(b.movementEnergy, clamp01((p.velocity.leftHand.length() + p.velocity.rightHand.length()) * 0.12 + (p.velocity.leftFoot.length() + p.velocity.rightFoot.length()) * 0.24), expSmoothingAlpha(5, safeDt));
-    b.posture = embodiedDeterminePosture(); b.hasFacialMorphs = false;
+    b.posture = embodiedDeterminePosture(); b.hasFacialMorphs = !!(C.fn.hasRobotFacialMorphs?.());
 
     const uA = Number(robot.lengths?.rUpper) || Number(robot.lengths?.lUpper) || 0.31, fA = Number(robot.lengths?.rFore) || Number(robot.lengths?.lFore) || 0.29;
     embodiedSelf.capability.maximumArmReachM = THREE.MathUtils.clamp(uA + fA, 0.46, 0.88);
@@ -324,7 +320,7 @@
     const act = String(teacherObserver?.currentActivity || ''), instDrawing = !!(APP._inst4?.getActiveWorkspaceObstacle?.()?.drawingNow || APP._drawingHands?.size > 0 || APP.drawingEnabled || APP.desktopDrawActive);
     embodiedSelf.social.userBusy = (instDrawing || /holding|using|moving|crouching|pointing|pinching|drawing|sculpt/i.test(act)) && !userSocial.offering.active && !userSocial.placingOnRobot.active;
     embodiedSelf.social.userAvailable = !embodiedSelf.social.userBusy && embodiedSelf.social.distanceToUserM < 5.5;
-    embodiedSelf.social.personalSpacePressure = 0; // Allow natural close contact, touching, patting, and handshaking
+    embodiedSelf.social.personalSpacePressure = 0;
     embodiedSelf.social.interruptionBudget = THREE.MathUtils.lerp(embodiedSelf.social.interruptionBudget, embodiedSelf.social.userBusy ? 0.10 : (userSocial.facingRobotScore > 0.35 ? 0.72 : 0.42), expSmoothingAlpha(1.8, safeDt));
 
     const em = robot.animLayer?.emotion;
@@ -413,7 +409,7 @@
         com_velocity_mps: vec(b.comVelocity), linear_momentum: vec(b.linearMomentum), kinetic_energy_j: b.kineticEnergy, support_center: vec(b.supportCenter),
         balance_offset: vec(b.balanceOffset), left_foot_contact: b.leftFootContact, right_foot_contact: b.rightFootContact, foot_load_split: [b.leftFootLoad, b.rightFootLoad],
         estimated_height_m: Number(b.estimatedHeight.toFixed(2)), pelvis_height_m: b.pelvisHeightM, occupied_radius_m: b.occupiedRadius,
-        carried_mass_kg: b.carriedMassKg, carried_torque_nm: b.carriedTorqueNm, joint_strain: Number(b.jointStrain.toFixed(2)), has_facial_morphs: false, movement_energy: Number(b.movementEnergy.toFixed(3))
+        carried_mass_kg: b.carriedMassKg, carried_torque_nm: b.carriedTorqueNm, joint_strain: Number(b.jointStrain.toFixed(2)), has_facial_morphs: b.hasFacialMorphs, movement_energy: Number(b.movementEnergy.toFixed(3))
       },
       my_proprioception: { head: vec(p.head), neck: vec(p.neck), chest: vec(p.chest), spine: vec(p.spine), hips: vec(p.hips), left_shoulder: vec(p.leftShoulder), right_shoulder: vec(p.rightShoulder), left_hand: vec(p.leftHand), right_hand: vec(p.rightHand), left_palm: vec(p.leftPalm), right_palm: vec(p.rightPalm), left_elbow: vec(p.leftElbow), right_elbow: vec(p.rightElbow), left_knee: vec(p.leftKnee), right_knee: vec(p.rightKnee), left_foot: vec(p.leftFoot), right_foot: vec(p.rightFoot) },
       joint_angles_deg: Object.assign({}, embodiedSelf.jointAnglesDeg), limb_states: Object.assign({}, embodiedSelf.limbStates),
@@ -486,7 +482,7 @@
     for (let i = 0; i < list.length; i++) delete list[i]._pri;
     const p = embodiedSelf.proprioception, body = embodiedSelf.body, uHeld = C.fn.getUserHeldEntity?.(), T = getSupportTable();
     return {
-      my_robot_body: { note: 'YOUR OWN GLB BODY (Xbot/Atlas)', pos: r3(robot.worldPos), yaw_deg: Math.round(THREE.MathUtils.radToDeg(robot.bodyYaw)), mode: robot.mode, posture: embodiedDeterminePosture(), emotion: embodiedSelf.affect.emotionTag, sparring: !!robot.sparring?.active, sparring_phase: robot.sparring?.phase || 'guard', falling: !!robot.fallTask?.active, worn_items: body.wornItems, appearance: APP.appearance?.getPreset?.() || 'normal', walking: !!robot.walkTarget.active, walk_style: robot.walkStyle?.name || 'normal', active_overlay_fbx: robot.animLayer?.overlay?.name || null, jumping: !!robot.jumpTask?.active, mission_active: !!(missionState.active && missionState.active.status === 'running'), balance_risk: r2(body.balanceRisk), support_margin_m: body.supportMarginM, arm_reach_m: r2(embodiedSelf.capability.maximumArmReachM), carried_mass_kg: body.carriedMassKg, grabbed_by_user: robot.bodyGrabs.left?.part || robot.bodyGrabs.right?.part || null, touch_semantic: (nowMs - (robot.touchState?.lastTouchMs || 0) < 4000) ? `${robot.touchState.semanticMeaning}:${robot.touchState.part}(${robot.touchState.toolShape})` : null, fail_note: robot.tactile.lastFailNote || null, my_head: r3(p.head), my_chest: r3(p.chest), my_hips: r3(p.hips), my_left_hand: r3(p.leftHand), my_right_hand: r3(p.rightHand), holding_L: robot.held.left.obj?.id || null, holding_R: robot.held.right.obj?.id || null, holding_2h: robot.held.left.sharedObj?.id || null },
+      my_robot_body: { note: `YOUR OWN BODY (${robot.modelName})`, pos: r3(robot.worldPos), yaw_deg: Math.round(THREE.MathUtils.radToDeg(robot.bodyYaw)), mode: robot.mode, posture: embodiedDeterminePosture(), emotion: embodiedSelf.affect.emotionTag, sparring: !!robot.sparring?.active, sparring_phase: robot.sparring?.phase || 'guard', falling: !!robot.fallTask?.active, worn_items: body.wornItems, appearance: APP.appearance?.getPreset?.() || 'normal', walking: !!robot.walkTarget.active, walk_style: robot.walkStyle?.name || 'normal', active_overlay_fbx: robot.animLayer?.overlay?.name || null, jumping: !!robot.jumpTask?.active, mission_active: !!(missionState.active && missionState.active.status === 'running'), balance_risk: r2(body.balanceRisk), support_margin_m: body.supportMarginM, arm_reach_m: r2(embodiedSelf.capability.maximumArmReachM), carried_mass_kg: body.carriedMassKg, grabbed_by_user: robot.bodyGrabs.left?.part || robot.bodyGrabs.right?.part || null, touch_semantic: (nowMs - (robot.touchState?.lastTouchMs || 0) < 4000) ? `${robot.touchState.semanticMeaning}:${robot.touchState.part}(${robot.touchState.toolShape})` : null, fail_note: robot.tactile.lastFailNote || null, my_head: r3(p.head), my_chest: r3(p.chest), my_hips: r3(p.hips), my_left_hand: r3(p.leftHand), my_right_hand: r3(p.rightHand), holding_L: robot.held.left.obj?.id || null, holding_R: robot.held.right.obj?.id || null, holding_2h: robot.held.left.sharedObj?.id || null },
       user_human: { head_pos: APP.headPos ? r3(APP.headPos) : null, dist_m: APP.headPos ? r2(Math.hypot(APP.headPos.x - robot.worldPos.x, APP.headPos.z - robot.worldPos.z)) : null, drawing_or_busy: !!embodiedSelf.social.userBusy, user_sparring: !!userSocial.sparringSignal.fistsUp, user_handshake_intent: !!userSocial.handshakeIntent?.active, user_conceptual_intent: userSocial.conceptualIntent || 'idle', user_arm_context: userSocial.armExtensionContext, user_left_hand: obsHandState.left?.isTracked ? r3(obsHandState.left.activePinchPos) : null, user_right_hand: obsHandState.right?.isTracked ? r3(obsHandState.right.activePinchPos) : null, user_holding: uHeld ? { id: uHeld.id, name: uHeld.name || uHeld.id, pos: r3(getEntityWorldCenter(uHeld, _v6)) } : null, user_offering: userSocial.offering.active ? (userSocial.offering.entity?.id || true) : false, activity: teacherObserver.currentActivity },
       support_table: T ? { minX: r2(T.minX), maxX: r2(T.maxX), minZ: r2(T.minZ), maxZ: r2(T.maxZ), top_y: r2(T.topY) } : null,
       nearest_objects: list
@@ -552,19 +548,23 @@
   let bvhFrameGen = 0, _frameRigidsGen = -1, _frameRigidsList = [], _frameInterGen = -1, _frameInterList = [];
   function isRobotOwnedGroup(g) { const rm = APP.robotModel; if (!rm || !g) return false; for (let p = g; p; p = p.parent) if (p === rm) return true; return false; }
   function clearFrameCaches() { bvhFrameGen++; }
+
+  // Skip 'scene' environments and 'character' items from rigid object grabs!
   function getSceneRigidEntities() {
     if (_frameRigidsGen === bvhFrameGen) return _frameRigidsList;
     const seen = new Set(), out = [];
-    for (const o of (APP.rigidObjects || [])) if (o && o.group?.parent && !isRobotOwnedGroup(o.group) && !o._drawingInProgress && !o._drawingLocked && !o._noHandCollision && !o.userData?.noHandCollision && o.meta?.brushStyle !== 'smoke') { seen.add(o); out.push(ensureEntityProps(o)); }
+    for (const o of (APP.rigidObjects || [])) if (o && o.group?.parent && !isRobotOwnedGroup(o.group) && !o._drawingInProgress && !o._drawingLocked && !o._noHandCollision && !o.userData?.noHandCollision && o.meta?.brushStyle !== 'smoke' && o.classification !== 'scene' && o.classification !== 'character') { seen.add(o); out.push(ensureEntityProps(o)); }
     for (const e of (APP.entities || [])) {
       if (!e || seen.has(e) || !e.group?.parent || e.group.visible === false || isRobotOwnedGroup(e.group)) continue;
       if (e._drawingInProgress || e._drawingLocked || e._noHandCollision || e.userData?.noHandCollision || e.meta?.brushStyle === 'smoke') continue;
-      if (e.category === 'portal' || e.category === 'wall' || e.category === 'sign' || e.category === 'puzzle_pad') continue;
+      if (e.category === 'portal' || e.category === 'wall' || e.category === 'sign' || e.category === 'puzzle_pad' || e.category === 'scene' || e.category === 'character') continue;
+      if (e.classification === 'scene' || e.classification === 'character') continue;
       if (e.category === 'world_fx' && e.grabbable === false) continue;
       seen.add(e); out.push(ensureEntityProps(e));
     }
     _frameRigidsGen = bvhFrameGen; _frameRigidsList = out; return out;
   }
+
   function isAttachedToRobot(ent) {
     if (!ent || !robot?.attachments || !robot.attachments.size) return false;
     return robot.attachments.has(ent.id) || Array.from(robot.attachments.values()).some((a) => a.ent === ent);
@@ -822,10 +822,7 @@
     const edges = EDGE_PAIRS.map(([aIdx, bIdx, label]) => { const a = corners[aIdx].pos, b = corners[bIdx].pos; return { label, a, b, mid: a.clone().add(b).multiplyScalar(0.5), length: a.distanceTo(b) }; });
     const surfaces = SURFACE_DEFS.map(([name, nx, ny, nz]) => ({ name, center: new THREE.Vector3(lcx + nx * lhx, lcy + ny * lhy, lcz + nz * lhz).applyMatrix4(mw), normal: new THREE.Vector3(nx, ny, nz).applyQuaternion(_geoQ).normalize() }));
     const sx = bounds.size[0], sy = bounds.size[1], sz = bounds.size[2], minHoriz = Math.min(sx, sz), maxDim = Math.max(sx, sy, sz), volume = sx * sy * sz;
-    const isWheel = local.shape === 'wheel_ring' && maxDim > 0.20;
-    const isTray = local.shape === 'flat_board_or_tray' && maxDim > 0.24;
-    const isPole = local.shape === 'tall_pole_or_rod' && maxDim > 0.44;
-    const isBigSphere = local.shape === 'sphere' && maxDim > 0.21;
+    const isWheel = local.shape === 'wheel_ring' && maxDim > 0.20, isTray = local.shape === 'flat_board_or_tray' && maxDim > 0.24, isPole = local.shape === 'tall_pole_or_rod' && maxDim > 0.44, isBigSphere = local.shape === 'sphere' && maxDim > 0.21;
     const isBulky = (volume > 0.0065) || (minHoriz > 0.155 && maxDim > 0.19) || maxDim > 0.34;
     const isSmallSlender = (minHoriz <= 0.13 && maxDim <= 0.28 && volume <= 0.0035 && local.mass < 1.5);
     const isBigOrHeavy = !isSmallSlender && (isWheel || isTray || isPole || isBigSphere || isBulky || local.mass >= 1.7);
@@ -846,11 +843,11 @@
       } else { destEntOrPos.group.getWorldPosition(targetCenter); targetCenter.y += heldHalfY + 0.002; supportTopY = targetCenter.y - heldHalfY; }
     } else if (Array.isArray(destEntOrPos) || destEntOrPos?.isVector3) {
       const p = destEntOrPos.isVector3 ? destEntOrPos : new THREE.Vector3(Number(destEntOrPos[0]) || 0, Number(destEntOrPos[1]) || 0, Number(destEntOrPos[2]) || 0);
-      targetCenter.copy(p); if (p.y < 0.05) { targetCenter.y = heldHalfY + 0.002; supportTopY = 0; } else supportTopY = p.y - heldHalfY;
+      targetCenter.copy(p); const fy = APP.getFloorYAt ? APP.getFloorYAt(p.x, p.z) : 0; if (p.y < fy + 0.05) { targetCenter.y = fy + heldHalfY + 0.002; supportTopY = fy; } else supportTopY = p.y - heldHalfY;
     } else {
       const T = getSupportTable();
       if (T) { targetCenter.set(T.x, T.topY + heldHalfY + 0.002, T.z); supportTopY = T.topY; }
-      else { robotLocalToWorld(0, heldHalfY + 0.002, 0.42, targetCenter); targetCenter.y = heldHalfY + 0.002; supportTopY = 0; }
+      else { robotLocalToWorld(0, heldHalfY + 0.002, 0.42, targetCenter); const fy = APP.getFloorYAt ? APP.getFloorYAt(targetCenter.x, targetCenter.z) : 0; targetCenter.y = fy + heldHalfY + 0.002; supportTopY = fy; }
     }
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(heldEnt.group.quaternion); fwd.y = 0;
     const flatYaw = fwd.lengthSq() > 1e-4 ? Math.atan2(fwd.x, fwd.z) : robot.bodyYaw;
@@ -936,7 +933,7 @@
     for (const ent of APP.entities || []) {
       if (!ent || !ent.group?.parent || ent.group.visible === false || isRobotOwnedGroup(ent.group)) continue;
       if (ent._drawingInProgress || ent._drawingLocked || ent._noHandCollision || ent.userData?.noHandCollision || ent.meta?.brushStyle === 'smoke') continue;
-      if (ent.category === 'portal' || ent.category === 'sign') continue;
+      if (ent.category === 'portal' || ent.category === 'sign' || ent.category === 'scene' || ent.classification === 'scene' || ent.category === 'character' || ent.classification === 'character') continue;
       if (ent.category === 'world_fx' && ent.grabbable === false) continue;
       out.push(ensureEntityProps(ent));
     }
@@ -961,17 +958,19 @@
       const st = ent.group.userData?._handRotState; if (!st || st.angVel.lengthSq() < 0.02) { if (st) st.angVel.set(0, 0, 0); spinningEnts.delete(ent); continue; }
       const speed = st.angVel.length(); tmpAxis.copy(st.angVel).divideScalar(speed); tmpRotQ.setFromAxisAngle(tmpAxis, speed * dt);
       ent.group.quaternion.premultiply(tmpRotQ).normalize(); ent.group.updateMatrixWorld(true);
-      const minY = getEntityMinY(ent); if (minY <= 0.015) { if (minY < 0.0) { ent.group.position.y += -minY; ent.group.updateMatrixWorld(true); } st.angVel.multiplyScalar(Math.exp(-dt * 14.0)); } else st.angVel.multiplyScalar(Math.exp(-dt * 3.5));
+      const minY = getEntityMinY(ent), floorY = APP.getFloorYAt ? APP.getFloorYAt(ent.group.position.x, ent.group.position.z) : 0;
+      if (minY <= floorY + 0.015) { if (minY < floorY) { ent.group.position.y += floorY - minY; ent.group.updateMatrixWorld(true); } st.angVel.multiplyScalar(Math.exp(-dt * 14.0)); } else st.angVel.multiplyScalar(Math.exp(-dt * 3.5));
     }
   }
   function resolveEntityWorldCollisions(ent, allEntities, depth = 0) {
     const totalPush = depth === 0 ? _colTotalPush.set(0, 0, 0) : new THREE.Vector3(); if (!ent?.group) return totalPush;
+    const floorY = APP.getFloorYAt ? APP.getFloorYAt(ent.group.position.x, ent.group.position.z) : 0;
     if (ent.physics?.body && APP.CANNON) {
-      const minY = getEntityMinY(ent); if (minY < -0.004) { const lift = -minY; ent.group.position.y += lift; totalPush.y += lift; ent.group.updateMatrixWorld(true); ent.physics.body.position.y += lift; if (ent.physics.body.velocity.y < 0) ent.physics.body.velocity.y = 0; if (ent.physics?.vel && ent.physics.vel.y < 0) ent.physics.vel.y = 0; }
+      const minY = getEntityMinY(ent); if (minY < floorY - 0.004) { const lift = floorY - minY; ent.group.position.y += lift; totalPush.y += lift; ent.group.updateMatrixWorld(true); ent.physics.body.position.y += lift; if (ent.physics.body.velocity.y < 0) ent.physics.body.velocity.y = 0; if (ent.physics?.vel && ent.physics.vel.y < 0) ent.physics.vel.y = 0; }
       return totalPush;
     }
     ent.group.updateMatrixWorld(true); let minY = getEntityMinY(ent);
-    if (minY < -0.0004) { const lift = -minY; ent.group.position.y += lift; totalPush.y += lift; ent.group.updateMatrixWorld(true); if (ent.physics?.vel && ent.physics.vel.y < 0) ent.physics.vel.y = 0; minY = 0; }
+    if (minY < floorY - 0.0004) { const lift = floorY - minY; ent.group.position.y += lift; totalPush.y += lift; ent.group.updateMatrixWorld(true); if (ent.physics?.vel && ent.physics.vel.y < 0) ent.physics.vel.y = 0; minY = floorY; }
     const T = getSupportTable();
     if (T) { getEntityWorldCenter(ent, _colEntW); if (_colEntW.x >= T.minX - 0.02 && _colEntW.x <= T.maxX + 0.02 && _colEntW.z >= T.minZ - 0.02 && _colEntW.z <= T.maxZ + 0.02 && minY < T.topY && minY > T.topY - 0.14) { const liftT = T.topY - minY; ent.group.position.y += liftT; totalPush.y += liftT; ent.group.updateMatrixWorld(true); if (ent.physics?.vel && ent.physics.vel.y < 0) ent.physics.vel.y = 0; } }
     if (depth > 1) return totalPush;
@@ -1008,7 +1007,7 @@
     const hasCannonBody = !!(ent.physics?.body && APP.CANNON);
     if (skipIfCannonRobot && hasCannonBody && APP.robotPhysicsBodiesActive) { if (applyImpulse) ent.physics.body.wakeUp?.(); return Math.min(0.008, hit.pen * 0.15); }
     const intoObj = _intoObjTmp.copy(hit.normal).negate(), handSpd = vHand.length(), isPrecisionPoke = handSpd < 0.30 || gentleGrab;
-    _surfPushTmp.copy(intoObj); const minY = getEntityMinY(ent), T = getSupportTable(), onFloor = minY <= 0.025; let onTable = false;
+    _surfPushTmp.copy(intoObj); const minY = getEntityMinY(ent), floorY = APP.getFloorYAt ? APP.getFloorYAt(ent.group.position.x, ent.group.position.z) : 0, T = getSupportTable(), onFloor = minY <= floorY + 0.025; let onTable = false;
     if (T && !onFloor) { getEntityWorldCenter(ent, _colEntW); if (_colEntW.x >= T.minX - 0.03 && _colEntW.x <= T.maxX + 0.03 && _colEntW.z >= T.minZ - 0.03 && _colEntW.z <= T.maxZ + 0.03 && Math.abs(minY - T.topY) < 0.04) onTable = true; }
     if ((onFloor || onTable) && _surfPushTmp.y < -0.10) { _surfPushTmp.y = 0; if (_surfPushTmp.lengthSq() > 1e-5) _surfPushTmp.normalize(); else _surfPushTmp.set(0, 0, 1); }
     const posComp = isPrecisionPoke ? Math.min(0.85, compliance) : Math.max(compliance, 0.72), dispMag = Math.min(0.024, hit.pen) * posComp;
@@ -1033,7 +1032,7 @@
   function resolveProbeSetAgainstEntities(prevOriginW, originW, probesPrev, probesCurr, candidates, allInteractive, vHand, handDelta, dt, gentleGrab = false, allowPushHeld = false, impulseBudgetSet = null) {
     const contacts = new Map(); if (!candidates.length) return contacts;
     for (let iter = 0; iter < 2; iter++) {
-      for (let pi = 0; pi < probesCurr.length; pi++) { _probeW.copy(originW).add(probesCurr[pi].off); if (_probeW.y < probesCurr[pi].r) originW.y += probesCurr[pi].r - _probeW.y; }
+      for (let pi = 0; pi < probesCurr.length; pi++) { _probeW.copy(originW).add(probesCurr[pi].off); const fy = APP.getFloorYAt ? APP.getFloorYAt(_probeW.x, _probeW.z) : 0; if (_probeW.y < fy + probesCurr[pi].r) originW.y += (fy + probesCurr[pi].r) - _probeW.y; }
       for (let ei = 0; ei < candidates.length; ei++) {
         const ent = candidates[ei]; if (isRobotTargetEntity(ent)) continue;
         const col = getEntityCollider(ent); if (!col.parts.length) continue; ent.group.getWorldPosition(cWPos);
@@ -1060,7 +1059,8 @@
     const fracs = [0.25, 0.55, 0.80, 1.0]; let worstPen = 0, worstEnt = null; const worstPt = new THREE.Vector3(), worstN = new THREE.Vector3();
     for (let f = 0; f < fracs.length; f++) {
       const frac = fracs[f]; segPt.copy(pStart).addScaledVector(dir, segLen * frac); if (prevDir) prevSegPt.copy(pStart).addScaledVector(prevDir, segLen * frac);
-      if (segPt.y < segRad) { const pen = segRad - segPt.y; if (pen > worstPen) { worstPen = pen; worstEnt = null; worstPt.set(segPt.x, 0, segPt.z); worstN.set(0, 1, 0); } }
+      const fy = APP.getFloorYAt ? APP.getFloorYAt(segPt.x, segPt.z) : 0;
+      if (segPt.y < fy + segRad) { const pen = fy + segRad - segPt.y; if (pen > worstPen) { worstPen = pen; worstEnt = null; worstPt.set(segPt.x, fy, segPt.z); worstN.set(0, 1, 0); } }
       for (let e = 0; e < entities.length; e++) { const ent = entities[e]; if (!ent || ent === skipEnt) continue; if (testMeshContactFast(segPt, segRad, ent, outHit, true, prevDir ? prevSegPt : null) && outHit.pen > worstPen) { worstPen = outHit.pen; worstEnt = ent; worstPt.copy(outHit.point); worstN.copy(outHit.normal); } }
     }
     if (worstPen > 0) { outHit.pen = worstPen; outHit.ent = worstEnt; outHit.point.copy(worstPt); outHit.normal.copy(worstN); return true; }
@@ -1108,10 +1108,11 @@
     fingerAngles: [[0.8,0.8,0.6],[0.9,0.9,0.7],[0.9,0.9,0.7],[0.9,0.9,0.7],[0.9,0.9,0.7]], history: []
   });
   const makeFingerMatrix = () => [[0.2,0.2,0.15],[0.24,0.26,0.18],[0.28,0.30,0.22],[0.32,0.34,0.26],[0.36,0.38,0.28]];
-  let botEnabled = true;
+  let botEnabled = true, defaultXbotModel = null, defaultXbotName = 'Xbot';
 
   const robot = {
-    root: null, ready: false, modelName: 'Xbot', bones: {}, restPoseLocal: {}, boneCal: {}, hipsRestWorldY: 0.94, hipsRestOffsetX: 0, hipsRestOffsetZ: 0, ankleRestY: 0.08,
+    root: null, ready: false, modelName: 'Xbot', activeAIItem: null, isVsplatAI: false,
+    bones: {}, restPoseLocal: {}, boneCal: {}, hipsRestWorldY: 0.94, hipsRestOffsetX: 0, hipsRestOffsetZ: 0, ankleRestY: 0.08,
     spineLen: 0.44, shoulderHalfW: 0.18, footRestDir: new THREE.Vector3(0, -0.45, 0.89).normalize(),
     lengths: { lUpper: 0.28, lFore: 0.25, rUpper: 0.28, rFore: 0.25, lThigh: 0.42, lShin: 0.42, rThigh: 0.42, rShin: 0.42 },
     fingerBones: { left: {}, right: {} },
@@ -1223,7 +1224,6 @@
     }
   }
 
-  // Unrestricted open space: borders & invisible bounds do not trap or constrain the robot
   function getRoomBounds() {
     if (APP.ROOM_BOUNDS && Number.isFinite(APP.ROOM_BOUNDS.minX)) return APP.ROOM_BOUNDS;
     return { minX: -100.0, maxX: 100.0, minZ: -100.0, maxZ: 100.0 };
@@ -1286,7 +1286,7 @@
       let sc = Math.max(scoreNameMatch(q, o.id, extras), scoreNameMatch(q, o.name || '', extras));
       const b = geo?.bounds || APP.bvh?.getEntityBoundsWorld?.(o), wp = b ? new THREE.Vector3(b.center[0], b.center[1], b.center[2]) : getEntRoot(o).getWorldPosition(new THREE.Vector3());
       if (sc > 0 && opts.preferCloser) sc += Math.max(0, 4 - Math.hypot(wp.x - robot.worldPos.x, wp.z - robot.worldPos.z));
-      if (sc > bestScore) { bestScore = sc; best = { kind: o.grabbable === false ? 'static' : 'rigid', id: o.id, name: o.name || o.id, obj: o, worldPos: wp }; }
+      if (sc > bestScore) { bestScore = sc; best = { kind: o.grabbable === false ? 'static' : 'rigid', id: o.id, name: o.name || o.id, obj: ent, worldPos: wp }; }
     }
     if (bestScore >= 20) return best;
     if (opts.grabbableOnly) return resolveSceneTarget(rawQuery, { grabbableOnly: false, preferCloser: opts.preferCloser });
@@ -1295,7 +1295,7 @@
   function listAvailableTargetsSummary() { return getSceneRigidEntities().map((o) => `${o.name || o.id} (${o.id})`); }
 
   // ====================================================================
-  // 4. UNIVERSAL GLB/GLTF/VRM AVATAR LOADER
+  // 4. UNIVERSAL GLB/GLTF/VRM AVATAR LOADER + SINGLE AI BRAIN SWITCH
   // ====================================================================
   let activeBlobRobotUrl = null, fallbackGltfLoader = null;
   async function getRobustGltfLoader() {
@@ -1348,6 +1348,90 @@
     wrapper.updateMatrixWorld(true); return { wrapper, boneCount: boneList.length };
   }
 
+  function resetAIStateBeforeSwap() {
+    C.fn.releaseSide?.('left', false, false, true);
+    C.fn.releaseSide?.('right', false, false, true);
+    robot.attachments?.clear?.();
+    C.fn.clearHandleOverrides?.();
+    if (robot.mountTask) C.fn.dismount?.(false);
+    C.fn.releaseBarHang?.();
+    robot.walkTarget.active = false; robot.walkQueue = [];
+    robot.handTasks.left = null; robot.handTasks.right = null;
+    robot.bimanual.active = false; robot.pointTask = null;
+    robot.activePostureHold = false; robot.posture = 'standing';
+    robot.mode = 'idle';
+  }
+
+  // Give Gemini 4 Live AI Brain to ANY scene character (or null to restore Default Xbot)
+  function setActiveAICharacter(item = null) {
+    if (item && !item.object) return { ok: false, error: 'Invalid character item.' };
+    if (robot.activeAIItem === item) return { ok: true, model: robot.modelName };
+
+    resetAIStateBeforeSwap();
+    APP.setRobotPhysicsBodiesEnabled?.(false);
+
+    // Revert previous scene character back to non-AI IK/Anim mode
+    const prevItem = robot.activeAIItem;
+    if (prevItem) {
+      prevItem.isAICharacter = false;
+      APP.ik?.attachNonAICharacter?.(prevItem);
+    }
+
+    if (!item) {
+      robot.activeAIItem = null;
+      robot.isVsplatAI = false;
+      if (!defaultXbotModel) {
+        loadRobotModel();
+        return { ok: true, model: 'Xbot (Loading...)' };
+      }
+      APP.robotModel = defaultXbotModel;
+      defaultXbotModel.visible = botEnabled;
+      robot.modelName = defaultXbotName;
+      robot.root = null; robot.ready = false;
+      robot.worldPos.set(0.45, APP.getFloorYAt ? APP.getFloorYAt(0.45, -1.65) : 0, -1.65);
+      robot.bodyYaw = -0.25;
+      C.fn.initRobot?.(defaultXbotModel, null);
+      C.fn.relaxPose?.(true);
+      APP.appearance?.onRobotModelLoaded?.(defaultXbotModel);
+      if (C.fn.isLiveConnected?.()) C.fn.connectLive?.(!!APP.micActive);
+      return { ok: true, model: defaultXbotName };
+    }
+
+    // Hide default Xbot so ONLY ONE AI character exists in the scene
+    if (defaultXbotModel) defaultXbotModel.visible = false;
+
+    // Detach non-AI IK from the chosen character so there is ZERO double solving
+    APP.ik?.detachNonAICharacter?.(item);
+
+    item.isAICharacter = true;
+    robot.activeAIItem = item;
+    robot.isVsplatAI = (item.type === 'VSPLAT');
+    robot.modelName = item.name || 'Character';
+    APP.robotModel = item.object;
+
+    // Capture item's current world placement, calibrate in canonical space, then restore placement
+    const savedPos = item.object.position.clone();
+    const savedRot = item.object.rotation.clone();
+    const floorY = APP.getFloorYAt ? APP.getFloorYAt(savedPos.x, savedPos.z) : 0;
+    robot.worldPos.set(savedPos.x, Math.max(floorY, savedPos.y), savedPos.z);
+    robot.bodyYaw = savedRot.y;
+
+    item.object.position.set(0, 0, 0);
+    item.object.rotation.set(0, 0, 0);
+    item.object.updateMatrixWorld(true);
+
+    robot.root = null; robot.ready = false;
+    C.fn.initRobot?.(item.object, item);
+
+    item.object.position.copy(robot.worldPos);
+    item.object.rotation.set(savedRot.x, robot.bodyYaw, savedRot.z);
+    item.object.updateMatrixWorld(true);
+
+    C.fn.relaxPose?.(true);
+    if (C.fn.isLiveConnected?.()) C.fn.connectLive?.(!!APP.micActive);
+    return { ok: true, model: robot.modelName, isVsplat: robot.isVsplatAI };
+  }
+
   async function loadRobotModel(urlOrFile, label = '') {
     let source = urlOrFile;
     if (source && typeof source === 'object' && !(source instanceof Blob) && !(source instanceof ArrayBuffer)) { label = label || source.name || ''; source = source.file || source.blob || source.url || ''; }
@@ -1365,17 +1449,25 @@
       const rawModel = gltf?.scene || gltf?.scenes?.[0]; if (!rawModel) throw new Error('GLB contained no 3D scene.');
       const { wrapper, boneCount } = normalizeAvatarRootAndFacing(rawModel);
       if (boneCount < 6) APP.ui?.toast?.(`Warning: "${label || loadUrl}" has only ${boneCount} bones.`, 5000);
-      if (APP.robotModel) { if (APP.robotModel.parent) APP.robotModel.parent.remove(APP.robotModel); APP.disposeObject3D?.(APP.robotModel); }
+
+      // Revert any scene character that held the AI brain before equipping new default robot
+      if (robot.activeAIItem) {
+        const prevItem = robot.activeAIItem; robot.activeAIItem = null;
+        prevItem.isAICharacter = false; APP.ik?.attachNonAICharacter?.(prevItem);
+      }
+      if (defaultXbotModel) { if (defaultXbotModel.parent) defaultXbotModel.parent.remove(defaultXbotModel); APP.disposeObject3D?.(defaultXbotModel); }
       if (activeBlobRobotUrl) { try { URL.revokeObjectURL(activeBlobRobotUrl); } catch (_) {} activeBlobRobotUrl = null; }
+      defaultXbotModel = wrapper;
       APP.robotModel = wrapper; scene.add(wrapper);
       const shortName = label || (loadUrl === DEFAULT_XBOT_URL ? 'Xbot (Default)' : (loadUrl.split('/').pop().split('?')[0] || 'Custom Robot'));
-      robot.modelName = shortName;
+      defaultXbotName = shortName;
+      robot.modelName = shortName; robot.isVsplatAI = false;
       if (!isBlobOrFile && !isArrayBuf && loadUrl && !loadUrl.startsWith('blob:') && !loadUrl.startsWith('data:')) localStorage.setItem(ROBOT_URL_LS_KEY, loadUrl);
       robot.root = null; robot.ready = false; robot.idleLoadStarted = false; robot.defaultWalkLoadStarted = false;
       robot.attachments?.clear?.();
-      C.fn.initRobot?.(wrapper); C.fn.relaxPose?.(true); APP.appearance?.onRobotModelLoaded?.(wrapper);
+      C.fn.initRobot?.(wrapper, null); C.fn.relaxPose?.(true); APP.appearance?.onRobotModelLoaded?.(wrapper);
       const missingCore = ['hips', 'leftarm', 'leftforearm', 'rightarm', 'rightforearm', 'leftupleg', 'leftleg', 'rightupleg', 'rightleg'].filter((k) => !(robot.bones || {})[k]);
-      APP.ui?.toast?.(missingCore.length ? `Equipped ${shortName} (missing: ${missingCore.join(', ')})` : `Equipped & rigged: ${shortName}`,missingCore.length ? 4800 : 2400);
+      APP.ui?.toast?.(missingCore.length ? `Equipped ${shortName} (missing: ${missingCore.join(', ')})` : `Equipped & rigged: ${shortName}`, missingCore.length ? 4800 : 2400);
       return { ok: true, name: shortName, boneCount, missingCore };
     } catch (err) {
       console.error('[loadRobotModel]', err); APP.ui?.toast?.(`Robot load error: ${err?.message || err}`, 5500);
@@ -1393,7 +1485,7 @@
       modal.querySelector('#btn-close-robot-picker').onclick = () => modal.classList.remove('open');
     }
     const body = modal.querySelector('#robot-picker-body'), glbOptions = Array.from(APP.importedGLBs?.values?.() || []), handlesVis = C.fn.areHandlesVisible ? C.fn.areHandlesVisible() : false;
-    body.innerHTML = `<div style="font-size:12px;color:var(--muted);">Current Model: <strong style="color:var(--accent);">${robot.modelName}</strong> | Appearance: <strong style="color:var(--accent);">${APP.appearance?.getPreset?.() || 'normal'}</strong></div><div style="display:flex;gap:8px;flex-wrap:wrap;"><label class="btn active" style="cursor:pointer;">+ Choose Local .GLB/.GLTF<input id="rp-file-inp" type="file" accept=".glb,.gltf,.vrm" style="display:none;"></label><button class="btn" id="rp-xbot-btn">Reset to Xbot</button><button class="btn" id="rp-ik-btn">IK Handles: ${handlesVis ? 'ON' : 'OFF'}</button><button class="btn" id="rp-copy-btn">Copy Me: ${robot.copyTeacherActive ? 'ON' : 'OFF'}</button></div><div style="display:flex;gap:6px;"><input id="rp-url-inp" type="text" placeholder="Paste humanoid .glb URL..." style="flex:1;"><button class="btn active" id="rp-url-btn">Load URL</button></div><div style="font-size:12px;color:var(--muted);">Appearance Presets:</div><div style="display:flex;gap:6px;flex-wrap:wrap;" id="rp-app-btns"></div><div style="font-size:12px;color:var(--muted);">Repo / Imported .GLB Models:</div><div id="rp-glb-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;"></div>`;
+    body.innerHTML = `<div style="font-size:12px;color:var(--muted);">Active AI Body: <strong style="color:var(--accent);">${robot.modelName}</strong> | Appearance: <strong style="color:var(--accent);">${APP.appearance?.getPreset?.() || 'normal'}</strong></div><div style="display:flex;gap:8px;flex-wrap:wrap;"><label class="btn active" style="cursor:pointer;">+ Choose Local .GLB/.GLTF<input id="rp-file-inp" type="file" accept=".glb,.gltf,.vrm" style="display:none;"></label><button class="btn" id="rp-xbot-btn">Reset to Xbot</button><button class="btn" id="rp-ik-btn">IK Handles: ${handlesVis ? 'ON' : 'OFF'}</button><button class="btn" id="rp-copy-btn">Copy Me: ${robot.copyTeacherActive ? 'ON' : 'OFF'}</button></div><div style="display:flex;gap:6px;"><input id="rp-url-inp" type="text" placeholder="Paste humanoid .glb URL..." style="flex:1;"><button class="btn active" id="rp-url-btn">Load URL</button></div><div style="font-size:12px;color:var(--muted);">Appearance Presets:</div><div style="display:flex;gap:6px;flex-wrap:wrap;" id="rp-app-btns"></div><div style="font-size:12px;color:var(--muted);">Repo / Imported .GLB Models:</div><div id="rp-glb-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;"></div>`;
     const fileInp = body.querySelector('#rp-file-inp'); fileInp.onclick = () => { fileInp.value = ''; };
     fileInp.onchange = async (e) => { const f = e.target.files?.[0]; if (f) { const res = await loadRobotModel(f, f.name); if (res?.ok) modal.classList.remove('open'); } };
     body.querySelector('#rp-xbot-btn').onclick = async () => { localStorage.removeItem(ROBOT_URL_LS_KEY); await loadRobotModel(DEFAULT_XBOT_URL, 'Xbot (Default)'); modal.classList.remove('open'); };
@@ -1432,9 +1524,12 @@
   APP._botCore = C;
 
   APP.ik = {
-    initRobot: (m) => C.fn.initRobot?.(m), getRobotPos: () => robot.worldPos,
-    getBodyPartsWorld: () => C.fn.getBodyPartsWorld?.() || null, getRobotBodyCapsules: () => C.fn.getRobotBodyCapsules?.() || [],
-    isTargetObject: (ent) => isRobotTargetEntity(ent), isHandGraspingEntity: (ent) => isRobotTargetEntity(ent) || !!(ent?._robReleaseMs && performance.now() - ent._robReleaseMs < 240),
+    initRobot: (m, item) => C.fn.initRobot?.(m, item),
+    getRobotPos: () => robot.worldPos,
+    getBodyPartsWorld: () => C.fn.getBodyPartsWorld?.() || null,
+    getRobotBodyCapsules: () => C.fn.getRobotBodyCapsules?.() || [],
+    isTargetObject: (ent) => isRobotTargetEntity(ent),
+    isHandGraspingEntity: (ent) => isRobotTargetEntity(ent) || !!(ent?._robReleaseMs && performance.now() - ent._robReleaseMs < 240),
     isAttachedToRobot: (ent) => isAttachedToRobot(ent),
     attachEntityToBody: (ent, part = 'head') => C.fn.attachEntityToRobotBone?.(ent, part) || false,
     detachEntityFromBody: (ent) => C.fn.detachEntityFromRobot?.(ent) || false,
@@ -1448,6 +1543,8 @@
     worldToLocal: (wx, wy, wz) => { worldToRobotLocal(wx, wy, wz, _v2); return { left_m: Number(_v2.x.toFixed(2)), height_m: Number(_v2.y.toFixed(2)), forward_m: Number(_v2.z.toFixed(2)) }; },
     getEyeTransform: (outPos, outLookAt) => { if (!robot.ready || !robot.bones.head) return false; robot.bones.head.getWorldPosition(_v1); robot.bones.head.getWorldQuaternion(_eyeQuatTmp); _eyeFwdTmp.set(0, 0, 1).applyQuaternion(_eyeQuatTmp).normalize(); outPos.copy(_v1).addScaledVector(_eyeFwdTmp, 0.14); outPos.y += 0.05; outLookAt.copy(robot.lookTargetPos); return true; },
     setLookTarget: (t, f) => C.fn.setLookTarget?.(t, f),
+    setLookAtEnabled: (v) => C.fn.setLookAtEnabled?.(v),
+    isLookAtEnabled: () => C.fn.isLookAtEnabled?.() ?? true,
     setSpeaking: (sp, lvl) => { robot.isSpeaking = !!sp; robot.audioLevel = Number(lvl) || 0; },
     releaseHeldEntity: (e) => C.fn.releaseHeldEntity?.(e),
     collideVRHandWithRobot: (s, p, v) => {
@@ -1456,26 +1553,32 @@
       const spd = v ? Math.hypot(v.x || 0, v.y || 0, v.z || 0) : (hs?.smoothVel?.length() || 0);
       const isSoftOrGrab = !!(slot?.gripping || slot?.pinching || hs?.isPinching || robot.bodyGrabs?.[s] || robot.handshakeTask || spd < 1.25);
       if (isSoftOrGrab) {
-        // Prevent artificial floor slipping / force-field repulsion during normal touching, head rubbing, or grabbing hand
-        robot.phys.velX *= 0.12;
-        robot.phys.velZ *= 0.12;
-        robot.phys.pushAccumX = 0;
-        robot.phys.pushAccumZ = 0;
+        robot.phys.velX *= 0.12; robot.phys.velZ *= 0.12; robot.phys.pushAccumX = 0; robot.phys.pushAccumZ = 0;
         if (robot.touchState && robot.touchState.kind === 'shove' && spd < 1.35) {
           robot.touchState.kind = (hs?.handPoseLabel === 'point') ? 'poke' : 'pat';
           robot.touchState.semanticMeaning = (hs?.handPoseLabel === 'point') ? 'finger_poke' : 'gentle_pat';
         }
         if (robot.vrHandPushOut?.[s + 'Active']) {
-          if (robot.bodyGrabs?.[s] || slot?.gripping || slot?.pinching || hs?.isPinching || robot.handshakeTask) {
-            robot.vrHandPushOut[s + 'Active'] = false;
-            robot.vrHandPushOut[s].set(0, 0, 0);
-          } else if (robot.vrHandPushOut[s].length() > 0.010) {
-            robot.vrHandPushOut[s].setLength(0.010);
-          }
+          if (robot.bodyGrabs?.[s] || slot?.gripping || slot?.pinching || hs?.isPinching || robot.handshakeTask) { robot.vrHandPushOut[s + 'Active'] = false; robot.vrHandPushOut[s].set(0, 0, 0); }
+          else if (robot.vrHandPushOut[s].length() > 0.010) robot.vrHandPushOut[s].setLength(0.010);
         }
       }
       return res;
     },
+    // Multi-character Non-AI IK & Mesh-Contact Bridges (merged from Project 2 ik.js)
+    attachNonAICharacter: (item) => C.fn.attachNonAICharacter?.(item),
+    detachNonAICharacter: (item) => C.fn.detachNonAICharacter?.(item),
+    updateNonAICharacters: (dt) => C.fn.updateNonAICharacters?.(dt),
+    getAllCharacterCapsules: () => C.fn.getAllCharacterCapsules?.() || [],
+    collideNonAICharacterContact: (item, bone, pt, n, pen, vel, delta, dt) => C.fn.collideNonAICharacterContact?.(item, bone, pt, n, pen, vel, delta, dt),
+    collideVRHandWithCharacter: (item, part, pt, vel, delta, dt, n, pen) => C.fn.collideVRHandWithCharacter?.(item, part, pt, vel, delta, dt, n, pen),
+    beginMeshGrip: (item, bone, pt) => C.fn.beginMeshGrip?.(item, bone, pt) || null,
+    moveMeshGrip: (grip, pt, dt) => C.fn.moveMeshGrip?.(grip, pt, dt),
+    endMeshGrip: (grip) => C.fn.endMeshGrip?.(grip),
+    getGrabbedBoneWorldPos: (grip, out) => C.fn.getGrabbedBoneWorldPos?.(grip, out) || false,
+    retargetGltfClip: (item, srcRoot, clip, canonFn) => C.fn.retargetGltfClip?.(item, srcRoot, clip, canonFn),
+    sampleRetargetedClip: (clip, t) => C.fn.sampleRetargetedClip?.(clip, t),
+
     isActionBusy: () => C.fn.isActionBusy ? C.fn.isActionBusy() : false,
     onFbxCatalogReady: () => { robot.idleLoadStarted = false; robot.defaultWalkLoadStarted = false; C.fn.ensureIdleTracks?.(); C.fn.ensureDefaultWalkTracks?.(); C.fn.preloadKeyFbxAnimations?.(); },
     hangOnBar: (...a) => C.fn.hangOnBar?.(...a),
@@ -1528,7 +1631,7 @@
     getBehavioralCycle: () => embodiedSelf.behavioralCycle,
     setEmbodiedIntention: embodiedSetIntention,
     compensateEmbodiedReach,
-    getFacialState: () => ({ has_morphs: false, robot_gaze_only: true, gaze_yaw_offset: Number(facialState.gazeOffsetYaw.toFixed(3)), gaze_pitch_offset: Number(facialState.gazeOffsetPitch.toFixed(3)) }),
+    getFacialState: () => ({ has_morphs: !!C.fn.hasRobotFacialMorphs?.(), gaze_yaw_offset: Number(facialState.gazeOffsetYaw.toFixed(3)), gaze_pitch_offset: Number(facialState.gazeOffsetPitch.toFixed(3)) }),
     getSpatialMemory: () => ({ tracked_entities: spatialMemory.entities.size, recent_moved: spatialMemory.movedEvents.slice(-5) }),
     getStatus: () => {
       const hp = APP.headPos || _v1.set(0, 1.55, 0.2);
@@ -1540,14 +1643,10 @@
         body_yaw_deg: Math.round(THREE.MathUtils.radToDeg(robot.bodyYaw)), dist_to_user_m: dist, facing_user: Math.abs(angOff) <= 68,
         arm_max_reach_m: Number((robot.lengths.rUpper + robot.lengths.rFore).toFixed(2)),
         walking: robot.walkTarget.active, walk_style: robot.walkStyle?.name || 'normal',
-        airborne: !!(robot.jumpTask?.active || (robot.fallTask?.active && robot.fallTask.phase === 'falling') || robot.worldPos.y > 0.05),
-        falling: !!robot.fallTask?.active,
-        sparring: !!robot.sparring?.active,
-        sparring_phase: robot.sparring?.phase || 'guard',
-        posture: embodiedDeterminePosture(),
-        emotion: embodiedSelf.affect.emotionTag,
-        appearance: APP.appearance?.getPreset?.() || 'normal',
-        worn_items: embodiedSelf.body.wornItems,
+        airborne: !!(robot.jumpTask?.active || (robot.fallTask?.active && robot.fallTask.phase === 'falling') || (robot.worldPos.y - (APP.getFloorYAt ? APP.getFloorYAt(robot.worldPos.x, robot.worldPos.z) : 0)) > 0.05),
+        falling: !!robot.fallTask?.active, sparring: !!robot.sparring?.active, sparring_phase: robot.sparring?.phase || 'guard',
+        posture: embodiedDeterminePosture(), emotion: embodiedSelf.affect.emotionTag,
+        appearance: APP.appearance?.getPreset?.() || 'normal', worn_items: embodiedSelf.body.wornItems,
         anim_layer: { base: robot.animLayer.base?.name || null, overlay: robot.animLayer.overlay?.name || null, overlay_mask: robot.animLayer.overlay?.maskSummary || null, warping_active: !!robot.animLayer.warp?.active },
         mounted_on: robot.mountTask ? { id: robot.mountTask.id, style: robot.mountTask.style } : null,
         grabbed_by_user: robot.bodyGrabs.left?.part || robot.bodyGrabs.right?.part || null,
@@ -1557,8 +1656,7 @@
         holding_2h: heldName(robot.held.left.sharedObj || robot.held.right.sharedObj),
         looking_at: robot.lookTargetName, copy_me_active: robot.copyTeacherActive, handles_visible: C.fn.areHandlesVisible?.() ?? false,
         tactile_memory: { last_object_touched: (performance.now() - robot.tactile.lastTouchMs < 15000) ? robot.tactile.lastObjectTouched : null, last_body_touch_from_user: (performance.now() - robot.tactile.lastBodyTouchMs < 15000) ? robot.tactile.lastBodyPartTouched : null, touch_kind: robot.tactile.lastBodyTouchKind || null, touch_meaning: robot.touchState?.semanticMeaning || null },
-        embodied_self: getEmbodiedSelfSnapshot(),
-        my_body_parts: C.fn.getBodyPartsWorld?.() || null
+        embodied_self: getEmbodiedSelfSnapshot(), my_body_parts: C.fn.getBodyPartsWorld?.() || null
       };
     }
   };
@@ -1566,40 +1664,22 @@
   // ====================================================================
   // 6. SUPPORT-LOSS MONITOR, TOP-BAR BUTTON, UNIFIED PIPELINE & CLEANUP
   // ====================================================================
-  function checkMountSupportIntegrity(nowMs) {
+  function checkMountSupportIntegrity() {
     const mt = robot.mountTask;
     if (!mt || robot.mode !== 'mounted' || robot.fallTask?.active) return;
-    const ent = mt.ent, rootObj = getEntRoot(ent);
-    let lost = false;
-    if (!ent || !rootObj || !rootObj.parent || ent.isHeld) {
-      lost = true;
-    } else {
+    const ent = mt.ent, rootObj = getEntRoot(ent); let lost = false;
+    if (!ent || !rootObj || !rootObj.parent || ent.isHeld) lost = true;
+    else {
       const b = getEntityBoundsWorld(ent);
-      if (b) {
-        const supportRad = Math.max(0.24, Math.max(b.size[0], b.size[2]) * 0.50);
-        const shiftDist = Math.hypot(b.center[0] - mt.cx, b.center[2] - mt.cz);
-        const droppedY = (mt.initMaxY || b.maxY) - b.maxY;
-        if (shiftDist > supportRad || droppedY > 0.16) lost = true;
-      }
+      if (b && (Math.hypot(b.center[0] - mt.cx, b.center[2] - mt.cz) > Math.max(0.24, Math.max(b.size[0], b.size[2]) * 0.50) || ((mt.initMaxY || b.maxY) - b.maxY) > 0.16)) lost = true;
     }
     if (lost) {
       const seatY = mt.seatY || 0.50, wasSeated = mt.style !== 'stand';
-      robot.mountTask = null;
-      robot.activePostureHold = false;
-      robot.posture = 'falling';
-      setRobotMode('idle', 0.08);
-      robot.worldPos.y = Math.max(0.18, seatY - (wasSeated ? 0.24 : 0.02));
-      robot.fallTask.active = true;
-      robot.fallTask.phase = 'falling';
-      robot.fallTask.timer = 0;
-      robot.fallTask.velY = -0.20;
-      robot.fallTask.velX = 0;
-      robot.fallTask.velZ = 0;
-      robot.fallTask.wasSeated = wasSeated;
-      robot.fallTask.startCrouch = Math.max(0.25, robot.curHipCrouch || 0.45);
-      robot.fallTask.impactSquash = 0;
-      robot.fallTask.impactPitch = 0;
-      robot.fallTask.reason = 'support_removed';
+      robot.mountTask = null; robot.activePostureHold = false; robot.posture = 'falling'; setRobotMode('idle', 0.08);
+      robot.worldPos.y = Math.max((APP.getFloorYAt ? APP.getFloorYAt(robot.worldPos.x, robot.worldPos.z) : 0) + 0.18, seatY - (wasSeated ? 0.24 : 0.02));
+      robot.fallTask.active = true; robot.fallTask.phase = 'falling'; robot.fallTask.timer = 0; robot.fallTask.velY = -0.20; robot.fallTask.velX = 0; robot.fallTask.velZ = 0;
+      robot.fallTask.wasSeated = wasSeated; robot.fallTask.startCrouch = Math.max(0.25, robot.curHipCrouch || 0.45);
+      robot.fallTask.impactSquash = 0; robot.fallTask.impactPitch = 0; robot.fallTask.reason = 'support_removed';
       C.fn.onSupportLost?.('chair_or_support_removed');
       if (!robot.lookUserForced) C.fn.setLookTarget?.('teacher', false);
     }
@@ -1632,8 +1712,14 @@
     } else _ttsBargeFrames = 0;
     if (!APP.vrArms?.hasLoadedArms?.()) stepEntityRotations(safeDt);
     C.fn.observeUserHandsAndActivity?.(safeDt, nowMs);
+
+    const activeItem = robot.activeAIItem;
     if (robot.ready && botEnabled) {
-      checkMountSupportIntegrity(nowMs);
+      if (activeItem && APP.modes?.getEditMode?.() && APP.modes?.getSelectedItem?.() === activeItem) {
+        robot.worldPos.copy(activeItem.object.position);
+        robot.bodyYaw = activeItem.object.rotation.y;
+      }
+      checkMountSupportIntegrity();
       if (robot.bodyGrabs.left || robot.bodyGrabs.right || robot.handshakeTask || (robot.touchState?.active && robot.touchState.kind !== 'shove' && (nowMs - robot.touchState.lastTouchMs) < 1600)) {
         robot.phys.velX *= 0.25; robot.phys.velZ *= 0.25; robot.phys.pushAccumX = 0; robot.phys.pushAccumZ = 0;
       }
@@ -1643,8 +1729,17 @@
       C.fn.stepEmbodiedAutonomy?.(nowMs);
       C.fn.stepPhysicalInitiative?.(nowMs);
     }
+
     C.fn.updateIKFrame?.(safeDt, nowMs);
+
     if (robot.ready && botEnabled) {
+      if (activeItem) {
+        if (!(APP.modes?.getEditMode?.() && APP.modes?.getSelectedItem?.() === activeItem)) {
+          activeItem.object.position.set(robot.worldPos.x, robot.worldPos.y, robot.worldPos.z);
+          activeItem.object.rotation.y = robot.bodyYaw;
+          activeItem.object.updateMatrixWorld(true);
+        }
+      }
       updateEmbodiedSelf(safeDt, nowMs);
       APP.syncRobotPhysicsBodies?.(safeDt);
       APP.appearance?.update?.(safeDt, nowMs * 0.001);
@@ -1653,13 +1748,17 @@
   });
 
   const unsubEntityRegistered = APP.on?.('entity:registered', (ent) => {
-    if (ent) { if (!ent._spawnedMs) ent._spawnedMs = performance.now(); APP.bvh?.clearEntityCache?.(ent); clearFrameCaches(); }
+    if (ent) {
+      if (!ent._spawnedMs) ent._spawnedMs = performance.now();
+      APP.bvh?.clearEntityCache?.(ent); clearFrameCaches();
+      if (ent.classification === 'scene' || ent.classification === 'character' || ent.category === 'scene' || ent.category === 'character') return;
+    }
     if (botEnabled && robot.ready && ent) C.fn.onSceneEntitiesChanged?.('added', ent);
   });
   const unsubEntityRemoved = APP.on?.('entity:removed', (ent) => {
     clearFrameCaches();
     if (ent && isAttachedToRobot(ent)) C.fn.detachEntityFromRobot?.(ent);
-    if (botEnabled && robot.ready && ent) C.fn.onSceneEntitiesChanged?.('removed', ent);
+    if (botEnabled && robot.ready && ent && ent.classification !== 'scene' && ent.classification !== 'character') C.fn.onSceneEntitiesChanged?.('removed', ent);
   });
   const unsubBotToggle = APP.on?.('bot:toggle', () => setEnabled(!botEnabled));
   const unsubWeightChange = APP.on?.('instWeight:changed', (w) => { if (C.fn.isLiveConnected?.() && C.fn.getLivePureAIMode?.() !== (w <= 0)) C.fn.connectLive?.(!!APP.micActive); });
@@ -1675,7 +1774,9 @@
     partCleanups.clear();
     topBarRobotBtn?.remove(); document.getElementById('modal-robot-picker')?.remove();
     if (activeBlobRobotUrl) { try { URL.revokeObjectURL(activeBlobRobotUrl); } catch (_) {} activeBlobRobotUrl = null; }
-    if (APP.robotModel) { if (APP.robotModel.parent) APP.robotModel.parent.remove(APP.robotModel); APP.disposeObject3D?.(APP.robotModel); APP.robotModel = null; }
+    if (defaultXbotModel) { if (defaultXbotModel.parent) defaultXbotModel.parent.remove(defaultXbotModel); APP.disposeObject3D?.(defaultXbotModel); defaultXbotModel = null; }
+    if (robot.activeAIItem) { robot.activeAIItem.isAICharacter = false; robot.activeAIItem = null; }
+    APP.robotModel = null;
     APP.fbx?.clearSpawned?.(); delete APP.ik; delete APP._botCore;
   };
 
@@ -1685,19 +1786,25 @@
   };
 
   APP.bot = {
-    get name() { return personality.name; }, get root() { return APP.robotModel; },
+    get name() { return personality.name; },
+    get root() { return APP.robotModel; },
     get heldEntity() { const e = robot.held.left.obj || robot.held.right.obj || robot.held.left.sharedObj || null; return (e && isEntityHeldByRobot(e)) ? e : null; },
     set heldEntity(v) { if (!v) { C.fn.releaseSide?.('left', false, false); C.fn.releaseSide?.('right', false, false); } },
+    setActiveAICharacter,
+    getActiveAICharacter: () => robot.activeAIItem || null,
     loadRobotModel, openModelPicker: openRobotPickerModal, getSpatialAwareness: (...a) => C.fn.buildWorldPerceptionSnapshot?.(...a) || {},
     reloadPersonality: () => loadPersonalityFile(), notifySpeech: (t) => C.fn.notifySpeech?.(t), interruptSpeech: () => C.fn.interruptRobotSpeech?.(),
     onGenerationState: (active, worldPos) => { robot.generatingActive = !!active; if (worldPos) robot.generatingPos.copy(worldPos); else if (active && APP.getSpawnPosition) robot.generatingPos.copy(APP.getSpawnPosition(1.1, false)); },
     isEnabled: () => botEnabled, setEnabled, toggle: () => setEnabled(!botEnabled), registerTool: APP.registerBotTool, getActiveTools: (...a) => C.fn.getActiveBotTools?.(...a) || [],
     onEntityCreated: (ent) => {
-      if (!ent) return; ent._spawnedMs = performance.now(); embodiedSelf.intention.lastEnvironmentChangeMs = ent._spawnedMs;
+      if (!ent || ent.classification === 'scene' || ent.category === 'scene') return;
+      ent._spawnedMs = performance.now(); embodiedSelf.intention.lastEnvironmentChangeMs = ent._spawnedMs;
       embodiedSelf.affect.attention = Math.min(1, embodiedSelf.affect.attention + 0.25); embodiedSelf.affect.surprise = Math.min(1, embodiedSelf.affect.surprise + 0.28);
       embodiedSetIntention('notice_new_environment_entity', 0.84, 0.52, { targetId: ent.id });
       ensureEntityProps(ent); APP.lastEntityId = ent.id; APP.bvh?.clearEntityCache?.(ent); clearFrameCaches();
-      if (botEnabled && robot.ready) { const p = getEntityWorldCenter(ent, _v1); C.fn.registerAttentionInterest?.(ent.id, p, 0.90, 'new_entity', 4500); C.fn.setLookTarget?.(ent.id, false); C.fn.onSceneEntitiesChanged?.('added', ent); }
+      if (botEnabled && robot.ready && ent.classification !== 'character') {
+        const p = getEntityWorldCenter(ent, _v1); C.fn.registerAttentionInterest?.(ent.id, p, 0.90, 'new_entity', 4500); C.fn.setLookTarget?.(ent.id, false); C.fn.onSceneEntitiesChanged?.('added', ent);
+      }
     },
     getEmbodiedState: () => getEmbodiedSelfSnapshot(), getBehavioralCycle: () => embodiedSelf.behavioralCycle, setEmbodiedIntention: embodiedSetIntention, getLearnerState: () => learnerState,
     setLiveMic: (e) => C.fn.setLiveMic?.(e), connectLive: (e) => C.fn.connectLive?.(e), disconnectLive: () => C.fn.disconnectLive?.(), isLiveConnected: () => C.fn.isLiveConnected?.() ?? false,
@@ -1711,7 +1818,7 @@
     if (low.includes('load robot')) return await loadRobotModel(raw.replace(/.*load\s+robot\s*/i, '').trim() || DEFAULT_XBOT_URL);
     if (low.includes('ik handles')) { const v = APP.ik.setHandlesVisible(!low.includes('hide') && !low.includes('off')); APP.ui?.toast?.(`IK Handles: ${v ? 'ON' : 'OFF'}`); return { ok: true, visible: v }; }
     if (low.includes('copy me')) { robot.copyTeacherActive = !low.includes('off') && !low.includes('stop'); if (!robot.copyTeacherActive) APP.ik.relaxPose(); APP.ui?.toast?.(`Copy Me: ${robot.copyTeacherActive ? 'ON' : 'OFF'}`); return { ok: true }; }
-    if (low.includes('reset robot')) { robot.worldPos.set(0.45, 0, -1.65); robot.bodyYaw = -0.25; APP.ik.followUser(false); APP.ik.relaxPose(true); return { ok: true }; }
+    if (low.includes('reset robot')) { robot.worldPos.set(0.45, APP.getFloorYAt ? APP.getFloorYAt(0.45, -1.65) : 0, -1.65); robot.bodyYaw = -0.25; APP.ik.followUser(false); APP.ik.relaxPose(true); return { ok: true }; }
     if (low.includes('stop following')) { APP.ik.followUser(false); return { ok: true }; }
     if (low.includes('follow')) { APP.ik.followUser(true); return { ok: true }; }
     if (low.includes('spar') || low.includes('fight') || low.includes('box')) return APP.ik.setSparring?.(!low.includes('stop') && !low.includes('off'));
