@@ -466,7 +466,8 @@
     import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
     import { XREstimatedLight } from 'three/addons/webxr/XREstimatedLight.js';
     import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-    import { SparkRenderer, SplatMesh, dyno } from '@sparkjsdev/spark';
+    import * as SparkMod from '@sparkjsdev/spark';
+    const { SparkRenderer, SplatMesh, dyno } = SparkMod;
     import { VSplatLoader, SplatClipLoader } from '@viggle/splat-engine-three';
 
     // =========================================================================
@@ -620,7 +621,7 @@
 
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/libs/draco/gltf/');
-    const gltfLoader = new THREE.GLTFLoader ? new THREE.GLTFLoader() : new GLTFLoader();
+    const gltfLoader = new GLTFLoader();
     gltfLoader.setCrossOrigin('anonymous');
     gltfLoader.setDRACOLoader(dracoLoader);
     gltfLoader.setMeshoptDecoder(MeshoptDecoder);
@@ -3599,10 +3600,16 @@
       camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); applyDPR();
     });
 
-    await APP.loadAllModules();
-    APP.scanRepoAssets();
-    const srcParam = new URLSearchParams(location.search).get('src');
-    if (srcParam) loadSingleSource(srcParam, srcParam.split('/').pop() || 'scene.spz', false).catch(e => APP.ui.toast(e.message, 4500));
+    try {
+      await APP.loadAllModules();
+      APP.scanRepoAssets();
+      const srcParam = new URLSearchParams(location.search).get('src');
+      if (srcParam) loadSingleSource(srcParam, srcParam.split('/').pop() || 'scene.spz', false).catch(e => APP.ui.toast(e.message, 4500));
+    } catch (bootErr) {
+      console.error('[NexusXR Boot Error]', bootErr);
+      APP.ui.setStatus(`Boot error: ${bootErr.message}`, 'err');
+      APP.ui.toast(`Boot error: ${bootErr.message}`, 6000);
+    }
   </script>
 </body>
 </html>
