@@ -1342,8 +1342,11 @@
     skyDome.visible = is3DEnv || !(currentEnv === 'default' && inAR && !envTransition.active);
     arFloor.visible = (!is3DEnv && !is360 && currentEnv === 'default' && inAR);
 
-    const showStudio = !is3DEnv && currentEnv === 'default' && !inAR;
-    studioFloor.visible = showStudio; studioDeck.uniforms.uOpacity.value = showStudio ? progress : 0;
+    // Main/default VR mode: keep the world floor completely empty (no blue grid,
+    // no dark floor disc, and no studio deck shadow plane).
+    const showStudio = false;
+    studioFloor.visible = false;
+    studioDeck.uniforms.uOpacity.value = 0;
     const showMatrix = !is3DEnv && currentEnv === 'matrix_black';
     matrixFloor.visible = showMatrix; matrixDeck.uniforms.uOpacity.value = showMatrix ? progress : 0;
     const showTraining = !is3DEnv && currentEnv === 'training';
@@ -1351,7 +1354,7 @@
     setTrainingVisibility(showTraining);
 
     diag.reflectionActive = Boolean(realismEnabled && (showStudio || showMatrix || showTraining));
-    deckShadowFloor.visible = (showStudio || showMatrix || showTraining) && realismEnabled;
+    deckShadowFloor.visible = (showMatrix || showTraining) && realismEnabled;
     deckShadowMat.opacity = (showMatrix ? 0.52 : (showTraining ? 0.28 : 0.46)) * progress;
 
     const showLocalSmoke = smokeEnabled && realismEnabled && showMatrix && perfLevel < 2;
