@@ -704,7 +704,7 @@
     };
 
     (function normalizeAndInferRepo() {
-      const cleanSeg = (v) => String(v || '').trim().replace(/^https?:\/\/github\.com\/i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+      const cleanSeg = (v) => String(v || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
       const isGhPages = location.hostname.endsWith('.github.io');
       if (isGhPages) {
         const hostOwner = location.hostname.split('.')[0], parts = location.pathname.split('/').filter(Boolean);
