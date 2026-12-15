@@ -1,18 +1,18 @@
 
 
 # ======================================================================
-# toolbar.txt — Unified Kid-Friendly Toybox Toolbar (v5.0)
-#   - Single Unified Main Bar + Pop-Out Mini-Toolbar Above It
-#   - Zero Physics Conflict (Only Verlet Rope Physics; Rigidbodies in index.html)
-#   - Never Overwrites bot.txt APP.bvh
-#   - Default Brush: Polished Scratched Gold PBR (getDrawingGoldTextures)
-#   - 100% Compound Tube Colliders via APP.rebuildEntityPhysics
-#   - 3D Lower-Corner Grab Handles, VR Locomotion & Full GitHub .txt Editor
+# toolbar.txt — Unified Kid-Friendly Toybox Toolbar (Merged v6.0)
+#   - Project 1 Core: Toybox 2D/3D HUD, Multi-Brush 3D Drawing, Verlet Ropes,
+#     Compound Tube Colliders, VR Locomotion, & Full GitHub .txt Editor
+#   - Project 2 Merge: Selection & Classification (CHAR/OBJ/SCENE),
+#     Edit / IK / Anim Modes + Time Scrubbing, MP3 Audio, Lite Splat Params,
+#     & Single-AI Gemini 4 Live Brain Assignment to Any Character
+#   - Zero Physics Conflict & Zero Double Logic
 # ======================================================================
 
 @ability: toolbar_hud_and_github
 @autorun
-@desc: Unified Toybox Arabic Main Toolbar & Pop-out Mini-Toolbar with multi-brush 3D drawing (polished gold, rope, light, glass, dense smoke), compound physics syncing, pinch + index-finger tap, 3D corner board grabbing, VR locomotion, and GitHub .txt editor.
+@desc: Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with multi-brush 3D drawing, Edit/IK/Anim modes, entity classification, lite splat spawning, single-AI brain assignment, VR locomotion, and GitHub .txt editor.
 @match: toolbar | vr menu | spatial menu | github editor | edit scripts | open menu | draw tool | القائمة | محرر جيتهب | الشريط
 @code:
 (function () {
@@ -29,7 +29,322 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
   // ====================================================================
-  // 0. VR JOYSTICK LOCOMOTION, GRAB PUSH/PULL & STICKY-GRAB GUARD
+  // 0. SHARED STUDIO STATE (Selection, Modes, Time, Single-AI Brain, Lite Splat)
+  // ====================================================================
+  const LITE_SPLAT_OPTS = {
+    liteMode: true,
+    maxSplats: 120000,
+    halfPrecision: true,
+    sortThrottleMs: 80,
+    alphaCutoff: 0.04
+  };
+
+  const studioState = {
+    selectedEntity: null,
+    editMode: false,
+    ikMode: false,
+    animMode: false,
+    lookAtEnabled: true,
+    collisionsEnabled: true,
+    timeScope: 'selected', // 'selected' | 'all'
+    globalTimeScale: 1.0,
+    aiBrainEntity: null,   // null = default robot (Atlas), otherwise assigned character entity
+    aiBrainBackupBotEnabled: true
+  };
+
+  function getSelectableEntities() {
+    return (APP.entities || []).filter((e) => e && e.group?.parent && e.group.visible !== false && !e._drawingInProgress);
+  }
+
+  function getSelectedEntity() {
+    const list = getSelectableEntities();
+    if (studioState.selectedEntity && list.includes(studioState.selectedEntity)) {
+      return studioState.selectedEntity;
+    }
+    studioState.selectedEntity = list.length ? list[list.length - 1] : null;
+    return studioState.selectedEntity;
+  }
+
+  function selectEntity(ent) {
+    studioState.selectedEntity = ent || null;
+    APP.selectedEntity = studioState.selectedEntity;
+    APP.emit?.('entity:selected', studioState.selectedEntity);
+    syncState();
+    return studioState.selectedEntity;
+  }
+
+  function cycleSelectedEntity(dir = 1) {
+    const list = getSelectableEntities();
+    if (!list.length) return selectEntity(null);
+    const cur = getSelectedEntity();
+    const idx = cur ? list.indexOf(cur) : -1;
+    const nextIdx = idx === -1 ? 0 : (idx + dir + list.length) % list.length;
+    return selectEntity(list[nextIdx]);
+  }
+
+  function inferEntityClass(ent) {
+    if (!ent) return 'none';
+    if (ent.meta?.userClass) return ent.meta.userClass;
+    const cat = String(ent.category || '').toLowerCase();
+    const nm = String(ent.name || '').toLowerCase();
+    if (cat === 'character' || ent.ik || ent.meta?.isCharacter || /\b(char|avatar|human|person|bot|robot|npc)\b/.test(nm)) return 'character';
+    if (cat === 'scene' || cat === 'world_fx' || cat === 'splat_scene' || ent.meta?.isScene) return 'scene';
+    return 'object';
+  }
+
+  function cycleEntityClass(ent = getSelectedEntity()) {
+    if (!ent) return 'none';
+    const order = ['object', 'character', 'scene'];
+    const cur = inferEntityClass(ent);
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    ent.meta = ent.meta || {};
+    ent.meta.userClass = next;
+    if (next === 'scene') {
+      ent.meta.isStatic = true;
+      if (ent.physics) { ent.physics.gravity = false; }
+    } else if (next === 'character') {
+      ent.meta.isCharacter = true;
+    }
+    APP.ui?.toast?.(`التصنيف: ${next.toUpperCase()}`, 1600);
+    syncState();
+    return next;
+  }
+
+  function setEditMode(v) {
+    studioState.editMode = !!v;
+    if (studioState.editMode) {
+      studioState.ikMode = false;
+      studioState.animMode = false;
+      APP.ik?.setIKMode?.(false);
+    }
+    APP.editMode = studioState.editMode;
+    syncState();
+  }
+
+  function setIKMode(v) {
+    studioState.ikMode = !!v;
+    if (studioState.ikMode) {
+      studioState.editMode = false;
+      studioState.animMode = false;
+    }
+    APP.ik?.setIKMode?.(studioState.ikMode);
+    syncState();
+  }
+
+  function setAnimMode(v) {
+    studioState.animMode = !!v;
+    if (studioState.animMode) {
+      studioState.editMode = false;
+      studioState.ikMode = false;
+      APP.ik?.setIKMode?.(false);
+    }
+    syncState();
+  }
+
+  function setLookAtEnabled(v) {
+    studioState.lookAtEnabled = !!v;
+    APP.ik?.setLookAtEnabled?.(studioState.lookAtEnabled);
+    syncState();
+  }
+
+  function getActiveTimeScale() {
+    if (studioState.timeScope === 'selected') {
+      const sel = getSelectedEntity();
+      if (sel?.meta && typeof sel.meta.timeScale === 'number') return sel.meta.timeScale;
+    }
+    return studioState.globalTimeScale;
+  }
+
+  function setTimeScale(val) {
+    const clamped = clamp(Number(val) || 0, -2.0, 2.0);
+    if (studioState.timeScope === 'selected') {
+      const sel = getSelectedEntity();
+      if (sel) {
+        sel.meta = sel.meta || {};
+        sel.meta.timeScale = clamped;
+        if (sel.meta.mixer) sel.meta.mixer.timeScale = clamped;
+      }
+    } else {
+      studioState.globalTimeScale = clamped;
+      for (const ent of APP.entities || []) {
+        if (ent?.meta?.mixer) ent.meta.mixer.timeScale = clamped;
+      }
+    }
+    if (APP.chronos) APP.chronos.frozen = (clamped === 0);
+    syncState();
+  }
+
+  function cycleSelectedClip(dir = 1) {
+    const sel = getSelectedEntity();
+    const clips = sel?.meta?.clips || sel?.clips;
+    if (!sel || !Array.isArray(clips) || !clips.length) {
+      APP.ui?.toast?.('لا توجد حركات لهذا المجسم.', 1500);
+      return;
+    }
+    const cur = sel.meta.activeClipIdx || 0;
+    const next = (cur + dir + clips.length) % clips.length;
+    sel.meta.activeClipIdx = next;
+    if (sel.meta.mixer) {
+      sel.meta.mixer.stopAllAction();
+      const action = sel.meta.mixer.clipAction(clips[next]);
+      action.reset().play();
+      action.timeScale = getActiveTimeScale();
+    }
+    syncState();
+  }
+
+  function snapEntityToCenter(ent = getSelectedEntity()) {
+    if (!ent?.group) return;
+    const pos = APP.getSpawnPosition ? APP.getSpawnPosition(1.15, true) : new V3(0, 0, -1.15);
+    ent.group.position.set(pos.x, Math.max(0, pos.y), pos.z);
+    APP.syncEntityToCannonBody?.(ent, true);
+  }
+
+  function flipSelectedOrScene(ent = getSelectedEntity()) {
+    if (!ent?.group) return;
+    ent.group.rotation.y += Math.PI;
+    APP.syncEntityToCannonBody?.(ent, true);
+  }
+
+  function toggleFloorCollisions() {
+    studioState.collisionsEnabled = !studioState.collisionsEnabled;
+    const sel = getSelectedEntity();
+    if (sel?.physics) {
+      sel.physics.gravity = studioState.collisionsEnabled && !sel.meta?.isStatic;
+    }
+    APP.ui?.toast?.('الجاذبية / الأرضية: ' + (studioState.collisionsEnabled ? 'نعم' : 'لا'), 1400);
+    syncState();
+  }
+
+  // File Pickers for + Add Anim & + MP3
+  function ensureHiddenFileInput(id, accept, onFile) {
+    let inp = document.getElementById(id);
+    if (!inp) {
+      inp = document.createElement('input');
+      inp.id = id;
+      inp.type = 'file';
+      inp.accept = accept;
+      inp.style.display = 'none';
+      document.body.appendChild(inp);
+    }
+    inp.onchange = (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (f) onFile(f);
+    };
+    inp.click();
+  }
+
+  function triggerAddAnimForSelected() {
+    const sel = getSelectedEntity();
+    if (!sel) return APP.ui?.toast?.('اختر مجسماً أولاً.', 1600);
+    ensureHiddenFileInput('tb-hidden-anim-inp', '.glb,.gltf', (file) => {
+      const url = URL.createObjectURL(file);
+      APP.gltfLoader?.load(url, (gltf) => {
+        URL.revokeObjectURL(url);
+        const clips = gltf.animations || [];
+        if (!clips.length) return APP.ui?.toast?.('الملف لا يحتوي على حركات.', 2000);
+        sel.meta = sel.meta || {};
+        sel.meta.clips = [...(sel.meta.clips || []), ...clips];
+        if (!sel.meta.mixer) sel.meta.mixer = new THREE.AnimationMixer(sel.group);
+        sel.meta.activeClipIdx = sel.meta.clips.length - clips.length;
+        const act = sel.meta.mixer.clipAction(sel.meta.clips[sel.meta.activeClipIdx]);
+        act.reset().play();
+        APP.ui?.toast?.(`تمت إضافة ${clips.length} حركة إلى ${sel.name}`, 2200);
+        syncState();
+      });
+    });
+  }
+
+  function triggerAddAudioForSelected() {
+    const sel = getSelectedEntity();
+    if (!sel) return APP.ui?.toast?.('اختر مجسماً أولاً.', 1600);
+    ensureHiddenFileInput('tb-hidden-audio-inp', 'audio/*', (file) => {
+      const url = URL.createObjectURL(file);
+      if (sel.meta?.audio?.el) {
+        try { sel.meta.audio.el.pause(); URL.revokeObjectURL(sel.meta.audio.url); } catch (_) {}
+      }
+      const el = new Audio(url);
+      el.loop = true;
+      sel.meta = sel.meta || {};
+      sel.meta.audio = { el, url, name: file.name, playing: false };
+      el.play().then(() => {
+        sel.meta.audio.playing = true;
+        syncState();
+      }).catch(() => {});
+      APP.ui?.toast?.(`تم ربط الصوت ${file.name} بالمجسم`, 2000);
+      syncState();
+    });
+  }
+
+  function toggleSelectedAudio() {
+    const sel = getSelectedEntity();
+    const aud = sel?.meta?.audio;
+    if (!aud?.el) return APP.ui?.toast?.('لا يوجد ملف صوت مرتبط.', 1500);
+    if (aud.el.paused) {
+      aud.el.play().catch(() => {});
+      aud.playing = true;
+    } else {
+      aud.el.pause();
+      aud.playing = false;
+    }
+    syncState();
+  }
+
+  // Single-AI Brain Assignment (Only ONE AI active in the scene: Robot OR Selected Character)
+  function assignAIBrainToEntity(targetEnt) {
+    if (targetEnt && inferEntityClass(targetEnt) !== 'character') {
+      targetEnt.meta = targetEnt.meta || {};
+      targetEnt.meta.userClass = 'character';
+    }
+
+    if (!targetEnt || studioState.aiBrainEntity === targetEnt) {
+      // Restore default robot brain
+      studioState.aiBrainEntity = null;
+      APP.activeAIEntity = null;
+      if (APP.bot) {
+        if (typeof APP.bot.setBrainHost === 'function') APP.bot.setBrainHost(null);
+        if (typeof APP.bot.setEnabled === 'function' && !APP.bot.isEnabled?.()) {
+          APP.bot.setEnabled(true);
+        }
+      }
+      APP.emit?.('ai:brain_assigned', { host: 'robot', entity: null });
+      APP.ui?.toast?.('🧠 تم إرجاع عقل Gemini Live إلى أطلس (الروبوت).', 2500);
+      syncState();
+      return null;
+    }
+
+    // Transfer single AI brain to selected character & silence default robot
+    studioState.aiBrainEntity = targetEnt;
+    APP.activeAIEntity = targetEnt;
+    if (APP.bot) {
+      if (typeof APP.bot.setBrainHost === 'function') {
+        APP.bot.setBrainHost(targetEnt);
+      } else {
+        // Ensure only ONE AI exists in the scene
+        if (typeof APP.bot.setEnabled === 'function' && APP.bot.isEnabled?.()) {
+          APP.bot.setEnabled(false);
+        }
+      }
+    }
+    APP.emit?.('ai:brain_assigned', { host: 'character', entity: targetEnt });
+    APP.ui?.toast?.(`🧠 تم نقل عقل Gemini Live إلى "${targetEnt.name}" (ذكاء واحد فقط في المشهد).`, 2800);
+    syncState();
+    return targetEnt;
+  }
+
+  async function toggleXRMode(reason = 'toolbar') {
+    if (typeof APP.toggleXRMode === 'function') {
+      await APP.toggleXRMode(reason);
+      return;
+    }
+    const nextMode = APP.isAR ? 'vr' : 'ar';
+    const btn = document.getElementById(nextMode === 'ar' ? 'btn-enter-ar' : 'btn-enter-vr');
+    if (btn) btn.click();
+  }
+
+  // ====================================================================
+  // 1. VR JOYSTICK LOCOMOTION, GRAB PUSH/PULL & STICKY-GRAB GUARD
   // ====================================================================
   const rawInputState = new Map();
   const releasedFrames = new Map();
@@ -106,7 +421,7 @@
     return null;
   }
 
-  function stepJoystickLocomotionAndGrabPush(dt) {
+  function stepJoystickLocomotionAndGrabPush(dt, blockLocomotion = false) {
     const safeDt = Math.min(0.05, Math.max(0.004, dt || 0.016));
     const hands = APP.hands || {};
     const rig = ensureXRRig();
@@ -144,7 +459,7 @@
         continue;
       }
 
-      if (!isInVR && !rig) continue;
+      if (blockLocomotion || (!isInVR && !rig)) continue;
       const lowKey = key.toLowerCase();
       if (lowKey.includes('left')) {
         walkStrafeInput += ax.x;
@@ -155,7 +470,7 @@
       }
     }
 
-    if (rig && (Math.abs(walkForwardInput) > 0 || Math.abs(walkStrafeInput) > 0)) {
+    if (rig && !blockLocomotion && (Math.abs(walkForwardInput) > 0 || Math.abs(walkStrafeInput) > 0)) {
       const hf = new V3(0, 0, -1);
       if (APP.headFwd && APP.headFwd.lengthSq() > 0.01) hf.copy(APP.headFwd);
       else if (APP.camera) APP.camera.getWorldDirection(hf);
@@ -169,7 +484,7 @@
       movedOrTurned = true;
     }
 
-    if (rig && Math.abs(turnYawInput) > 0) {
+    if (rig && !blockLocomotion && Math.abs(turnYawInput) > 0) {
       const yawDelta = turnYawInput * 1.9 * safeDt;
       const hp = new V3();
       if (APP.headPos && isFinite(APP.headPos.x)) hp.copy(APP.headPos);
@@ -267,8 +582,7 @@
   }
 
   // ====================================================================
-  // 1. PROCEDURAL PBR BRUSH TEXTURES, POOLED LIGHTS & SHARED MATERIALS
-  //    Default Brush: Polished Gold with Scratches (getDrawingGoldTextures)
+  // 2. PROCEDURAL PBR BRUSH TEXTURES, POOLED LIGHTS & SHARED MATERIALS
   // ====================================================================
   const DRAW_COLORS = ['#ffd76a', '#34d399', '#38bdf8', '#fb7185', '#fb923c', '#c084fc'];
   const BRUSH_STYLES = [
@@ -291,15 +605,8 @@
     const mCan = document.createElement('canvas');
     cCan.width = cCan.height = bCan.width = bCan.height = rCan.width = rCan.height = mCan.width = mCan.height = size;
 
-    const cCtx = cCan.getContext('2d');
-    const bCtx = bCan.getContext('2d');
-    const rCtx = rCan.getContext('2d');
-    const mCtx = mCan.getContext('2d');
-
-    const cImg = cCtx.createImageData(size, size);
-    const bImg = bCtx.createImageData(size, size);
-    const rImg = rCtx.createImageData(size, size);
-    const mImg = mCtx.createImageData(size, size);
+    const cCtx = cCan.getContext('2d'), bCtx = bCan.getContext('2d'), rCtx = rCan.getContext('2d'), mCtx = mCan.getContext('2d');
+    const cImg = cCtx.createImageData(size, size), bImg = bCtx.createImageData(size, size), rImg = rCtx.createImageData(size, size), mImg = mCtx.createImageData(size, size);
 
     let seed = 0x7a9b35d1;
     const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -308,89 +615,61 @@
       const brushRow = Math.sin(y * 1.45) * 4.0 + Math.sin(y * 3.8) * 2.4;
       const rowOff = y * size;
       for (let x = 0; x < size; x++) {
-        const idx = rowOff + x;
-        const i = idx * 4;
+        const i = (rowOff + x) * 4;
         const fine = rand() - 0.5;
         const brushed = brushRow + Math.sin(x * 0.14 + y * 0.65) * 3.5 + fine * 8.0;
         const patina = Math.sin(x * 0.065) * Math.cos(y * 0.075) * 8.0;
 
-        const goldR = clamp(250 + brushed * 0.45 + patina * 0.35, 224, 255);
-        const goldG = clamp(206 + brushed * 0.65 + patina * 0.55, 174, 232);
-        const goldB = clamp(88 + brushed * 0.40 + patina * 0.45, 58, 132);
-
-        cImg.data[i]     = Math.round(goldR);
-        cImg.data[i + 1] = Math.round(goldG);
-        cImg.data[i + 2] = Math.round(goldB);
+        cImg.data[i]     = Math.round(clamp(250 + brushed * 0.45 + patina * 0.35, 224, 255));
+        cImg.data[i + 1] = Math.round(clamp(206 + brushed * 0.65 + patina * 0.55, 174, 232));
+        cImg.data[i + 2] = Math.round(clamp(88 + brushed * 0.40 + patina * 0.45, 58, 132));
         cImg.data[i + 3] = 255;
 
         const microPit = Math.max(0, Math.sin(x * 1.12 + y * 0.77) * Math.sin(y * 1.38 - x * 0.58) - 0.68) * 2.8;
         const bumpVal = Math.round(clamp(134 + brushed * 1.6 - microPit * 38 + fine * 16, 20, 245));
-        bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bumpVal;
-        bImg.data[i + 3] = 255;
+        bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bumpVal; bImg.data[i + 3] = 255;
 
         const roughVal = Math.round(clamp(54 + microPit * 65 + Math.abs(fine) * 26 - brushed * 0.5, 36, 165));
-        rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = roughVal;
-        rImg.data[i + 3] = 255;
+        rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = roughVal; rImg.data[i + 3] = 255;
 
         const metVal = Math.round(clamp(242 - microPit * 32 + fine * 8, 185, 252));
-        mImg.data[i] = mImg.data[i + 1] = mImg.data[i + 2] = metVal;
-        mImg.data[i + 3] = 255;
+        mImg.data[i] = mImg.data[i + 1] = mImg.data[i + 2] = metVal; mImg.data[i + 3] = 255;
       }
     }
 
-    cCtx.putImageData(cImg, 0, 0);
-    bCtx.putImageData(bImg, 0, 0);
-    rCtx.putImageData(rImg, 0, 0);
-    mCtx.putImageData(mImg, 0, 0);
+    cCtx.putImageData(cImg, 0, 0); bCtx.putImageData(bImg, 0, 0); rCtx.putImageData(rImg, 0, 0); mCtx.putImageData(mImg, 0, 0);
 
-    // Realistic crisp metallic scratches & brushed scuffs on the polished gold
     for (let i = 0; i < 190; i++) {
       const x = rand() * size, y = rand() * size;
       const ang = (rand() - 0.5) * 0.55 + (rand() > 0.72 ? (rand() - 0.5) * 2.1 : 0);
       const len = 5 + rand() * 28;
       const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
 
-      // Scratch highlight + subtle groove in color
       cCtx.strokeStyle = rand() > 0.35 ? 'rgba(255,244,195,0.65)' : 'rgba(182,132,38,0.55)';
       cCtx.lineWidth = 0.6 + rand() * 0.9;
       cCtx.beginPath(); cCtx.moveTo(x, y); cCtx.lineTo(x2, y2); cCtx.stroke();
 
-      // Deep scratch groove + raised edge in bumpMap
-      bCtx.strokeStyle = 'rgba(16,16,16,0.92)';
-      bCtx.lineWidth = 1.1 + rand() * 0.85;
+      bCtx.strokeStyle = 'rgba(16,16,16,0.92)'; bCtx.lineWidth = 1.1 + rand() * 0.85;
       bCtx.beginPath(); bCtx.moveTo(x, y); bCtx.lineTo(x2, y2); bCtx.stroke();
-
-      bCtx.strokeStyle = 'rgba(255,255,255,0.82)';
-      bCtx.lineWidth = 0.7;
+      bCtx.strokeStyle = 'rgba(255,255,255,0.82)'; bCtx.lineWidth = 0.7;
       bCtx.beginPath(); bCtx.moveTo(x, y + 1.1); bCtx.lineTo(x2, y2 + 1.1); bCtx.stroke();
 
-      // Scratches catch light with slightly higher roughness
-      rCtx.strokeStyle = 'rgba(175,175,175,0.72)';
-      rCtx.lineWidth = 1.0;
+      rCtx.strokeStyle = 'rgba(175,175,175,0.72)'; rCtx.lineWidth = 1.0;
       rCtx.beginPath(); rCtx.moveTo(x, y); rCtx.lineTo(x2, y2); rCtx.stroke();
 
-      mCtx.strokeStyle = 'rgba(205,205,205,0.65)';
-      mCtx.lineWidth = 0.9;
+      mCtx.strokeStyle = 'rgba(205,205,205,0.65)'; mCtx.lineWidth = 0.9;
       mCtx.beginPath(); mCtx.moveTo(x, y); mCtx.lineTo(x2, y2); mCtx.stroke();
     }
 
     const mkTex = (canvas, isSRGB) => {
       const t = new THREE.CanvasTexture(canvas);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.generateMipmaps = true;
-      t.minFilter = THREE.LinearMipmapLinearFilter;
-      t.magFilter = THREE.LinearFilter;
+      t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
       t.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.needsUpdate = true;
       return t;
     };
-
-    DRAW_GOLD_TEXTURES = {
-      map: mkTex(cCan, true),
-      bump: mkTex(bCan, false),
-      rough: mkTex(rCan, false),
-      metal: mkTex(mCan, false)
-    };
+    DRAW_GOLD_TEXTURES = { map: mkTex(cCan, true), bump: mkTex(bCan, false), rough: mkTex(rCan, false), metal: mkTex(mCan, false) };
     return DRAW_GOLD_TEXTURES;
   }
 
@@ -398,48 +677,32 @@
   function getDrawingRopeTextures() {
     if (DRAW_ROPE_TEXTURES) return DRAW_ROPE_TEXTURES;
     const size = 192;
-    const cCan = document.createElement('canvas');
-    const bCan = document.createElement('canvas');
+    const cCan = document.createElement('canvas'), bCan = document.createElement('canvas');
     cCan.width = cCan.height = bCan.width = bCan.height = size;
     const cCtx = cCan.getContext('2d'), bCtx = bCan.getContext('2d');
     const cImg = cCtx.createImageData(size, size), bImg = bCtx.createImageData(size, size);
-
     let seed = 0x1a2b3c4d;
     const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const i = (y * size + x) * 4;
-        const u = x / size, v = y / size;
-        const strandPhase = (u * 3.0 + v * 3.0) * Math.PI * 2;
-        const strandCrest = Math.pow(0.5 + 0.5 * Math.sin(strandPhase), 0.7);
+        const i = (y * size + x) * 4, u = x / size, v = y / size;
+        const strandCrest = Math.pow(0.5 + 0.5 * Math.sin((u * 3.0 + v * 3.0) * Math.PI * 2), 0.7);
         const subYarn = 0.5 + 0.5 * Math.sin((u * 18.0 - v * 6.0) * Math.PI * 2);
         const fuzz = (rand() - 0.5) * 22;
-
         const baseShade = 108 + strandCrest * 98 + subYarn * 24 + fuzz;
-        cImg.data[i]     = Math.round(clamp(baseShade * 1.06, 40, 245));
+        cImg.data[i] = Math.round(clamp(baseShade * 1.06, 40, 245));
         cImg.data[i + 1] = Math.round(clamp(baseShade * 0.87, 30, 215));
         cImg.data[i + 2] = Math.round(clamp(baseShade * 0.58, 20, 165));
         cImg.data[i + 3] = 255;
-
-        const bumpVal = Math.round(clamp(40 + strandCrest * 170 + subYarn * 32 + fuzz, 0, 255));
-        bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = bumpVal;
+        bImg.data[i] = bImg.data[i + 1] = bImg.data[i + 2] = Math.round(clamp(40 + strandCrest * 170 + subYarn * 32 + fuzz, 0, 255));
         bImg.data[i + 3] = 255;
       }
     }
-    cCtx.putImageData(cImg, 0, 0);
-    bCtx.putImageData(bImg, 0, 0);
-
-    const map = new THREE.CanvasTexture(cCan);
-    const bump = new THREE.CanvasTexture(bCan);
-    for (const t of [map, bump]) {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.generateMipmaps = true;
-      t.minFilter = THREE.LinearMipmapLinearFilter;
-      t.needsUpdate = true;
-    }
-    map.colorSpace = THREE.SRGBColorSpace;
-    bump.colorSpace = THREE.NoColorSpace;
+    cCtx.putImageData(cImg, 0, 0); bCtx.putImageData(bImg, 0, 0);
+    const map = new THREE.CanvasTexture(cCan), bump = new THREE.CanvasTexture(bCan);
+    for (const t of [map, bump]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; }
+    map.colorSpace = THREE.SRGBColorSpace; bump.colorSpace = THREE.NoColorSpace;
     DRAW_ROPE_TEXTURES = { map, bump };
     return DRAW_ROPE_TEXTURES;
   }
@@ -447,30 +710,20 @@
   let SMOKE_PUFF_TEX = null;
   function getSmokePuffTexture() {
     if (SMOKE_PUFF_TEX) return SMOKE_PUFF_TEX;
-    const size = 128;
-    const cv = document.createElement('canvas');
+    const size = 128, cv = document.createElement('canvas');
     cv.width = cv.height = size;
     const ctx = cv.getContext('2d');
-    ctx.clearRect(0, 0, size, size);
-
-    const blobs = [
-      [64, 64, 54, 0.55],
-      [50, 56, 36, 0.35],
-      [78, 58, 34, 0.32],
-      [62, 76, 34, 0.30]
-    ];
-    for (const [bx, by, br, alpha] of blobs) {
-      const g = ctx.createRadialGradient(bx, by, 2, bx, by, br);
-      g.addColorStop(0, `rgba(255,255,255,${alpha})`);
-      g.addColorStop(0.45, `rgba(230,236,245,${alpha * 0.65})`);
-      g.addColorStop(1, 'rgba(200,210,225,0)');
-      ctx.fillStyle = g;
+    for (const [bx, by, br, alpha] of [[64, 64, 54, 0.55], [50, 56, 36, 0.35], [78, 58, 34, 0.32], [62, 76, 34, 0.30]]) {
+      const gr = ctx.createRadialGradient(bx, by, 2, bx, by, br);
+      gr.addColorStop(0, `rgba(255,255,255,${alpha})`);
+      gr.addColorStop(0.45, `rgba(230,236,245,${alpha * 0.65})`);
+      gr.addColorStop(1, 'rgba(200,210,225,0)');
+      ctx.fillStyle = gr;
       ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
     }
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    SMOKE_PUFF_TEX = tex;
-    return tex;
+    SMOKE_PUFF_TEX = new THREE.CanvasTexture(cv);
+    SMOKE_PUFF_TEX.colorSpace = THREE.SRGBColorSpace;
+    return SMOKE_PUFF_TEX;
   }
 
   function makeGlassRimMaterial(tintHex) {
@@ -486,10 +739,7 @@
     const uv = geo?.attributes?.uv;
     if (!uv) return;
     const arr = uv.array;
-    for (let i = 0; i < arr.length; i += 2) {
-      arr[i] *= repU;
-      arr[i + 1] *= repV;
-    }
+    for (let i = 0; i < arr.length; i += 2) { arr[i] *= repU; arr[i + 1] *= repV; }
     uv.needsUpdate = true;
   }
 
@@ -507,152 +757,60 @@
     ensureLightPool();
     const free = LIGHT_POOL.find((l) => !l.userData.inUse);
     if (!free) return null;
-    free.userData.inUse = true;
-    free.color.copy(colorObj);
-    free.intensity = 1.35;
+    free.userData.inUse = true; free.color.copy(colorObj); free.intensity = 1.35;
     return free;
   }
   function releasePooledLight(pl) {
     if (!pl) return;
-    pl.intensity = 0;
-    pl.userData.inUse = false;
+    pl.intensity = 0; pl.userData.inUse = false;
   }
 
   function buildStrokeVisuals(style, hexColor, radius) {
-    const grp = new THREE.Group();
-    const colorObj = new THREE.Color(hexColor);
-    const disposables = [];
-    let mat = null;
-    let mesh = null;
-    let secondaryMesh = null;
-    let pooledLight = null;
+    const grp = new THREE.Group(), colorObj = new THREE.Color(hexColor), disposables = [];
+    let mat = null, mesh = null, secondaryMesh = null, pooledLight = null;
 
     if (style === 'metal') {
       const base = getDrawingGoldTextures();
-      const isDefaultGold = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase();
-      const tint = isDefaultGold ? new THREE.Color(0xffffff) : new THREE.Color(0xffffff).lerp(colorObj, 0.62);
-
-      mat = new THREE.MeshPhysicalMaterial({
-        color: tint,
-        map: base.map,
-        bumpMap: base.bump,
-        bumpScale: 0.014,
-        roughnessMap: base.rough,
-        roughness: 1.0,
-        metalnessMap: base.metal,
-        metalness: 0.92,
-        clearcoat: 0.28,
-        clearcoatRoughness: 0.18,
-        envMapIntensity: 1.75
-      });
-      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
-      mesh.visible = false;
-      mesh.castShadow = true; mesh.receiveShadow = true;
-      grp.add(mesh);
-      disposables.push(mat);
+      const tint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xffffff) : new THREE.Color(0xffffff).lerp(colorObj, 0.62);
+      mat = new THREE.MeshPhysicalMaterial({ color: tint, map: base.map, bumpMap: base.bump, bumpScale: 0.014, roughnessMap: base.rough, roughness: 1.0, metalnessMap: base.metal, metalness: 0.92, clearcoat: 0.28, clearcoatRoughness: 0.18, envMapIntensity: 1.75 });
+      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; mesh.castShadow = true; mesh.receiveShadow = true;
+      grp.add(mesh); disposables.push(mat);
     } else if (style === 'rope') {
       const base = getDrawingRopeTextures();
-      const isNeutral = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase();
-      const tint = isNeutral ? new THREE.Color(0xf6efe4) : new THREE.Color(0xf6efe4).lerp(colorObj, 0.45);
-      mat = new THREE.MeshPhysicalMaterial({
-        color: tint,
-        map: base.map,
-        bumpMap: base.bump,
-        bumpScale: 0.016,
-        roughness: 0.90,
-        metalness: 0.0,
-        sheen: 0.65,
-        sheenRoughness: 0.85,
-        sheenColor: new THREE.Color(0xfff5e4)
-      });
-      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
-      mesh.visible = false;
-      mesh.castShadow = true; mesh.receiveShadow = true;
-      grp.add(mesh);
-      disposables.push(mat);
+      const tint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xf6efe4) : new THREE.Color(0xf6efe4).lerp(colorObj, 0.45);
+      mat = new THREE.MeshPhysicalMaterial({ color: tint, map: base.map, bumpMap: base.bump, bumpScale: 0.016, roughness: 0.90, metalness: 0.0, sheen: 0.65, sheenRoughness: 0.85, sheenColor: new THREE.Color(0xfff5e4) });
+      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; mesh.castShadow = true; mesh.receiveShadow = true;
+      grp.add(mesh); disposables.push(mat);
     } else if (style === 'light') {
       const coreColor = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xffdf70) : colorObj;
-      mat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        emissive: coreColor,
-        emissiveIntensity: 2.6,
-        roughness: 0.14,
-        metalness: 0.05,
-        toneMapped: false
-      });
-      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
-      mesh.visible = false;
-      grp.add(mesh);
-
-      const haloMat = new THREE.MeshBasicMaterial({
-        color: coreColor,
-        transparent: true,
-        opacity: 0.26,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      });
-      secondaryMesh = new THREE.Mesh(new THREE.BufferGeometry(), haloMat);
-      secondaryMesh.visible = false;
-      grp.add(secondaryMesh);
-
+      mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: coreColor, emissiveIntensity: 2.6, roughness: 0.14, metalness: 0.05, toneMapped: false });
+      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; grp.add(mesh);
+      const haloMat = new THREE.MeshBasicMaterial({ color: coreColor, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false });
+      secondaryMesh = new THREE.Mesh(new THREE.BufferGeometry(), haloMat); secondaryMesh.visible = false; grp.add(secondaryMesh);
       pooledLight = acquirePooledLight(coreColor);
       disposables.push(mat, haloMat);
     } else if (style === 'glass') {
       const glassTint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xdcf5ff) : colorObj;
-      mat = new THREE.MeshPhysicalMaterial({
-        color: glassTint,
-        transparent: true,
-        opacity: 0.36,
-        roughness: 0.04,
-        metalness: 0.06,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        ior: 1.52,
-        reflectivity: 1.0,
-        envMapIntensity: 2.3,
-        depthWrite: false
-      });
-      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
-      mesh.visible = false;
-      mesh.renderOrder = 4;
-      grp.add(mesh);
-
+      mat = new THREE.MeshPhysicalMaterial({ color: glassTint, transparent: true, opacity: 0.36, roughness: 0.04, metalness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.02, ior: 1.52, reflectivity: 1.0, envMapIntensity: 2.3, depthWrite: false });
+      mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; mesh.renderOrder = 4; grp.add(mesh);
       const rimMat = makeGlassRimMaterial(glassTint);
-      secondaryMesh = new THREE.Mesh(new THREE.BufferGeometry(), rimMat);
-      secondaryMesh.visible = false;
-      secondaryMesh.renderOrder = 5;
-      grp.add(secondaryMesh);
+      secondaryMesh = new THREE.Mesh(new THREE.BufferGeometry(), rimMat); secondaryMesh.visible = false; secondaryMesh.renderOrder = 5; grp.add(secondaryMesh);
       disposables.push(mat, rimMat);
     } else if (style === 'smoke') {
       const puffTex = getSmokePuffTexture();
       const smokeCol = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xdbe3ec) : colorObj.clone().lerp(new THREE.Color(0xdbe3ec), 0.45);
-      const maxPuffs = 900;
       const geo = new THREE.BufferGeometry();
-      const positions = new Float32Array(maxPuffs * 3);
-      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(900 * 3), 3));
       geo.setDrawRange(0, 0);
-
-      mat = new THREE.PointsMaterial({
-        color: smokeCol,
-        map: puffTex,
-        size: Math.max(0.055, radius * 5.2),
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: 0.68,
-        depthWrite: false
-      });
-      mesh = new THREE.Points(geo, mat);
-      mesh.frustumCulled = false;
-      mesh.renderOrder = 6;
-      grp.add(mesh);
+      mat = new THREE.PointsMaterial({ color: smokeCol, map: puffTex, size: Math.max(0.055, radius * 5.2), sizeAttenuation: true, transparent: true, opacity: 0.68, depthWrite: false });
+      mesh = new THREE.Points(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 6; grp.add(mesh);
       disposables.push(mat);
     }
-
     return { grp, mesh, secondaryMesh, mat, pooledLight, disposables };
   }
 
   // ====================================================================
-  // 2. VERLET ROPE SOFT-BODY ONLY (Rigidbodies handled by index.html cannon-es)
+  // 3. VERLET ROPE SOFT-BODY ONLY (Rigidbodies handled by index.html cannon-es)
   // ====================================================================
   const _ropeHit = { point: new V3(), normal: new V3(), pen: 0 };
   const _ropeBox = new THREE.Box3();
@@ -670,173 +828,101 @@
   function queryRopeFloorAndPlanes(ptW, radius, outHit) {
     let bestPen = 0;
     const bestPt = new V3(), bestN = new V3();
-
-    if (ptW.y < radius) {
-      bestPen = radius - ptW.y;
-      bestPt.set(ptW.x, 0, ptW.z);
-      bestN.set(0, 1, 0);
-    }
-
+    if (ptW.y < radius) { bestPen = radius - ptW.y; bestPt.set(ptW.x, 0, ptW.z); bestN.set(0, 1, 0); }
     const T = APP.TABLE;
     if (T && ptW.x >= T.minX - radius && ptW.x <= T.maxX + radius && ptW.z >= T.minZ - radius && ptW.z <= T.maxZ + radius) {
       const dy = ptW.y - T.topY;
-      if (dy < radius && dy > -0.12) {
-        const pen = radius - dy;
-        if (pen > bestPen) {
-          bestPen = pen;
-          bestPt.set(ptW.x, T.topY, ptW.z);
-          bestN.set(0, 1, 0);
-        }
-      }
+      if (dy < radius && dy > -0.12 && (radius - dy) > bestPen) { bestPen = radius - dy; bestPt.set(ptW.x, T.topY, ptW.z); bestN.set(0, 1, 0); }
     }
-
     for (const pl of APP.planes || []) {
-      if (pl.orientation === 'horizontal' &&
-          ptW.x >= pl.box.min.x && ptW.x <= pl.box.max.x &&
-          ptW.z >= pl.box.min.z && ptW.z <= pl.box.max.z) {
+      if (pl.orientation === 'horizontal' && ptW.x >= pl.box.min.x && ptW.x <= pl.box.max.x && ptW.z >= pl.box.min.z && ptW.z <= pl.box.max.z) {
         const dy = ptW.y - pl.pos.y;
-        if (dy < radius && dy > -0.10) {
-          const pen = radius - dy;
-          if (pen > bestPen) {
-            bestPen = pen;
-            bestPt.set(ptW.x, pl.pos.y, ptW.z);
-            bestN.set(0, 1, 0);
-          }
-        }
+        if (dy < radius && dy > -0.10 && (radius - dy) > bestPen) { bestPen = radius - dy; bestPt.set(ptW.x, pl.pos.y, ptW.z); bestN.set(0, 1, 0); }
       }
     }
-
     if (bestPen <= 0) return false;
-    outHit.pen = bestPen;
-    outHit.point.copy(bestPt);
-    outHit.normal.copy(bestN);
+    outHit.pen = bestPen; outHit.point.copy(bestPt); outHit.normal.copy(bestN);
     return true;
   }
 
   function testRopeEntityFallback(ptW, rad, ent, outHit) {
-    if (typeof APP.bvh?.testMeshContactFast === 'function') {
-      return APP.bvh.testMeshContactFast(ptW, rad, ent, outHit, true);
-    }
+    if (typeof APP.bvh?.testMeshContactFast === 'function') return APP.bvh.testMeshContactFast(ptW, rad, ent, outHit, true);
     _ropeBox.setFromObject(ent.group);
     if (_ropeBox.isEmpty()) return false;
     _ropeBox.clampPoint(ptW, _ropeClosest);
     const dSq = ptW.distanceToSquared(_ropeClosest);
     if (dSq >= rad * rad) return false;
     const d = Math.sqrt(dSq);
-    outHit.pen = rad - d;
-    outHit.point.copy(_ropeClosest);
+    outHit.pen = rad - d; outHit.point.copy(_ropeClosest);
     if (d > 1e-5) outHit.normal.subVectors(ptW, _ropeClosest).divideScalar(d);
     else outHit.normal.set(0, 1, 0);
     return true;
   }
 
   function stepVerletRope(ent, rope, solidEnts, dt) {
-    const nodes = rope.nodes;
-    const n = nodes.length;
+    const nodes = rope.nodes, n = nodes.length;
     if (n < 2) return;
-
-    const damp = 0.985;
-    const gravStep = -9.81 * dt * dt;
-
+    const damp = 0.985, gravStep = -9.81 * dt * dt;
     let pinnedIdx = -1;
     const pinW = new V3();
     if (ent.isHeld && ent.heldBy?.pos) {
       pinW.copy(ent.heldBy.pos);
       let bestD = Infinity;
-      for (let i = 0; i < n; i++) {
-        const d = nodes[i].pos.distanceToSquared(pinW);
-        if (d < bestD) { bestD = d; pinnedIdx = i; }
-      }
+      for (let i = 0; i < n; i++) { const d = nodes[i].pos.distanceToSquared(pinW); if (d < bestD) { bestD = d; pinnedIdx = i; } }
     }
-
     let maxMoveSq = 0;
     for (let i = 0; i < n; i++) {
       const nd = nodes[i];
-      if (i === pinnedIdx) {
-        nd.pos.copy(pinW); nd.prev.copy(pinW);
-        continue;
-      }
-      const vx = (nd.pos.x - nd.prev.x) * damp;
-      const vy = (nd.pos.y - nd.prev.y) * damp;
-      const vz = (nd.pos.z - nd.prev.z) * damp;
+      if (i === pinnedIdx) { nd.pos.copy(pinW); nd.prev.copy(pinW); continue; }
+      const vx = (nd.pos.x - nd.prev.x) * damp, vy = (nd.pos.y - nd.prev.y) * damp, vz = (nd.pos.z - nd.prev.z) * damp;
       nd.prev.copy(nd.pos);
       nd.pos.x += vx; nd.pos.y += vy + gravStep; nd.pos.z += vz;
       maxMoveSq = Math.max(maxMoveSq, vx * vx + vy * vy + vz * vz);
     }
-
-    const segLens = rope.segLens;
-    const rad = rope.radius;
+    const segLens = rope.segLens, rad = rope.radius;
     for (let iter = 0; iter < 5; iter++) {
       for (let i = 0; i < n - 1; i++) {
         const a = nodes[i].pos, b = nodes[i + 1].pos;
         const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-        const dist = Math.hypot(dx, dy, dz) || 1e-5;
-        const diff = (dist - segLens[i]) / dist;
-        if (i === pinnedIdx) {
-          b.x -= dx * diff; b.y -= dy * diff; b.z -= dz * diff;
-        } else if (i + 1 === pinnedIdx) {
-          a.x += dx * diff; a.y += dy * diff; a.z += dz * diff;
-        } else {
-          a.x += dx * diff * 0.5; a.y += dy * diff * 0.5; a.z += dz * diff * 0.5;
-          b.x -= dx * diff * 0.5; b.y -= dy * diff * 0.5; b.z -= dz * diff * 0.5;
-        }
+        const dist = Math.hypot(dx, dy, dz) || 1e-5, diff = (dist - segLens[i]) / dist;
+        if (i === pinnedIdx) { b.x -= dx * diff; b.y -= dy * diff; b.z -= dz * diff; }
+        else if (i + 1 === pinnedIdx) { a.x += dx * diff; a.y += dy * diff; a.z += dz * diff; }
+        else { a.x += dx * diff * 0.5; a.y += dy * diff * 0.5; a.z += dz * diff * 0.5; b.x -= dx * diff * 0.5; b.y -= dy * diff * 0.5; b.z -= dz * diff * 0.5; }
       }
-
       if (iter >= 3) {
         for (let i = 0; i < n; i++) {
           if (i === pinnedIdx) continue;
           const nd = nodes[i];
-          let hit = queryRopeFloorAndPlanes(nd.pos, rad, _ropeHit);
-          let hitEnt = null;
-          let bestPen = hit ? _ropeHit.pen : 0;
+          let hit = queryRopeFloorAndPlanes(nd.pos, rad, _ropeHit), hitEnt = null, bestPen = hit ? _ropeHit.pen : 0;
           const bestN = hit ? _ropeHit.normal.clone() : new V3();
-
           for (let ci = 0; ci < solidEnts.length; ci++) {
             const cEnt = solidEnts[ci];
             if (cEnt === ent) continue;
             if (testRopeEntityFallback(nd.pos, rad, cEnt, _ropeHit) && _ropeHit.pen > bestPen) {
-              bestPen = _ropeHit.pen;
-              bestN.copy(_ropeHit.normal);
-              hitEnt = cEnt;
-              hit = true;
+              bestPen = _ropeHit.pen; bestN.copy(_ropeHit.normal); hitEnt = cEnt; hit = true;
             }
           }
-
           if (hit && bestPen > 0) {
             const isDynHit = hitEnt && !hitEnt.meta?.isStatic && !hitEnt.isHeld && !hitEnt.heldBy && !!hitEnt.physics?.enabled;
-            if (isDynHit && hitEnt.physics?.vel) {
-              nd.pos.addScaledVector(bestN, bestPen * 0.72);
-              hitEnt.physics.vel.addScaledVector(bestN, -0.18);
-            } else {
-              nd.pos.addScaledVector(bestN, bestPen);
-            }
+            if (isDynHit && hitEnt.physics?.vel) { nd.pos.addScaledVector(bestN, bestPen * 0.72); hitEnt.physics.vel.addScaledVector(bestN, -0.18); }
+            else nd.pos.addScaledVector(bestN, bestPen);
             const vx = nd.pos.x - nd.prev.x, vy = nd.pos.y - nd.prev.y, vz = nd.pos.z - nd.prev.z;
             const vn = vx * bestN.x + vy * bestN.y + vz * bestN.z;
-            const tx = (vx - vn * bestN.x) * 0.22;
-            const ty = (vy - vn * bestN.y) * 0.22;
-            const tz = (vz - vn * bestN.z) * 0.22;
-            nd.prev.set(nd.pos.x - tx, nd.pos.y - ty, nd.pos.z - tz);
+            nd.prev.set(nd.pos.x - (vx - vn * bestN.x) * 0.22, nd.pos.y - (vy - vn * bestN.y) * 0.22, nd.pos.z - (vz - vn * bestN.z) * 0.22);
           }
         }
       }
     }
-
     if (maxMoveSq > 1e-7 || pinnedIdx >= 0 || !rope.meshBuiltOnce) {
       rope.meshBuiltOnce = true;
       const center = new V3();
       for (let i = 0; i < n; i++) center.add(nodes[i].pos);
       center.multiplyScalar(1 / n);
-
-      ent.group.position.copy(center);
-      ent.group.quaternion.identity();
-      const localPts = nodes.map((nd) => nd.pos.clone().sub(center));
-      const curve = new THREE.CatmullRomCurve3(localPts);
-      const segs = Math.min(180, n * 5);
-      const newGeo = new THREE.TubeGeometry(curve, segs, rad, 10, false);
-      const repLen = Math.max(0.2, curve.getLength() / Math.max(0.06, rad * 9.0));
-      scaleGeometryUVs(newGeo, repLen, 2.0);
-      rope.mesh.geometry.dispose();
-      rope.mesh.geometry = newGeo;
+      ent.group.position.copy(center); ent.group.quaternion.identity();
+      const curve = new THREE.CatmullRomCurve3(nodes.map((nd) => nd.pos.clone().sub(center)));
+      const newGeo = new THREE.TubeGeometry(curve, Math.min(180, n * 5), rad, 10, false);
+      scaleGeometryUVs(newGeo, Math.max(0.2, curve.getLength() / Math.max(0.06, rad * 9.0)), 2.0);
+      rope.mesh.geometry.dispose(); rope.mesh.geometry = newGeo;
     }
   }
 
@@ -844,47 +930,34 @@
     if (APP.chronos?.frozen) return;
     const safeDt = clamp(dt || 0.016, 0.004, 0.035);
     const entities = APP.entities || [];
-    const ropeEnts = [];
+    const ropeEnts = [], solidEnts = [];
     for (let i = 0; i < entities.length; i++) {
       if (entities[i]?.meta?.verletRope && entities[i].group?.parent) ropeEnts.push(entities[i]);
+      else if (isSolidForRope(entities[i])) solidEnts.push(entities[i]);
     }
-    if (!ropeEnts.length) return;
-
-    const solidEnts = [];
-    for (let i = 0; i < entities.length; i++) {
-      if (isSolidForRope(entities[i])) solidEnts.push(entities[i]);
-    }
-    for (let i = 0; i < ropeEnts.length; i++) {
-      stepVerletRope(ropeEnts[i], ropeEnts[i].meta.verletRope, solidEnts, safeDt);
-    }
+    for (let i = 0; i < ropeEnts.length; i++) stepVerletRope(ropeEnts[i], ropeEnts[i].meta.verletRope, solidEnts, safeDt);
   }
 
   function animateSmokeRibbons(elapsed) {
     for (const ent of vrDraw.strokes) {
       const sm = ent?.meta?.smokeData;
-      if (!sm || !ent.group?.parent) continue;
+      if (!sm || !ent.group?.parent || !sm.count) continue;
       const { basePositions, phases, count, geo, riseDrift } = sm;
-      if (!count) continue;
       const arr = geo.attributes.position.array;
       const amp = 0.014 + Math.min(0.025, (ent.meta.brushRadius || 0.012) * 1.4);
       const t = elapsed * 1.85;
-
       for (let i = 0; i < count; i++) {
-        const i3 = i * 3;
-        const ph = phases[i];
-        const swX = Math.sin(t + ph) * amp + Math.cos(t * 0.7 + ph * 1.7) * amp * 0.5;
-        const swY = Math.cos(t * 1.15 + ph * 1.3) * amp * 0.85 + (APP.drawingGravity ? Math.sin(t * 0.4 + ph) * 0.008 : 0);
-        const swZ = Math.sin(t * 0.92 + ph * 2.1) * amp;
-        arr[i3]     = basePositions[i3]     + swX;
-        arr[i3 + 1] = basePositions[i3 + 1] + swY + riseDrift[i];
-        arr[i3 + 2] = basePositions[i3 + 2] + swZ;
+        const i3 = i * 3, ph = phases[i];
+        arr[i3]     = basePositions[i3]     + Math.sin(t + ph) * amp + Math.cos(t * 0.7 + ph * 1.7) * amp * 0.5;
+        arr[i3 + 1] = basePositions[i3 + 1] + Math.cos(t * 1.15 + ph * 1.3) * amp * 0.85 + riseDrift[i];
+        arr[i3 + 2] = basePositions[i3 + 2] + Math.sin(t * 0.92 + ph * 2.1) * amp;
       }
       geo.attributes.position.needsUpdate = true;
     }
   }
 
   // ====================================================================
-  // 3. NATIVE 3D VR DRAWING TOOL (Multi-Brush, Zero Freeze, Compound Tube Colliders)
+  // 4. NATIVE 3D VR DRAWING TOOL
   // ====================================================================
   const vrDraw = {
     enabled: false,
@@ -901,25 +974,9 @@
     getRadius() { return this.brushRadius; },
     getSizeLabel() { return (this.brushRadius * 2000).toFixed(0) + ' mm'; },
     getStyleMeta() { return BRUSH_STYLES.find((s) => s.id === this.brushStyle) || BRUSH_STYLES[0]; },
-
-    setBrushStyle(styleId) {
-      if (BRUSH_STYLES.some((s) => s.id === styleId)) this.brushStyle = styleId;
-    },
-    cycleBrushStyle() {
-      const idx = BRUSH_STYLES.findIndex((s) => s.id === this.brushStyle);
-      this.brushStyle = BRUSH_STYLES[(idx + 1) % BRUSH_STYLES.length].id;
-    },
-    setBrushRadius(value) {
-      this.brushRadius = clamp(Number(value) || 0.012, DRAW_SIZE_MIN, DRAW_SIZE_MAX);
-    },
-    cycleColor() { this.colorIdx = (this.colorIdx + 1) % DRAW_COLORS.length; },
+    setBrushStyle(styleId) { if (BRUSH_STYLES.some((s) => s.id === styleId)) this.brushStyle = styleId; },
+    setBrushRadius(value) { this.brushRadius = clamp(Number(value) || 0.012, DRAW_SIZE_MIN, DRAW_SIZE_MAX); },
     setColor(idx) { this.colorIdx = ((idx % DRAW_COLORS.length) + DRAW_COLORS.length) % DRAW_COLORS.length; },
-    cycleSize() {
-      const presets = [0.006, 0.012, 0.022, 0.036, 0.052];
-      let nearest = 0;
-      for (let i = 1; i < presets.length; i++) if (Math.abs(presets[i] - this.brushRadius) < Math.abs(presets[nearest] - this.brushRadius)) nearest = i;
-      this.setBrushRadius(presets[(nearest + 1) % presets.length]);
-    },
     toggle() {
       this.enabled = !this.enabled;
       if (!this.enabled) for (const hk of Array.from(this.activeByHand.keys())) this.finishStroke(hk, false);
@@ -933,84 +990,43 @@
         this.sessionByHand.set(handKey, sessionId);
         this.sessionEntities.set(sessionId, []);
       }
-
-      const style = this.brushStyle || 'metal';
-      const radius = this.getRadius();
+      const style = this.brushStyle || 'metal', radius = this.getRadius();
       const vis = buildStrokeVisuals(style, this.getColor(), radius);
       vis.grp.name = `VR_Stroke_${style}_${this.strokes.length + 1}`;
       APP.scene.add(vis.grp);
 
       const ent = APP.registerEntity ? APP.registerEntity(vis.grp, {
-        name: vis.grp.name,
-        category: 'drawing',
-        isPen: false,
-        grabbable: false,
-        holdable: false,
-        hasGravity: false,
+        name: vis.grp.name, category: 'drawing', isPen: false, grabbable: false, holdable: false, hasGravity: false,
         physics: { enabled: false, gravity: false, bounce: 0.28, friction: 0.68 }
       }) : { group: vis.grp, category: 'drawing', grabbable: false, holdable: false, physics: { enabled: false, gravity: false } };
 
-      ent.group = ent.group || vis.grp;
-      ent.category = 'drawing';
-      ent.grabbable = false;
-      ent.holdable = false;
-      ent._drawingInProgress = true;
-      ent._drawingLocked = true;
-      ent._noHandCollision = true;
-      ent._drawingSessionId = sessionId;
-      ent.meta = Object.assign(ent.meta || {}, {
-        brushStyle: style,
-        brushRadius: radius,
-        pooledLight: vis.pooledLight,
-        isStatic: false
-      });
+      ent.group = ent.group || vis.grp; ent.category = 'drawing';
+      ent.grabbable = false; ent.holdable = false;
+      ent._drawingInProgress = true; ent._drawingLocked = true; ent._noHandCollision = true; ent._drawingSessionId = sessionId;
+      ent.meta = Object.assign(ent.meta || {}, { brushStyle: style, brushRadius: radius, pooledLight: vis.pooledLight, isStatic: false });
 
       if (style === 'smoke') {
-        const geo = vis.mesh.geometry;
-        ent.meta.smokeData = {
-          geo,
-          basePositions: new Float32Array(900 * 3),
-          phases: new Float32Array(900),
-          riseDrift: new Float32Array(900),
-          count: 0,
-          max: 900
-        };
+        ent.meta.smokeData = { geo: vis.mesh.geometry, basePositions: new Float32Array(900 * 3), phases: new Float32Array(900), riseDrift: new Float32Array(900), count: 0, max: 900 };
       }
-
       if (Array.isArray(APP.entities) && !APP.entities.includes(ent)) APP.entities.push(ent);
       if (!this.sessionEntities.has(sessionId)) this.sessionEntities.set(sessionId, []);
       this.sessionEntities.get(sessionId).push(ent);
 
-      this.activeByHand.set(handKey, {
-        style,
-        group: vis.grp,
-        mesh: vis.mesh,
-        secondaryMesh: vis.secondaryMesh,
-        mat: vis.mat,
-        pooledLight: vis.pooledLight,
-        ent,
-        radius,
-        points: [pt.clone()],
-        sessionId
-      });
-
+      this.activeByHand.set(handKey, { style, group: vis.grp, mesh: vis.mesh, secondaryMesh: vis.secondaryMesh, mat: vis.mat, pooledLight: vis.pooledLight, ent, radius, points: [pt.clone()], sessionId });
       if (style === 'smoke') this._appendSmokePuffs(this.activeByHand.get(handKey), pt, radius);
     },
 
     _appendSmokePuffs(st, pt, radius) {
       const sm = st.ent?.meta?.smokeData;
       if (!sm || sm.count >= sm.max) return;
-      const puffsPerStep = 7;
       const spread = Math.max(0.015, radius * 1.45);
-      for (let k = 0; k < puffsPerStep && sm.count < sm.max; k++) {
-        const idx = sm.count++;
-        const i3 = idx * 3;
-        sm.basePositions[i3]     = pt.x + (Math.random() - 0.5) * spread;
+      for (let k = 0; k < 7 && sm.count < sm.max; k++) {
+        const idx = sm.count++, i3 = idx * 3;
+        sm.basePositions[i3] = pt.x + (Math.random() - 0.5) * spread;
         sm.basePositions[i3 + 1] = pt.y + (Math.random() - 0.5) * spread;
         sm.basePositions[i3 + 2] = pt.z + (Math.random() - 0.5) * spread;
-        sm.phases[idx] = Math.random() * Math.PI * 2;
-        sm.riseDrift[idx] = 0;
-        sm.geo.attributes.position.array[i3]     = sm.basePositions[i3];
+        sm.phases[idx] = Math.random() * Math.PI * 2; sm.riseDrift[idx] = 0;
+        sm.geo.attributes.position.array[i3] = sm.basePositions[i3];
         sm.geo.attributes.position.array[i3 + 1] = sm.basePositions[i3 + 1];
         sm.geo.attributes.position.array[i3 + 2] = sm.basePositions[i3 + 2];
       }
@@ -1030,48 +1046,27 @@
         this._appendSmokePuffs(st, pt, st.radius);
         if (st.points.length >= 115) {
           const tail = pt.clone(), sessionId = st.sessionId;
-          this.finishStroke(handKey, true);
-          this.startStroke(handKey, tail, sessionId);
+          this.finishStroke(handKey, true); this.startStroke(handKey, tail, sessionId);
         }
         return;
       }
-
-      // Keep long strokes unified in one single rigidbody by thinning oldest interior points if > 240
       if (st.points.length > 240) {
-        const decimated = [st.points[0]];
-        const keepTailFrom = st.points.length - 36;
+        const decimated = [st.points[0]], keepTailFrom = st.points.length - 36;
         for (let i = 1; i < keepTailFrom; i += 2) decimated.push(st.points[i]);
         for (let i = keepTailFrom; i < st.points.length; i++) decimated.push(st.points[i]);
         st.points = decimated;
       }
-
       if (st.points.length >= 2) {
-        const curve = new THREE.CatmullRomCurve3(st.points);
-        const segs = Math.min(180, st.points.length * 4);
+        const curve = new THREE.CatmullRomCurve3(st.points), segs = Math.min(180, st.points.length * 4);
         const newGeo = new THREE.TubeGeometry(curve, segs, st.radius, 11, false);
-
-        const len = curve.getLength();
-        const circ = Math.max(0.03, 2 * Math.PI * st.radius);
         const scaleUnit = st.style === 'rope' ? Math.max(0.05, st.radius * 8.5) : 0.16;
-        const repU = Math.max(0.06, len / scaleUnit);
-        const repV = clamp(circ / scaleUnit, 0.35, 3.0);
-        scaleGeometryUVs(newGeo, repU, repV);
-
-        st.mesh.geometry.dispose();
-        st.mesh.geometry = newGeo;
-        st.mesh.visible = true;
-
+        scaleGeometryUVs(newGeo, Math.max(0.06, curve.getLength() / scaleUnit), clamp((2 * Math.PI * st.radius) / scaleUnit, 0.35, 3.0));
+        st.mesh.geometry.dispose(); st.mesh.geometry = newGeo; st.mesh.visible = true;
         if (st.secondaryMesh) {
-          const haloRad = st.style === 'light' ? st.radius * 2.15 : st.radius * 1.04;
-          const haloGeo = new THREE.TubeGeometry(curve, segs, haloRad, 9, false);
-          st.secondaryMesh.geometry.dispose();
-          st.secondaryMesh.geometry = haloGeo;
-          st.secondaryMesh.visible = true;
+          const haloGeo = new THREE.TubeGeometry(curve, segs, st.style === 'light' ? st.radius * 2.15 : st.radius * 1.04, 9, false);
+          st.secondaryMesh.geometry.dispose(); st.secondaryMesh.geometry = haloGeo; st.secondaryMesh.visible = true;
         }
-        if (st.pooledLight) {
-          st.pooledLight.position.copy(st.points[Math.floor(st.points.length * 0.5)]);
-        }
-
+        if (st.pooledLight) st.pooledLight.position.copy(st.points[Math.floor(st.points.length * 0.5)]);
         if (st.ent?.group?.userData) delete st.ent.group.userData._handCol;
       }
     },
@@ -1085,68 +1080,39 @@
         if (st.points.length < 2) {
           if (st.pooledLight) releasePooledLight(st.pooledLight);
           if (APP.removeEntity && st.ent?.id) APP.removeEntity(st.ent, false);
-          else {
-            st.mesh.geometry?.dispose();
-            st.secondaryMesh?.geometry?.dispose();
-            st.mat?.dispose();
-            if (st.group.parent) st.group.parent.remove(st.group);
-          }
+          else { st.mesh.geometry?.dispose(); st.secondaryMesh?.geometry?.dispose(); st.mat?.dispose(); if (st.group.parent) st.group.parent.remove(st.group); }
           const list = this.sessionEntities.get(sessionId);
-          if (list) {
-            const idx = list.indexOf(st.ent);
-            if (idx >= 0) list.splice(idx, 1);
-          }
+          if (list) { const idx = list.indexOf(st.ent); if (idx >= 0) list.splice(idx, 1); }
         } else {
           if (st.style !== 'smoke') {
-            const box = new THREE.Box3().setFromObject(st.group);
-            const center = new V3();
+            const box = new THREE.Box3().setFromObject(st.group), center = new V3();
             box.getCenter(center);
             st.mesh.geometry.translate(-center.x, -center.y, -center.z);
             if (st.secondaryMesh) st.secondaryMesh.geometry.translate(-center.x, -center.y, -center.z);
-            st.group.position.copy(center);
-            st.group.updateMatrixWorld(true);
+            st.group.position.copy(center); st.group.updateMatrixWorld(true);
             st.ent.meta.worldPoints = st.points.map((p) => p.clone());
-
-            const curve = new THREE.CatmullRomCurve3(st.points);
-            const curveLen = Math.max(0.02, curve.getLength());
-            const sampleCount = clamp(Math.round(curveLen / Math.max(0.014, st.radius * 1.4)) + 2, 4, 48);
-            const localPts = [];
-            for (let si = 0; si < sampleCount; si++) {
-              localPts.push(curve.getPoint(si / (sampleCount - 1)).sub(center));
-            }
-            st.ent.meta.tubePointsLocal = localPts;
-            st.ent.meta.localCenterPts = localPts;
-            st.ent.meta.strokeLength = curveLen;
+            const curve = new THREE.CatmullRomCurve3(st.points), curveLen = Math.max(0.02, curve.getLength());
+            const sampleCount = clamp(Math.round(curveLen / Math.max(0.014, st.radius * 1.4)) + 2, 4, 48), localPts = [];
+            for (let si = 0; si < sampleCount; si++) localPts.push(curve.getPoint(si / (sampleCount - 1)).sub(center));
+            st.ent.meta.tubePointsLocal = localPts; st.ent.meta.localCenterPts = localPts; st.ent.meta.strokeLength = curveLen;
             if (st.pooledLight) st.pooledLight.position.copy(center);
           } else {
             const sm = st.ent.meta.smokeData;
             if (sm && sm.count > 0) {
               const center = new V3();
-              for (let i = 0; i < sm.count; i++) {
-                center.x += sm.basePositions[i * 3];
-                center.y += sm.basePositions[i * 3 + 1];
-                center.z += sm.basePositions[i * 3 + 2];
-              }
+              for (let i = 0; i < sm.count; i++) { center.x += sm.basePositions[i * 3]; center.y += sm.basePositions[i * 3 + 1]; center.z += sm.basePositions[i * 3 + 2]; }
               center.divideScalar(sm.count);
               for (let i = 0; i < sm.count; i++) {
-                sm.basePositions[i * 3]     -= center.x;
-                sm.basePositions[i * 3 + 1] -= center.y;
-                sm.basePositions[i * 3 + 2] -= center.z;
-                sm.geo.attributes.position.array[i * 3]     = sm.basePositions[i * 3];
+                sm.basePositions[i * 3] -= center.x; sm.basePositions[i * 3 + 1] -= center.y; sm.basePositions[i * 3 + 2] -= center.z;
+                sm.geo.attributes.position.array[i * 3] = sm.basePositions[i * 3];
                 sm.geo.attributes.position.array[i * 3 + 1] = sm.basePositions[i * 3 + 1];
                 sm.geo.attributes.position.array[i * 3 + 2] = sm.basePositions[i * 3 + 2];
               }
               sm.geo.attributes.position.needsUpdate = true;
-              st.group.position.copy(center);
-              st.group.updateMatrixWorld(true);
+              st.group.position.copy(center); st.group.updateMatrixWorld(true);
             }
           }
-
-          if (st.ent.group?.userData) {
-            delete st.ent.group.userData._handCol;
-            delete st.ent.group.userData._geoLocal;
-            delete st.ent.group.userData._boundsCache;
-          }
+          if (st.ent.group?.userData) { delete st.ent.group.userData._handCol; delete st.ent.group.userData._geoLocal; delete st.ent.group.userData._boundsCache; }
           if (!this.strokes.includes(st.ent)) this.strokes.push(st.ent);
         }
       }
@@ -1155,58 +1121,33 @@
         const makeDynamic = !!APP.drawingGravity;
         for (const ent of this.sessionEntities.get(sessionId) || []) {
           const style = ent.meta?.brushStyle || 'metal';
-          ent._drawingInProgress = false;
-          ent._drawingLocked = false;
-          ent._noHandCollision = false;
-
+          ent._drawingInProgress = false; ent._drawingLocked = false; ent._noHandCollision = false;
           if (style === 'smoke') {
-            ent.grabbable = false;
-            ent.holdable = false;
-            ent.meta.isStatic = false;
+            ent.grabbable = false; ent.holdable = false; ent.meta.isStatic = false;
             if (ent.physics) { ent.physics.enabled = false; ent.physics.gravity = false; }
             continue;
           }
-
-          ent.grabbable = true;
-          ent.holdable = true;
-          ent.meta.isStatic = !makeDynamic;
-
+          ent.grabbable = true; ent.holdable = true; ent.meta.isStatic = !makeDynamic;
           if (style === 'rope' && makeDynamic && ent.meta.worldPoints?.length >= 2) {
             const curve = new THREE.CatmullRomCurve3(ent.meta.worldPoints);
-            const totalLen = Math.max(0.08, curve.getLength());
-            const nodeCount = clamp(Math.round(totalLen / 0.045) + 1, 6, 26);
-            const nodes = [];
-            for (let i = 0; i < nodeCount; i++) {
-              const p = curve.getPoint(i / (nodeCount - 1));
-              nodes.push({ pos: p.clone(), prev: p.clone() });
-            }
+            const nodeCount = clamp(Math.round(Math.max(0.08, curve.getLength()) / 0.045) + 1, 6, 26), nodes = [];
+            for (let i = 0; i < nodeCount; i++) { const p = curve.getPoint(i / (nodeCount - 1)); nodes.push({ pos: p.clone(), prev: p.clone() }); }
             const segLens = [];
             for (let i = 0; i < nodeCount - 1; i++) segLens.push(nodes[i].pos.distanceTo(nodes[i + 1].pos));
-
-            let meshRef = null;
-            ent.group.traverse((c) => { if (!meshRef && c.isMesh) meshRef = c; });
+            let meshRef = null; ent.group.traverse((c) => { if (!meshRef && c.isMesh) meshRef = c; });
             ent.meta.verletRope = { nodes, segLens, radius: ent.meta.brushRadius || 0.012, mesh: meshRef, meshBuiltOnce: true };
-            ent.hasGravity = false;
-            ent.physics.enabled = false;
-            ent.physics.gravity = false;
+            ent.hasGravity = false; ent.physics.enabled = false; ent.physics.gravity = false;
           } else {
-            const r = ent.meta.brushRadius || 0.012;
-            const L = ent.meta.strokeLength || 0.25;
+            const r = ent.meta.brushRadius || 0.012, L = ent.meta.strokeLength || 0.25;
             const density = style === 'metal' ? 6800 : (style === 'glass' ? 2400 : 1200);
-            const vol = Math.PI * r * r * L;
-            ent.hasGravity = makeDynamic;
-            ent.physics.enabled = true;
-            ent.physics.gravity = makeDynamic;
-            ent.physics.mass = makeDynamic ? clamp(0.28 + vol * density, 0.28, 9.0) : 0;
-            ent.physics.bounce = style === 'glass' ? 0.34 : (style === 'metal' ? 0.22 : 0.20);
-            ent.physics.friction = 0.68;
-            ent.physics.vel = ent.physics.vel || new V3();
-            ent.physics.angVel = ent.physics.angVel || new V3();
+            ent.hasGravity = makeDynamic; ent.physics.enabled = true; ent.physics.gravity = makeDynamic;
+            ent.physics.mass = makeDynamic ? clamp(0.28 + Math.PI * r * r * L * density, 0.28, 9.0) : 0;
+            ent.physics.bounce = style === 'glass' ? 0.34 : 0.22; ent.physics.friction = 0.68;
+            ent.physics.vel = ent.physics.vel || new V3(); ent.physics.angVel = ent.physics.angVel || new V3();
             APP.rebuildEntityPhysics?.(ent);
           }
         }
-        this.sessionEntities.delete(sessionId);
-        this.sessionByHand.delete(handKey);
+        this.sessionEntities.delete(sessionId); this.sessionByHand.delete(handKey);
         APP._drawingGrabBlockUntil = Date.now() + 260;
       }
     },
@@ -1229,8 +1170,7 @@
         if (APP.removeEntity && st.id) APP.removeEntity(st, false);
         else if (st.group?.parent) st.group.parent.remove(st.group);
       }
-      this.sessionEntities.clear();
-      this.sessionByHand.clear();
+      this.sessionEntities.clear(); this.sessionByHand.clear();
       try { APP.clearDrawings?.(); } catch (_) {}
       APP.ui?.toast?.('تم مسح الرسومات.', 1600);
     },
@@ -1241,15 +1181,14 @@
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.008, 0.16, 16), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.25 }));
       const nib = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.026, 14), new THREE.MeshStandardMaterial({ color: this.getColor(), emissive: this.getColor(), emissiveIntensity: 0.6 }));
       nib.position.y = 0.093; penG.add(body, nib);
-      const pos = APP.getSpawnPosition ? APP.getSpawnPosition(0.65, true) : new V3(0, 1.25, -0.65);
-      penG.position.copy(pos); APP.scene.add(penG);
+      penG.position.copy(APP.getSpawnPosition ? APP.getSpawnPosition(0.65, true) : new V3(0, 1.25, -0.65));
+      APP.scene.add(penG);
       APP.registerEntity?.(penG, { name: 'قلم ثلاثي الأبعاد', category: 'tool', isPen: true, grabbable: true, holdable: true, physics: { enabled: false } });
     },
 
     hasAnyHeldObject() {
       for (const ent of APP.entities || []) {
-        if (!ent) continue;
-        if (ent.isHeld || ent.isGrabbed || ent.heldBy || ent.grabbedBy || ent.holder || ent.grabHand || ent.attachedHandKey) return true;
+        if (ent && (ent.isHeld || ent.isGrabbed || ent.heldBy || ent.grabbedBy || ent.holder || ent.grabHand || ent.attachedHandKey)) return true;
       }
       for (const [hk, hand] of Object.entries(APP.hands || {})) {
         if (findHeldEntityForHand(hk, hand)) return true;
@@ -1260,16 +1199,11 @@
     update(isMenuBlockedFn, dt, elapsed) {
       APP._drawingHands = APP._drawingHands || new Set();
       APP._drawingHands.clear();
-
       animateSmokeRibbons(elapsed || performance.now() * 0.001);
       stepVerletRopesOnly(dt || 0.016);
-
       for (const ent of this.strokes) {
-        if (ent?.meta?.pooledLight && ent.group?.parent) {
-          ent.meta.pooledLight.position.copy(ent.group.position);
-        }
+        if (ent?.meta?.pooledLight && ent.group?.parent) ent.meta.pooledLight.position.copy(ent.group.position);
       }
-
       if (!this.enabled) return;
       const objectIsHeld = this.hasAnyHeldObject();
       for (const [hk, hand] of Object.entries(APP.hands || {})) {
@@ -1293,41 +1227,25 @@
   };
 
   ensureLightPool();
-  setTimeout(() => {
-    try {
-      getDrawingGoldTextures();
-      getDrawingRopeTextures();
-      getSmokePuffTexture();
-    } catch (_) {}
-  }, 150);
+  setTimeout(() => { try { getDrawingGoldTextures(); getDrawingRopeTextures(); getSmokePuffTexture(); } catch (_) {} }, 150);
 
   // ====================================================================
-  // 4. KID-FRIENDLY TOYBOX SECTIONS & SHARED STATE
+  // 5. KID-FRIENDLY TOYBOX SECTIONS & SHARED STATE
   // ====================================================================
   const MINI_DEFS = [
-    { id: 'draw',    label: '🎨 ارسم',   title: '🎨 الرسم الحر السهل',    accent: '#34d399', fill: '#065f46' },
-    { id: 'portals', label: '🌀 بوابات', title: '🌀 البوابات والمجسمات',  accent: '#38bdf8', fill: '#0369a1' },
-    { id: 'sculpt',  label: '🗿 نحت',    title: '🗿 النحت بالأشكال',      accent: '#2dd4bf', fill: '#0f766e' },
-    { id: 'optics',  label: '✨ المنظر', title: '✨ تغيير الجو والمنظر',  accent: '#a78bfa', fill: '#5b21b6' },
-    { id: 'pins',    label: '⚡ أدوات',  title: '⚡ أدواتي السريعة',      accent: '#fbbf24', fill: '#b45309' }
+    { id: 'draw',    label: '🎨 ارسم',   title: '🎨 الرسم الحر السهل',        accent: '#34d399', fill: '#065f46' },
+    { id: 'portals', label: '🌀 بوابات', title: '🌀 البوابات والسبلات الخفيف', accent: '#38bdf8', fill: '#0369a1' },
+    { id: 'studio',  label: '🎬 تحرير',  title: '🎬 تحرير المجسمات و IK/Anim', accent: '#f59e0b', fill: '#b45309' },
+    { id: 'optics',  label: '✨ المنظر', title: '✨ تغيير الجو والمنظر',      accent: '#a78bfa', fill: '#5b21b6' },
+    { id: 'pins',    label: '⚡ أدوات',  title: '⚡ أدواتي السريعة والذكاء',  accent: '#fbbf24', fill: '#92400e' }
   ];
 
   const UI_STATE = {
-    activeMini: null, // Only ONE mini-toolbar pops out above the main bar
-    showFullLegacySculpt: false,
+    activeMini: null,
     pinsPage: 0,
     dofOn: true,
     motionBlurOn: true,
     smokeOn: true
-  };
-
-  const SCULPT_MODE_AR = {
-    A: 'ذكي',
-    GEN: 'مجسم 3D',
-    EDIT: 'تعديل',
-    COLOR: 'تلوين',
-    ERASE: 'ممحاة',
-    C: 'متحرك'
   };
 
   function getPinnedList() {
@@ -1337,18 +1255,14 @@
   }
 
   function applyLegacyDockState() {
-    const scHud = document.getElementById('inst4-hud');
-    if (scHud) scHud.classList.toggle('nxr-docked-hidden', !UI_STATE.showFullLegacySculpt);
-    const pHud = document.getElementById('inst1-portal-splat-hud');
-    if (pHud) pHud.classList.add('nxr-docked-hidden');
-    const wEnv = document.getElementById('wxr-env-picker-btn');
-    if (wEnv) wEnv.classList.add('nxr-docked-hidden');
-    const wReal = document.getElementById('wxr-realism-toggle-btn');
-    if (wReal) wReal.classList.add('nxr-docked-hidden');
+    for (const id of ['inst4-hud', 'inst1-portal-splat-hud', 'wxr-env-picker-btn', 'wxr-realism-toggle-btn']) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('nxr-docked-hidden');
+    }
   }
 
   // ====================================================================
-  // 5. UNIFIED KID-FRIENDLY TOYBOX 3D TOOLBAR + POP-OUT MINI-TOOLBAR
+  // 6. UNIFIED KID-FRIENDLY TOYBOX 3D TOOLBAR + EDIT / IK / ANIM INTERACTIONS
   // ====================================================================
   function injectToolbarCSS() {
     if (document.getElementById('wxrmr-tb-css')) return;
@@ -1367,6 +1281,7 @@
       '.toy-btn:hover{background:rgba(255,255,255,0.18);transform:translateY(-1px);}',
       '.toy-btn:active{transform:scale(0.95);}',
       '.toy-btn.on{background:#059669;border-color:#6ee7b7;color:#fff;box-shadow:0 4px 14px rgba(16,185,129,0.35);}',
+      '.toy-btn.warn{background:#d97706;border-color:#fde68a;color:#fff;}',
       '.toy-btn.bad{background:rgba(190,18,60,0.72);border-color:#fda4af;color:#fff1f2;}',
       '.toy-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:8px 0;}',
       '@media(max-width:620px){.toy-tabs{grid-template-columns:repeat(3,minmax(0,1fr));}}',
@@ -1389,14 +1304,40 @@
     systemRoot.userData.skipRealism = true;
     APP.scene.add(systemRoot);
 
+    // Selection Floor Ring & Edit Anchor Gizmo (from Project 2)
+    const selRingGeo = new THREE.RingGeometry(0.36, 0.42, 40);
+    selRingGeo.rotateX(-Math.PI / 2);
+    const selectionRing = new THREE.Mesh(selRingGeo, new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+    selectionRing.visible = false; selectionRing.userData.skipRealism = true;
+    APP.scene.add(selectionRing);
+
+    const anchorGroup = new THREE.Group();
+    anchorGroup.visible = false; anchorGroup.userData.skipRealism = true;
+    const anchorCore = new THREE.Mesh(new THREE.SphereGeometry(0.030, 14, 14), new THREE.MeshBasicMaterial({ color: 0xf59e0b, depthTest: false, transparent: true, opacity: 0.95 }));
+    const anchorHalo = new THREE.Mesh(new THREE.RingGeometry(0.052, 0.072, 28), new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }));
+    anchorHalo.rotation.x = -Math.PI / 2;
+    anchorCore.renderOrder = 999; anchorHalo.renderOrder = 999;
+    anchorGroup.add(anchorCore, anchorHalo);
+    APP.scene.add(anchorGroup);
+
     const cornerHoldByHand = new Map();
     const twoHandBoardState = new Map();
     const menuBlockedHands = new Set();
     const fingerTouchState = new Map();
+    const prevToggleBtn = { left: false, right: false };
     const raycaster = new THREE.Raycaster();
     const tmpVec = new V3(), tmpVecB = new V3(), tmpDir = new V3(), tmpLocal = new V3();
     const tmpMat4 = new THREE.Matrix4(), tmpX = new V3(), tmpY = new V3(), tmpZ = new V3();
-    const tmpQ = new THREE.Quaternion();
+    const tmpQ = new THREE.Quaternion(), tmpBox = new THREE.Box3(), tmpHit = new V3();
+
+    // Edit / IK / Anim Controller Interaction State
+    let editDragHand = null, editDragDist = 1.5;
+    const editDragOffset = new V3(), smoothEditPos = new V3();
+    let editTwoHandActive = false, editStartDist = 0.2, editStartScale = 1.0, editStartAngle = 0, editStartRotY = 0;
+    let ikGrabHand = null, ikGrabHandle = null, ikGrabDist = 1.5, ikDirectHand = false;
+    const smoothIkTarget = new V3();
+    const animGripUsedStick = { left: false, right: false };
+    const prevCtrlState = { left: { trig: false, grip: false }, right: { trig: false, grip: false } };
 
     function drawRoundRect(ctx, x, y, w, h, r, fill, stroke, lineW = 3) {
       ctx.beginPath();
@@ -1427,42 +1368,22 @@
       const grp = new THREE.Group();
       const s = side === 'L' ? -1 : 1;
       grp.position.set(s * (W * 0.5 + 0.012), -H * 0.5 - 0.010, 0.012);
-
-      const mat = new THREE.MeshStandardMaterial({
-        color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.72, metalness: 0.25, roughness: 0.28
-      });
+      const mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.72, metalness: 0.25, roughness: 0.28 });
       const pill = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.042, 6, 12), mat);
       pill.rotation.z = s * 0.65;
-      const hitSphere = new THREE.Mesh(
-        new THREE.SphereGeometry(0.072, 12, 10),
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false, colorWrite: false })
-      );
+      const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false, colorWrite: false }));
       grp.add(pill, hitSphere);
       return { grp, mat, hitSphere };
     }
 
-    // Shared time uniform for the holographic panel shader (updated every frame)
     const HOLO_UNIFORMS = { uTime: { value: 0 }, uTint: { value: new THREE.Color(0x38e8ff) } };
 
     function makeHoloMaterial(tex) {
       return new THREE.ShaderMaterial({
-        uniforms: {
-          map: { value: tex },
-          uTime: HOLO_UNIFORMS.uTime,
-          uTint: HOLO_UNIFORMS.uTint
-        },
-        vertexShader: [
-          'varying vec2 vUv;',
-          'void main() {',
-          '  vUv = uv;',
-          '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
-          '}'
-        ].join('\n'),
+        uniforms: { map: { value: tex }, uTime: HOLO_UNIFORMS.uTime, uTint: HOLO_UNIFORMS.uTint },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: [
-          'uniform sampler2D map;',
-          'uniform float uTime;',
-          'uniform vec3 uTint;',
-          'varying vec2 vUv;',
+          'uniform sampler2D map; uniform float uTime; uniform vec3 uTint; varying vec2 vUv;',
           'void main() {',
           '  vec4 c = texture2D(map, vUv);',
           '  float scan = 0.90 + 0.10 * sin(vUv.y * 520.0 + uTime * 3.0);',
@@ -1470,45 +1391,29 @@
           '  float band = exp(-pow((vUv.y - fract(uTime * 0.10)) * 14.0, 2.0));',
           '  float edgeD = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));',
           '  float rim = (1.0 - smoothstep(0.0, 0.030, edgeD)) * 0.85;',
-          '  vec3 rgb = c.rgb * scan * flicker;',
-          '  rgb += uTint * (band * 0.22 + rim + 0.035);',
+          '  vec3 rgb = c.rgb * scan * flicker + uTint * (band * 0.22 + rim + 0.035);',
           '  float a = c.a * (0.90 + 0.10 * band) + rim * 0.55;',
           '  gl_FragColor = vec4(rgb, clamp(a, 0.0, 1.0));',
           '  #include <colorspace_fragment>',
           '}'
         ].join('\n'),
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide
+        transparent: true, depthWrite: false, side: THREE.DoubleSide
       });
     }
 
     function makeCanvasSurface(width, height, canvasW, canvasH) {
       const cv = document.createElement('canvas'); cv.width = canvasW; cv.height = canvasH;
-      const ctx = cv.getContext('2d');
-      const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      const screenMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(width, height),
-        makeHoloMaterial(tex)
-      );
-      const cursorRing = new THREE.Mesh(
-        new THREE.RingGeometry(0.008, 0.014, 24),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false })
-      );
-      cursorRing.renderOrder = 999;
-      cursorRing.visible = false;
+      const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), makeHoloMaterial(tex));
+      const cursorRing = new THREE.Mesh(new THREE.RingGeometry(0.008, 0.014, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false }));
+      cursorRing.renderOrder = 999; cursorRing.visible = false;
       return { cv, ctx, tex, screenMesh, cursorRing, width, height, canvasW, canvasH };
     }
 
-    // Unified single root assembly
-    // Compact size: sits ~0.62 m in front of the eyes, so it must stay readable and not fill the view
     const MAIN_W = 0.62, MAIN_H = 0.27, MAIN_CW = 1024, MAIN_CH = 446;
     const MINI_W = 0.60, MINI_H = 0.295, MINI_CW = 980, MINI_CH = 478;
-    const FOLLOW_DIST = 0.62;   // metres in front of the head
-    const FOLLOW_DROP = 0.16;   // metres below eye level
-    const FOLLOW_MAX_YAW = 0.50; // radians of head-turn before the panel swings back into view
+    const FOLLOW_DIST = 0.62, FOLLOW_DROP = 0.16, FOLLOW_MAX_YAW = 0.50;
 
     const root = new THREE.Group();
     root.name = 'NXR_Toybox_Toolbar';
@@ -1520,36 +1425,26 @@
     root.add(panelGroup);
 
     const mainSurf = makeCanvasSurface(MAIN_W, MAIN_H, MAIN_CW, MAIN_CH);
-    mainSurf.screenMesh.position.z = 0.004;
-    mainSurf.cursorRing.position.z = 0.008;
+    mainSurf.screenMesh.position.z = 0.004; mainSurf.cursorRing.position.z = 0.008;
     panelGroup.add(mainSurf.screenMesh, mainSurf.cursorRing);
 
     const cL = buildCornerHandle('L', MAIN_W, MAIN_H);
     const cR = buildCornerHandle('R', MAIN_W, MAIN_H);
     panelGroup.add(cL.grp, cR.grp);
 
-    // Mini-Toolbar Group attached directly ABOVE main panel inside panelGroup
     const miniDrawerGroup = new THREE.Group();
     miniDrawerGroup.position.set(0, MAIN_H * 0.5 + MINI_H * 0.5 + 0.022, 0.008);
     miniDrawerGroup.visible = false;
     panelGroup.add(miniDrawerGroup);
 
     const miniSurf = makeCanvasSurface(MINI_W, MINI_H, MINI_CW, MINI_CH);
-    miniSurf.screenMesh.position.z = 0.004;
-    miniSurf.cursorRing.position.z = 0.008;
+    miniSurf.screenMesh.position.z = 0.004; miniSurf.cursorRing.position.z = 0.008;
     miniDrawerGroup.add(miniSurf.screenMesh, miniSurf.cursorRing);
 
-    // Friendly Toybox Orb when minimized
     const orbGroup = new THREE.Group();
     orbGroup.visible = false;
-    const orbMesh = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.044, 1),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x34d399, emissiveIntensity: 0.9, roughness: 0.2 })
-    );
-    const orbRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.068, 0.005, 10, 32),
-      new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.9 })
-    );
+    const orbMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.044, 1), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x34d399, emissiveIntensity: 0.9, roughness: 0.2 }));
+    const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.005, 10, 32), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.9 }));
     orbGroup.add(orbMesh, orbRing);
     root.add(orbGroup);
 
@@ -1563,31 +1458,17 @@
       hoveredMainId: null, hoveredMiniId: null,
 
       addMainZone(zid, x, y, w, h, action, allowHold = false) {
-        board.mainZones.push({
-          id: zid, u0: x / MAIN_CW, u1: (x + w) / MAIN_CW,
-          v0: 1 - (y + h) / MAIN_CH, v1: 1 - y / MAIN_CH,
-          action, allowHold
-        });
+        board.mainZones.push({ id: zid, u0: x / MAIN_CW, u1: (x + w) / MAIN_CW, v0: 1 - (y + h) / MAIN_CH, v1: 1 - y / MAIN_CH, action, allowHold });
       },
       addMiniZone(zid, x, y, w, h, action, allowHold = false) {
-        board.miniZones.push({
-          id: zid, u0: x / MINI_CW, u1: (x + w) / MINI_CW,
-          v0: 1 - (y + h) / MINI_CH, v1: 1 - y / MINI_CH,
-          action, allowHold
-        });
+        board.miniZones.push({ id: zid, u0: x / MINI_CW, u1: (x + w) / MINI_CW, v0: 1 - (y + h) / MINI_CH, v1: 1 - y / MINI_CH, action, allowHold });
       },
-      redraw() {
-        drawMainToybox();
-        drawMiniToybox();
-      },
+      redraw() { drawMainToybox(); drawMiniToybox(); },
       setOpen(show, placeFn) {
         root.visible = !!show;
         if (show) {
           board.openAnim = 0.05;
-          if (!board.placedOnce && typeof placeFn === 'function') {
-            placeFn(board);
-            board.placedOnce = true;
-          }
+          if (!board.placedOnce && typeof placeFn === 'function') { placeFn(board); board.placedOnce = true; }
           board.redraw();
         }
         syncPokeTargets();
@@ -1603,25 +1484,11 @@
 
     function paintToyBtn(ctx, addZoneFn, hoveredId, id, x, y, w, h, label, opts = {}) {
       const isHov = hoveredId === id;
-      let fill = opts.fill || 'rgba(8, 44, 70, 0.78)';
-      let stroke = opts.stroke || 'rgba(56, 232, 255, 0.50)';
-      let txtCol = '#f8fafc';
-      if (opts.active) {
-        fill = opts.activeFill || 'rgba(0, 170, 190, 0.55)';
-        stroke = opts.activeStroke || '#a5fff6';
-        txtCol = '#ffffff';
-      }
-      if (opts.warn) {
-        fill = 'rgba(190, 18, 60, 0.52)';
-        stroke = 'rgba(253, 164, 175, 0.85)';
-        txtCol = '#fff1f2';
-      }
-      if (isHov) {
-        fill = opts.warn ? 'rgba(225, 29, 72, 0.75)' : (opts.active ? 'rgba(0, 200, 220, 0.75)' : 'rgba(20, 96, 130, 0.85)');
-        stroke = '#e0fbff';
-      }
+      let fill = opts.fill || 'rgba(8, 44, 70, 0.78)', stroke = opts.stroke || 'rgba(56, 232, 255, 0.50)', txtCol = '#f8fafc';
+      if (opts.active) { fill = opts.activeFill || 'rgba(0, 170, 190, 0.55)'; stroke = opts.activeStroke || '#a5fff6'; txtCol = '#ffffff'; }
+      if (opts.warn) { fill = 'rgba(190, 18, 60, 0.52)'; stroke = 'rgba(253, 164, 175, 0.85)'; txtCol = '#fff1f2'; }
+      if (isHov) { fill = opts.warn ? 'rgba(225, 29, 72, 0.75)' : (opts.active ? 'rgba(0, 200, 220, 0.75)' : 'rgba(20, 96, 130, 0.85)'); stroke = '#e0fbff'; }
 
-      // Soft holographic glow on hover / active
       ctx.save();
       if (isHov || opts.active) {
         ctx.shadowColor = opts.warn ? 'rgba(251, 113, 133, 0.9)' : 'rgba(56, 232, 255, 0.95)';
@@ -1630,8 +1497,7 @@
       drawRoundRect(ctx, x, y, w, h, opts.radius || 22, fill, stroke, isHov ? 4.0 : 2.2);
       ctx.restore();
       ctx.fillStyle = txtCol;
-      const fSize = opts.fontSize || 23;
-      ctx.font = `bold ${fSize}px system-ui, sans-serif`;
+      ctx.font = `bold ${opts.fontSize || 23}px system-ui, sans-serif`;
       drawText(ctx, label, x + w / 2, y + h / 2, 'center', w - 18);
       addZoneFn(id, x, y, w, h, opts.action, opts.allowHold);
     }
@@ -1641,37 +1507,25 @@
       const ctx = mainSurf.ctx, W = MAIN_CW, H = MAIN_CH;
       ctx.clearRect(0, 0, W, H);
 
-      // Holographic glass body: deep translucent teal with a bright cyan rim
       const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, 'rgba(6, 30, 52, 0.62)');
-      bg.addColorStop(1, 'rgba(3, 14, 28, 0.74)');
-      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 36, bg, 'rgba(56, 232, 255, 0.85)', 3.5);
-
-      // Inner hairline + corner brackets (sci-fi HUD look)
+      bg.addColorStop(0, 'rgba(6, 30, 52, 0.62)'); bg.addColorStop(1, 'rgba(3, 14, 28, 0.74)');
+      const borderCol = studioState.editMode ? '#f59e0b' : (studioState.animMode ? '#c084fc' : (studioState.ikMode ? '#38bdf8' : 'rgba(56, 232, 255, 0.85)'));
+      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 36, bg, borderCol, 3.5);
       drawRoundRect(ctx, 18, 18, W - 36, H - 36, 28, null, 'rgba(56, 232, 255, 0.18)', 2);
-      ctx.strokeStyle = '#7ff6ff';
-      ctx.lineWidth = 5;
-      const cb = 46;
-      [[14, 14, 1, 1], [W - 14, 14, -1, 1], [14, H - 14, 1, -1], [W - 14, H - 14, -1, -1]].forEach(([cx, cy, sx, sy]) => {
-        ctx.beginPath();
-        ctx.moveTo(cx, cy + sy * cb); ctx.lineTo(cx, cy); ctx.lineTo(cx + sx * cb, cy);
-        ctx.stroke();
-      });
 
-      // Header label
-      ctx.fillStyle = '#9ff3ff';
-      ctx.font = 'bold 26px system-ui, sans-serif';
-      drawText(ctx, '🧸 لوحة التحكم السهلة', W - 34, 42, 'right', 420);
+      const sel = getSelectedEntity();
+      const selTag = sel ? `${sel.name.slice(0, 12)} (${inferEntityClass(sel).toUpperCase()})` : 'لا يوجد تحديد';
+      ctx.fillStyle = '#9ff3ff'; ctx.font = 'bold 23px system-ui, sans-serif';
+      drawText(ctx, `🧸 لوحة التحكم · ${selTag}`, W - 34, 42, 'right', 640);
 
-      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_min', 24, 18, 128, 46, '— تصغير', {
-        fontSize: 20, radius: 16, action: () => board.setMinimized(true)
-      });
+      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_min', 24, 18, 128, 46, '— تصغير', { fontSize: 20, radius: 16, action: () => board.setMinimized(true) });
+      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_xrmode', 162, 18, 150, 46, APP.isAR ? '🕶️ وضع VR' : '📷 وضع AR', { active: !!APP.isAR, fontSize: 19, radius: 16, action: () => toggleXRMode('vr_toolbar') });
 
-      // Row 1: 5 Big Clear Top Buttons
       const botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
+      const aiHostTxt = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 8)}` : (botOn ? '🤖 أطلس شغّال' : '🤖 أطلس');
       const topBtns = [
         { id: 'c_mic',  lbl: APP.micActive ? '🎤 المايك شغّال' : '🎤 المايك', act: !!APP.micActive, fn: () => APP.toggleMic?.() },
-        { id: 'c_bot',  lbl: botOn ? '🤖 أطلس شغّال' : '🤖 أطلس', act: botOn, fn: () => APP.bot?.toggle?.() },
+        { id: 'c_bot',  lbl: aiHostTxt, act: botOn || !!studioState.aiBrainEntity, fn: () => { if (studioState.aiBrainEntity) assignAIBrainToEntity(null); else APP.bot?.toggle?.(); } },
         { id: 'c_lang', lbl: APP.lang === 'ar-DZ' ? '🌐 عربي' : '🌐 EN', act: APP.lang === 'ar-DZ', fn: () => APP.setLang?.(APP.lang === 'ar-DZ' ? 'en-US' : 'ar-DZ') },
         { id: 'c_drop', lbl: '🖐️ أفلت', act: false, fn: () => { releaseStuckGrabs(true); APP.ui?.toast?.('تم إفلات الأشياء!', 1400); } },
         { id: 'c_clr',  lbl: '🗑️ امسح الكل', warn: true, fn: () => { vrDraw.clearAll(); APP.clearAllEntities?.(); } }
@@ -1679,12 +1533,9 @@
       const padX = 24, gap = 12, bw = (W - padX * 2 - gap * 4) / 5;
       topBtns.forEach((btn, idx) => {
         const bx = padX + (4 - idx) * (bw + gap);
-        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, btn.id, bx, 82, bw, 74, btn.lbl, {
-          active: btn.act, warn: btn.warn, fontSize: 21, action: btn.fn
-        });
+        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, btn.id, bx, 82, bw, 74, btn.lbl, { active: btn.act, warn: btn.warn, fontSize: 21, action: btn.fn });
       });
 
-      // Row 2: Simple Friendly AI vs Rules Bar
       const w = typeof APP.instWeight === 'number' ? APP.instWeight : 50;
       const sx = 24, sy = 172, sw = W - 48, sh = 56;
       drawRoundRect(ctx, sx, sy, sw, sh, 20, '#0f1c30', board.hoveredMainId === 'main_blend' ? '#ffffff' : 'rgba(125,211,252,0.45)', 3);
@@ -1703,104 +1554,65 @@
         APP.setInstWeight?.(Math.round((rel * 100) / 5) * 5);
       }, true);
 
-      // Row 3: 5 Big Section Tabs (Pop out the Mini-Toolbar above!)
       const mGap = 12, mw = (W - padX * 2 - mGap * (MINI_DEFS.length - 1)) / MINI_DEFS.length;
       MINI_DEFS.forEach((def, idx) => {
         const isOpen = UI_STATE.activeMini === def.id;
         const mx = padX + (MINI_DEFS.length - 1 - idx) * (mw + mGap);
-        const lbl = isOpen ? ('▲ ' + def.label) : def.label;
-        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'tab_' + def.id, mx, 242, mw, 104, lbl, {
-          active: isOpen, activeFill: def.fill, activeStroke: def.accent,
-          fontSize: 25, radius: 26, action: () => toggleMiniToolbar(def.id)
+        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'tab_' + def.id, mx, 242, mw, 104, isOpen ? ('▲ ' + def.label) : def.label, {
+          active: isOpen, activeFill: def.fill, activeStroke: def.accent, fontSize: 24, radius: 26, action: () => toggleMiniToolbar(def.id)
         });
       });
 
-      // Integrated quick access: Assets and the 3D keyboard are part of this toolbar.
       const quickY = 356, quickH = 54, quickGap = 16, quickW = (W - padX * 2 - quickGap) / 2;
-      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'open_assets', padX + quickW + quickGap, quickY, quickW, quickH, '📦 الأصول', {
-        fontSize: 22, radius: 18,
-        action: () => {
-          if (APP.xrUI?.toggleAssets) APP.xrUI.toggleAssets();
-          else APP.ui?.toast?.('عارض الأصول غير جاهز بعد.');
-        }
+      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'open_assets', padX + quickW + quickGap, quickY, quickW, quickH, '📦 الأصول والسبلات', {
+        fontSize: 22, radius: 18, action: () => { if (APP.xrUI?.toggleAssets) APP.xrUI.toggleAssets(); else APP.ui?.toast?.('عارض الأصول غير جاهز بعد.'); }
       });
       paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'open_keyboard', padX, quickY, quickW, quickH, '⌨️ الكيبورد', {
-        fontSize: 22, radius: 18,
-        action: () => {
-          if (APP.xrUI?.toggleKeyboard) APP.xrUI.toggleKeyboard('command');
-          else APP.ui?.toast?.('الكيبورد غير جاهز بعد.');
-        }
+        fontSize: 22, radius: 18, action: () => { if (APP.xrUI?.toggleKeyboard) APP.xrUI.toggleKeyboard('command'); else APP.ui?.toast?.('الكيبورد غير جاهز بعد.'); }
       });
 
-      ctx.fillStyle = 'rgba(148, 197, 255, 0.72)';
-      ctx.font = 'bold 14px system-ui, sans-serif';
-      drawText(ctx, '✋ اسحب اللوحة من الزوايا السفلية ✋', W / 2, 433, 'center', W - 80);
-
+      ctx.fillStyle = 'rgba(148, 197, 255, 0.72)'; ctx.font = 'bold 14px system-ui, sans-serif';
+      drawText(ctx, '✋ اسحب من الزوايا | 🖐️ المس كفك الأيسر للإظهار | 👍 إبهام أيسر أو B للتبديل VR/AR', W / 2, 433, 'center', W - 40);
       mainSurf.tex.needsUpdate = true;
     }
 
     function drawMiniToybox() {
       board.miniZones = [];
       const id = UI_STATE.activeMini;
-      if (!id) {
-        miniDrawerGroup.visible = false;
-        return;
-      }
+      if (!id) { miniDrawerGroup.visible = false; return; }
       miniDrawerGroup.visible = true;
       const def = MINI_DEFS.find((d) => d.id === id) || MINI_DEFS[0];
       const ctx = miniSurf.ctx, W = MINI_CW, H = MINI_CH;
       ctx.clearRect(0, 0, W, H);
 
       const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, 'rgba(6, 30, 52, 0.62)');
-      bg.addColorStop(1, 'rgba(3, 14, 28, 0.74)');
+      bg.addColorStop(0, 'rgba(6, 30, 52, 0.62)'); bg.addColorStop(1, 'rgba(3, 14, 28, 0.74)');
       drawRoundRect(ctx, 6, 6, W - 12, H - 12, 34, bg, def.accent, 3.5);
       drawRoundRect(ctx, 18, 18, W - 36, H - 36, 26, null, 'rgba(56, 232, 255, 0.18)', 2);
 
-      // Header
-      ctx.fillStyle = def.accent;
-      ctx.font = 'bold 28px system-ui, sans-serif';
+      ctx.fillStyle = def.accent; ctx.font = 'bold 28px system-ui, sans-serif';
       drawText(ctx, def.title, W - 32, 44, 'right', W * 0.72);
-      paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mini_close', 24, 18, 110, 48, '✕ إغلاق', {
-        warn: true, fontSize: 20, radius: 16, action: () => closeAllMinis()
-      });
+      paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mini_close', 24, 18, 110, 48, '✕ إغلاق', { warn: true, fontSize: 20, radius: 16, action: () => closeAllMinis() });
 
       const px = 26, g = 14;
 
       if (id === 'draw') {
-        // Big Color Circles
         const swD = 62, swGap = 24, sx0 = 48;
         DRAW_COLORS.forEach((hex, idx) => {
           const cx = sx0 + idx * (swD + swGap) + swD * 0.5, cy = 114;
           const sel = vrDraw.colorIdx === idx, hov = board.hoveredMiniId === 'md_col_' + idx;
-          ctx.beginPath(); ctx.arc(cx, cy, swD * 0.5, 0, Math.PI * 2);
-          ctx.fillStyle = hex; ctx.fill();
-          ctx.lineWidth = sel ? 6 : (hov ? 4 : 2);
-          ctx.strokeStyle = sel ? '#ffffff' : (hov ? '#bae6fd' : '#0f172a');
-          ctx.stroke();
+          ctx.beginPath(); ctx.arc(cx, cy, swD * 0.5, 0, Math.PI * 2); ctx.fillStyle = hex; ctx.fill();
+          ctx.lineWidth = sel ? 6 : (hov ? 4 : 2); ctx.strokeStyle = sel ? '#ffffff' : (hov ? '#bae6fd' : '#0f172a'); ctx.stroke();
           board.addMiniZone('md_col_' + idx, cx - swD * 0.5 - 6, cy - swD * 0.5 - 6, swD + 12, swD + 12, () => vrDraw.setColor(idx));
         });
-
-        // Draw On/Off & Gravity on top right
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_tog', 590, 82, 364, 66, vrDraw.enabled ? '✏️ الرسم شغّال!' : '✏️ ابدأ الرسم', {
-          active: vrDraw.enabled, activeFill: '#059669', activeStroke: '#6ee7b7', fontSize: 24, action: () => vrDraw.toggle()
-        });
-
-        // 5 Brush Materials
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_tog', 590, 82, 364, 66, vrDraw.enabled ? '✏️ الرسم شغّال!' : '✏️ ابدأ الرسم', { active: vrDraw.enabled, activeFill: '#059669', activeStroke: '#6ee7b7', fontSize: 24, action: () => vrDraw.toggle() });
         const stW = (W - px * 2 - g * (BRUSH_STYLES.length - 1)) / BRUSH_STYLES.length;
         BRUSH_STYLES.forEach((stMeta, idx) => {
           const bx = px + (BRUSH_STYLES.length - 1 - idx) * (stW + g);
-          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_st_' + stMeta.id, bx, 168, stW, 74, stMeta.label, {
-            active: vrDraw.brushStyle === stMeta.id, activeFill: '#0284c7', activeStroke: '#7dd3fc', fontSize: 23,
-            action: () => vrDraw.setBrushStyle(stMeta.id)
-          });
+          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_st_' + stMeta.id, bx, 168, stW, 74, stMeta.label, { active: vrDraw.brushStyle === stMeta.id, activeFill: '#0284c7', activeStroke: '#7dd3fc', fontSize: 23, action: () => vrDraw.setBrushStyle(stMeta.id) });
         });
-
-        // Brush Size Slider
-        const bx = 26, by = 264, sliderW = W - 52, sliderH = 62;
-        const ratio = (vrDraw.getRadius() - DRAW_SIZE_MIN) / (DRAW_SIZE_MAX - DRAW_SIZE_MIN);
+        const bx = 26, by = 264, sliderW = W - 52, sliderH = 62, ratio = (vrDraw.getRadius() - DRAW_SIZE_MIN) / (DRAW_SIZE_MAX - DRAW_SIZE_MIN);
         drawRoundRect(ctx, bx, by, sliderW, sliderH, 20, '#0f1c30', '#38bdf8', 3);
-        ctx.fillStyle = 'rgba(52, 211, 153, 0.40)';
         drawRoundRect(ctx, bx + 16, by + 22, Math.max(24, (sliderW - 32) * ratio), 18, 9, 'rgba(52, 211, 153, 0.55)', null);
         ctx.beginPath(); ctx.arc(bx + 16 + (sliderW - 32) * ratio, by + 31, 16, 0, Math.PI * 2);
         ctx.fillStyle = '#ffd76a'; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.stroke();
@@ -1808,25 +1620,13 @@
         drawText(ctx, 'رفيع', bx + 28, by + 31, 'left', 70);
         drawText(ctx, 'حجم القلم: ' + vrDraw.getSizeLabel(), W / 2, by + 31, 'center', 240);
         drawText(ctx, 'سميك', bx + sliderW - 28, by + 31, 'right', 70);
-        board.addMiniZone('md_brush_slider', bx, by, sliderW, sliderH, (uHit) => {
-          const pxHit = clamp((uHit * W - bx) / sliderW, 0, 1);
-          vrDraw.setBrushRadius(DRAW_SIZE_MIN + pxHit * (DRAW_SIZE_MAX - DRAW_SIZE_MIN));
-        }, true);
+        board.addMiniZone('md_brush_slider', bx, by, sliderW, sliderH, (uHit) => { vrDraw.setBrushRadius(DRAW_SIZE_MIN + clamp((uHit * W - bx) / sliderW, 0, 1) * (DRAW_SIZE_MAX - DRAW_SIZE_MIN)); }, true);
 
-        // Bottom 4 Big Action Buttons
         const bw4 = (W - px * 2 - g * 3) / 4;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_grav', px + (bw4 + g) * 3, 348, bw4, 96, APP.drawingGravity ? '🪨 يسقط: نعم' : '🪨 ثابت بالهواء', {
-          active: !!APP.drawingGravity, fontSize: 21, action: () => APP.setDrawingGravity?.(!APP.drawingGravity)
-        });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_pen', px + (bw4 + g) * 2, 348, bw4, 96, '🖊️ قلم 3D', {
-          fontSize: 22, action: () => vrDraw.spawnPen()
-        });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_undo', px + (bw4 + g), 348, bw4, 96, '↶ تراجع', {
-          fontSize: 22, action: () => vrDraw.undo()
-        });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_clr', px, 348, bw4, 96, '🗑️ امسح الرسم', {
-          warn: true, fontSize: 21, action: () => vrDraw.clearAll()
-        });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_grav', px + (bw4 + g) * 3, 348, bw4, 96, APP.drawingGravity ? '🪨 يسقط: نعم' : '🪨 ثابت بالهواء', { active: !!APP.drawingGravity, fontSize: 21, action: () => APP.setDrawingGravity?.(!APP.drawingGravity) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_pen', px + (bw4 + g) * 2, 348, bw4, 96, '🖊️ قلم 3D', { fontSize: 22, action: () => vrDraw.spawnPen() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_undo', px + (bw4 + g), 348, bw4, 96, '↶ تراجع', { fontSize: 22, action: () => vrDraw.undo() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_clr', px, 348, bw4, 96, '🗑️ امسح الرسم', { warn: true, fontSize: 21, action: () => vrDraw.clearAll() });
       } else if (id === 'portals') {
         const i1 = APP._inst1;
         const trigOn = !!i1?.state?.portalTriggerMode;
@@ -1844,55 +1644,74 @@
           active: true, activeFill: '#0284c7', activeStroke: '#7dd3fc', fontSize: 24,
           action: () => {
             if (!i1) return APP.ui?.toast?.('instruction1.txt غير محمّل', 2000);
-            const hp = headPos(), f = headFwdFlat();
-            const pos = hp.addScaledVector(f, 1.75); pos.y = Math.max(0.92, pos.y - 0.55);
-            i1.spawnPortalAt(pos, f, curPortalItem?.url || null);
+            const hp = headPos(), f = headFwdFlat(), pos = hp.addScaledVector(f, 1.75); pos.y = Math.max(0.92, pos.y - 0.55);
+            i1.spawnPortalAt(pos, f, curPortalItem?.url || null, LITE_SPLAT_OPTS);
           }
         });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_trig', px, 84, bw2, bh, '🎯 بوابة باللمس: ' + (trigOn ? 'نعم' : 'لا'), {
-          active: trigOn, fontSize: 22, action: () => i1 ? i1.togglePortalTriggerMode() : APP.ui?.toast?.('instruction1.txt غير محمّل', 2000)
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_trig', px, 84, bw2, bh, '🎯 بوابة باللمس: ' + (trigOn ? 'نعم' : 'لا'), { active: trigOn, fontSize: 22, action: () => i1 ? i1.togglePortalTriggerMode() : APP.ui?.toast?.('instruction1.txt غير محمّل', 2000) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_next_p', px + bw2 + g, 160, bw2, bh, '🖼️ منظر: ' + (curPortalItem ? curPortalItem.name.slice(0, 12) : 'افتراضي'), { fontSize: 21, action: () => { if (i1 && pOpts.length) i1.state.selectedPortalIdx = (i1.state.selectedPortalIdx + 1) % pOpts.length; } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_cls_all', px, 160, bw2, bh, '✖ أغلق كل البوابات', { warn: true, fontSize: 22, action: () => i1?.closeAllPortals?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_sp_mod', px + bw2 + g, 236, bw2, bh, '🧍 سبلات خفيف: ' + (curModel ? curModel.cleanName.slice(0, 9) : 'تلقائي'), {
+          fontSize: 21, action: () => i1?.spawnVsplatModel?.(curModel?.cleanName || null, LITE_SPLAT_OPTS)
         });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_next_p', px + bw2 + g, 160, bw2, bh, '🖼️ منظر: ' + (curPortalItem ? curPortalItem.name.slice(0, 12) : 'افتراضي'), {
-          fontSize: 21, action: () => { if (i1 && pOpts.length) i1.state.selectedPortalIdx = (i1.state.selectedPortalIdx + 1) % pOpts.length; }
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_nxt_mod', px, 236, bw2, bh, '↻ غيّر المجسم', { fontSize: 22, action: () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_ld_scn', px + bw2 + g, 312, bw2, bh, '🌍 عالم سبلات: ' + (curScene ? curScene.cleanName.slice(0, 10) : 'تلقائي'), {
+          active: !!i1?.state?.worldSplat, fontSize: 21, action: () => i1?.loadSplatWorldScene?.(curScene?.cleanName || null, LITE_SPLAT_OPTS)
         });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_cls_all', px, 160, bw2, bh, '✖ أغلق كل البوابات', {
-          warn: true, fontSize: 22, action: () => i1?.closeAllPortals?.()
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_clr_scn', px, 312, bw2, bh, '🧹 امسح العالم', { fontSize: 22, action: () => i1?.clearSplatWorld?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_apply_portal', px, 388, W - px * 2, bh, '🪄 طبّق المشهد المختار داخل البوابة', { active: true, fontSize: 22, action: () => i1?.setPortalScene?.() });
+      } else if (id === 'studio') {
+        const sel = getSelectedEntity();
+        const cls = inferEntityClass(sel);
+        const clsLbl = cls === 'character' ? 'شخصية CHAR' : (cls === 'scene' ? 'مشهد SCENE' : (cls === 'object' ? 'مجسم OBJ' : '--'));
+        const speed = getActiveTimeScale();
+        const isAIHost = !!(sel && studioState.aiBrainEntity === sel);
+
+        // Row 1: Prev, Next, Class, Edit, IK, Anim
+        const bw6 = (W - px * 2 - g * 5) / 6;
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_prev', px + (bw6 + g) * 5, 82, bw6, 68, '< السابق', { fontSize: 19, action: () => cycleSelectedEntity(-1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_next', px + (bw6 + g) * 4, 82, bw6, 68, 'التالي >', { fontSize: 19, action: () => cycleSelectedEntity(1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw6 + g) * 3, 82, bw6, 68, clsLbl, { active: cls !== 'none', fontSize: 17, action: () => cycleEntityClass(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit', px + (bw6 + g) * 2, 82, bw6, 68, studioState.editMode ? '✏️ Edit ON' : '✏️ Edit', { active: studioState.editMode, activeFill: '#d97706', fontSize: 18, action: () => setEditMode(!studioState.editMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ik',   px + (bw6 + g) * 1, 82, bw6, 68, studioState.ikMode ? '🦴 IK ON' : '🦴 IK', { active: studioState.ikMode, activeFill: '#0284c7', fontSize: 19, action: () => setIKMode(!studioState.ikMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_anim', px, 82, bw6, 68, studioState.animMode ? '🎞️ Anim ON' : '🎞️ Anim', { active: studioState.animMode, activeFill: '#7e22ce', fontSize: 18, action: () => setAnimMode(!studioState.animMode) });
+
+        // Row 2: AI Brain Host, LookAt, Scope, Flip Y, Center, 1.0x Scale
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ai_brain', px + (bw6 + g) * 4, 164, bw6 * 2 + g, 66, isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', { active: isAIHost, activeFill: '#059669', fontSize: 18, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_look', px + (bw6 + g) * 3, 164, bw6, 66, studioState.lookAtEnabled ? '👀 Look ON' : '👀 Look', { active: studioState.lookAtEnabled, fontSize: 17, action: () => setLookAtEnabled(!studioState.lookAtEnabled) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_scope', px + (bw6 + g) * 2, 164, bw6, 66, studioState.timeScope === 'all' ? '⏱️ الكل' : '⏱️ المحدد', { active: studioState.timeScope === 'all', fontSize: 18, action: () => { studioState.timeScope = studioState.timeScope === 'all' ? 'selected' : 'all'; syncState(); } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_flip', px + (bw6 + g) * 1, 164, bw6, 66, '🔄 اقلب Y', { fontSize: 18, action: () => flipSelectedOrScene(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ctr', px, 164, bw6, 66, '🎯 وسط', { fontSize: 18, action: () => snapEntityToCenter(sel) });
+
+        // Row 3: Time Controls (-1x, -0.5x, FREEZE, 0.5x, 1.0x, 2.0x)
+        const tPresets = [
+          ['t_m1', '<< -1x', -1.0],
+          ['t_mh', '< -0.5x', -0.5],
+          ['t_frz', speed === 0 ? '▶ تشغيل' : '⏸ تجميد', speed === 0 ? 1.0 : 0.0],
+          ['t_p5', '0.5x', 0.5],
+          ['t_p1', '1.0x', 1.0],
+          ['t_p2', '2.0x >>', 2.0]
+        ];
+        tPresets.forEach(([tid, tlbl, tval], idx) => {
+          const bx = px + (5 - idx) * (bw6 + g);
+          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, tid, bx, 244, bw6, 66, tlbl, {
+            active: Math.abs(speed - tval) < 0.05 || (tid === 't_frz' && speed === 0),
+            warn: tid === 't_frz' && speed === 0,
+            fontSize: 18,
+            action: () => setTimeScale(tval)
+          });
         });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_sp_mod', px + bw2 + g, 236, bw2, bh, '🧍 أضف مجسم: ' + (curModel ? curModel.cleanName.slice(0, 9) : 'تلقائي'), {
-          fontSize: 21, action: () => i1?.spawnVsplatModel?.(curModel?.cleanName || null)
-        });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_nxt_mod', px, 236, bw2, bh, '↻ غيّر المجسم', {
-          fontSize: 22, action: () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; }
-        });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_ld_scn', px + bw2 + g, 312, bw2, bh, '🌍 افتح عالم: ' + (curScene ? curScene.cleanName.slice(0, 10) : 'تلقائي'), {
-          active: !!i1?.state?.worldSplat, fontSize: 21, action: () => i1?.loadSplatWorldScene?.(curScene?.cleanName || null)
-        });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_clr_scn', px, 312, bw2, bh, '🧹 امسح العالم', {
-          fontSize: 22, action: () => i1?.clearSplatWorld?.()
-        });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_apply_portal', px, 388, W - px * 2, bh, '🪄 Apply selected scene inside portal', {
-          active: true, fontSize: 22, action: () => i1?.setPortalScene?.()
-        });
-      } else if (id === 'sculpt') {
-        const i4 = APP._inst4, st = i4?.state || {};
-        const modeAr = SCULPT_MODE_AR[st.mode] || st.mode || 'ذكي';
-        const bw2 = (W - px * 2 - g) / 2, bh = 82;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'ms_tog', px + bw2 + g, 84, bw2, bh, st.sculptOn ? '🗿 النحت شغّال!' : '🗿 شغّل النحت', { active: !!st.sculptOn, fontSize: 24, action: () => i4?.toggle?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'ms_mode', px, 84, bw2, bh, '🖌️ النوع: ' + modeAr, { fontSize: 22, action: () => i4?.cycleMode?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'ms_grav', px + bw2 + g, 178, bw2, bh, '🪨 يسقط: ' + (st.gravityOn ? 'نعم' : 'لا'), { active: !!st.gravityOn, fontSize: 22, action: () => i4?.toggleGravity?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'ms_rig', px, 178, bw2, bh, '🦴 تحريك: ' + (st.riggingOn ? 'نعم' : 'لا'), { active: !!st.riggingOn, fontSize: 22, action: () => i4?.toggleRigging?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'ms_tex', px + bw2 + g, 272, bw2, bh, '🖼️ خامة: ' + (st.texturedOn ? 'نعم' : 'لا'), { active: !!st.texturedOn, fontSize: 22, action: () => i4?.toggleTextured?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'ms_fill', px, 272, bw2, bh, '🎨 تلوين: ' + (st.awarenessFillOn ? 'ذكي' : 'يدوي'), { active: !!st.awarenessFillOn, fontSize: 22, action: () => i4?.toggleAwarenessFill?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'ms_undo', px + bw2 + g, 366, bw2, bh, '↶ تراجع', { fontSize: 23, action: () => i4?.undo?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'ms_full', px, 366, bw2, bh, '🎛️ كل الأدوات', {
-          active: UI_STATE.showFullLegacySculpt, fontSize: 22,
-          action: () => {
-            UI_STATE.showFullLegacySculpt = !UI_STATE.showFullLegacySculpt;
-            applyLegacyDockState();
-            const pRoot = APP.scene.getObjectByName('sculpt_vr_panel');
-            if (pRoot) pRoot.visible = UI_STATE.showFullLegacySculpt;
-          }
-        });
+
+        // Row 4: Clips, +Add Anim, +MP3, Play/Pause MP3, FloorSnap
+        const bw5 = (W - px * 2 - g * 4) / 5;
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_clip_n', px + (bw5 + g) * 4, 326, bw5, 72, '🎞️ حركة تالية', { fontSize: 18, action: () => cycleSelectedClip(1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_anim', px + (bw5 + g) * 3, 326, bw5, 72, '+ أضف حركة', { fontSize: 18, action: () => triggerAddAnimForSelected() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_mp3', px + (bw5 + g) * 2, 326, bw5, 72, '+ صوت MP3', { fontSize: 18, action: () => triggerAddAudioForSelected() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_play_mp3', px + (bw5 + g) * 1, 326, bw5, 72, sel?.meta?.audio?.playing ? '⏸ إيقاف صوت' : '▶ تشغيل صوت', { active: !!sel?.meta?.audio?.playing, fontSize: 17, action: () => toggleSelectedAudio() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_flr', px, 326, bw5, 72, studioState.collisionsEnabled ? '🪨 جاذبية ON' : '🪨 جاذبية OFF', { active: studioState.collisionsEnabled, fontSize: 17, action: () => toggleFloorCollisions() });
+
+        ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 17px system-ui, sans-serif';
+        drawText(ctx, `السرعة: ${speed.toFixed(2)}x | Edit: لتحريك/تكبير المحدد فقط | Anim: Grip+عصا لتسريع/عكس الوقت`, W / 2, 434, 'center', W - 40);
       } else if (id === 'optics') {
         const vis = APP.visual;
         const realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true;
@@ -1927,7 +1746,6 @@
             });
           });
         }
-
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_next', W - 210, 396, 184, 58, 'التالي >', { fontSize: 21, action: () => { UI_STATE.pinsPage = (UI_STATE.pinsPage + 1) % pCount; } });
         ctx.fillStyle = '#fde68a'; ctx.font = 'bold 22px system-ui, sans-serif';
         drawText(ctx, `${UI_STATE.pinsPage + 1} / ${pCount}`, W / 2, 425, 'center');
@@ -1949,27 +1767,20 @@
     mainSurf.screenMesh.userData.onPoke = (hit) => {
       if (!root.visible || board.minimized || !hit?.uv) return;
       for (const z of board.mainZones) {
-        if (hit.uv.x >= z.u0 && hit.uv.x <= z.u1 && hit.uv.y >= z.v0 && hit.uv.y <= z.v1) {
-          triggerZone(z, null, hit.uv.x, false);
-          break;
-        }
+        if (hit.uv.x >= z.u0 && hit.uv.x <= z.u1 && hit.uv.y >= z.v0 && hit.uv.y <= z.v1) { triggerZone(z, null, hit.uv.x, false); break; }
       }
     };
     miniSurf.screenMesh.userData.onPoke = (hit) => {
       if (!root.visible || board.minimized || !miniDrawerGroup.visible || !hit?.uv) return;
       for (const z of board.miniZones) {
-        if (hit.uv.x >= z.u0 && hit.uv.x <= z.u1 && hit.uv.y >= z.v0 && hit.uv.y <= z.v1) {
-          triggerZone(z, null, hit.uv.x, false);
-          break;
-        }
+        if (hit.uv.x >= z.u0 && hit.uv.x <= z.u1 && hit.uv.y >= z.v0 && hit.uv.y <= z.v1) { triggerZone(z, null, hit.uv.x, false); break; }
       }
     };
     orbMesh.userData.onPoke = () => {
       if (!root.visible || !board.minimized) return;
       const now = performance.now();
       if (now - board.lastActionAt < 280) return;
-      board.lastActionAt = now;
-      board.setMinimized(false);
+      board.lastActionAt = now; board.setMinimized(false);
     };
 
     function getHeadPose() {
@@ -1977,34 +1788,20 @@
       const hf = APP.headFwd ? APP.headFwd.clone() : new V3(0, 0, -1);
       const flat = new V3(hf.x, 0, hf.z).normalize();
       if (flat.lengthSq() < 0.001) flat.set(0, 0, -1);
-      const right = new V3().crossVectors(flat, UP).normalize();
-      return { hp, flat, right };
+      return { hp, flat, right: new V3().crossVectors(flat, UP).normalize() };
     }
 
-    // ------------------------------------------------------------------
-    // HEAD-ANCHORED PLACEMENT
-    //   The panel floats FOLLOW_DIST metres in front of the eyes, a little
-    //   below eye level, facing the user. It glides back into that slot when
-    //   the head turns past FOLLOW_MAX_YAW or the user walks away from it.
-    //   If the user grabs a corner to place it, it stays there until reopened.
-    // ------------------------------------------------------------------
-    const followSlotPos = new V3(), followHeadPos = new V3(), followDir = new V3();
-    const followMat = new THREE.Matrix4(), followQuat = new THREE.Quaternion();
-
-    // Fills followSlotPos / followHeadPos; returns the head's flat forward.
+    const followSlotPos = new V3(), followHeadPos = new V3(), followDir = new V3(), followMat = new THREE.Matrix4(), followQuat = new THREE.Quaternion();
     function computeFollowSlot() {
       const { hp, flat } = getHeadPose();
       followHeadPos.copy(hp);
       followSlotPos.set(hp.x + flat.x * FOLLOW_DIST, hp.y - FOLLOW_DROP, hp.z + flat.z * FOLLOW_DIST);
       return flat;
     }
-
-    // Level orientation so the panel's visible +Z face looks straight at the eyes.
     function orientPanelToHead(panelPos) {
       followMat.lookAt(new V3(followHeadPos.x, panelPos.y, followHeadPos.z), panelPos, UP);
       return followQuat.setFromRotationMatrix(followMat);
     }
-
     function placeMainInFront() {
       computeFollowSlot();
       root.position.copy(followSlotPos);
@@ -2012,76 +1809,58 @@
       board.placedOnce = true;
     }
 
-    function followHeadLazy(dt) {
-      if (!root.visible || board.followLock) return; // the minimized orb follows too
-      if (cornerHoldByHand.size || twoHandBoardState.size) return;
+    function summonInFrontOfUser(toggleIfVisible = false, onlyHideIfNear = false) {
+      if (toggleIfVisible && root.visible) {
+        if (!onlyHideIfNear) { hide(); return; }
+        const { hp, flat } = getHeadPose();
+        const d = root.position.distanceTo(hp);
+        const inFront = d > 0.05 ? root.position.clone().sub(hp).normalize().dot(flat) > 0.50 : true;
+        if (d < 0.90 && inFront) { hide(); return; }
+      }
+      board.minimized = false; orbGroup.visible = false; panelGroup.visible = true;
+      show(true);
+    }
 
+    function followHeadLazy(dt) {
+      if (!root.visible || board.followLock || cornerHoldByHand.size || twoHandBoardState.size) return;
       const flat = computeFollowSlot();
       followDir.set(root.position.x - followHeadPos.x, 0, root.position.z - followHeadPos.z);
       const horizD = followDir.length();
       let needsMove = horizD < 1e-3;
       if (!needsMove) {
         followDir.divideScalar(horizD);
-        const yawErr = Math.acos(clamp(followDir.dot(flat), -1, 1));
-        const distErr = Math.abs(horizD - FOLLOW_DIST);
-        const heightErr = Math.abs(root.position.y - followSlotPos.y);
-        needsMove = yawErr > FOLLOW_MAX_YAW || distErr > 0.15 || heightErr > 0.12;
+        needsMove = Math.acos(clamp(followDir.dot(flat), -1, 1)) > FOLLOW_MAX_YAW || Math.abs(horizD - FOLLOW_DIST) > 0.15 || Math.abs(root.position.y - followSlotPos.y) > 0.12;
       }
       if (!needsMove) return;
-
       const k = 1 - Math.exp(-clamp(dt, 0, 0.05) * 4.0);
       root.position.lerp(followSlotPos, k);
       root.quaternion.slerp(orientPanelToHead(followSlotPos), k);
     }
 
     function setMiniOpen(miniId, open) {
-      if (open) {
-        if (UI_STATE.activeMini !== miniId) board.miniAnim = 0.05;
-        UI_STATE.activeMini = miniId;
-      } else if (UI_STATE.activeMini === miniId) {
-        UI_STATE.activeMini = null;
-      }
-      board.redraw();
-      syncPokeTargets();
-      refresh2DHUD();
+      if (open) { if (UI_STATE.activeMini !== miniId) board.miniAnim = 0.05; UI_STATE.activeMini = miniId; }
+      else if (UI_STATE.activeMini === miniId) UI_STATE.activeMini = null;
+      board.redraw(); syncPokeTargets(); refresh2DHUD();
     }
-
-    function toggleMiniToolbar(miniId) {
-      setMiniOpen(miniId, UI_STATE.activeMini !== miniId);
-    }
-
-    function closeAllMinis() {
-      UI_STATE.activeMini = null;
-      board.redraw();
-      syncPokeTargets();
-      refresh2DHUD();
-    }
+    function toggleMiniToolbar(miniId) { setMiniOpen(miniId, UI_STATE.activeMini !== miniId); }
+    function closeAllMinis() { UI_STATE.activeMini = null; board.redraw(); syncPokeTargets(); refresh2DHUD(); }
 
     function syncPokeTargets() {
-      const set = APP.pokeTargets;
-      if (!set) return;
+      const set = APP.pokeTargets; if (!set) return;
       const vis = root.visible;
       if (vis && !board.minimized) {
-        set.add(mainSurf.screenMesh);
-        set.add(cL.hitSphere);
-        set.add(cR.hitSphere);
-        if (UI_STATE.activeMini) set.add(miniSurf.screenMesh);
-        else set.delete(miniSurf.screenMesh);
+        set.add(mainSurf.screenMesh); set.add(cL.hitSphere); set.add(cR.hitSphere);
+        if (UI_STATE.activeMini) set.add(miniSurf.screenMesh); else set.delete(miniSurf.screenMesh);
       } else {
-        set.delete(mainSurf.screenMesh);
-        set.delete(miniSurf.screenMesh);
-        set.delete(cL.hitSphere);
-        set.delete(cR.hitSphere);
+        set.delete(mainSurf.screenMesh); set.delete(miniSurf.screenMesh); set.delete(cL.hitSphere); set.delete(cR.hitSphere);
       }
-      if (vis && board.minimized) set.add(orbMesh);
-      else set.delete(orbMesh);
+      if (vis && board.minimized) set.add(orbMesh); else set.delete(orbMesh);
     }
 
     function show(placeFresh = true) {
-      board.followLock = false; // reopening always returns the panel to the user
+      board.followLock = false;
       if (placeFresh !== false || !board.placedOnce) placeMainInFront();
-      board.setOpen(true);
-      syncPokeTargets();
+      board.setOpen(true); syncPokeTargets();
     }
     function hide() { board.setOpen(false); syncPokeTargets(); }
     function toggle() { if (root.visible) hide(); else show(true); }
@@ -2090,91 +1869,59 @@
     let desktopCornerDrag = null;
 
     function onDesktopDown(e) {
-      if (!root.visible || !APP.camera || e.button !== 0) return;
-      if (e.target !== APP.renderer?.domElement) return;
-      const el = APP.renderer.domElement, rect = el.getBoundingClientRect();
+      if (!root.visible || !APP.camera || e.button !== 0 || e.target !== APP.renderer?.domElement) return;
+      const rect = APP.renderer.domElement.getBoundingClientRect();
       desktopNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       desktopNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       desktopRay.setFromCamera(desktopNdc, APP.camera);
 
-      if (board.minimized) {
-        const oh = desktopRay.intersectObject(orbMesh, false);
-        if (oh.length) { board.setMinimized(false); return; }
-        return;
-      }
+      if (board.minimized) { if (desktopRay.intersectObject(orbMesh, false).length) board.setMinimized(false); return; }
       const ch = desktopRay.intersectObjects([cL.hitSphere, cR.hitSphere], false);
       if (ch.length) {
         desktopCornerDrag = { dist: ch[0].distance, offset: root.position.clone().sub(ch[0].point) };
-        board.followLock = true; // user is placing it: stop auto-follow until reopened
-        e.stopImmediatePropagation(); e.preventDefault();
-        return;
+        board.followLock = true; e.stopImmediatePropagation(); e.preventDefault(); return;
       }
       if (miniDrawerGroup.visible) {
         const mh = desktopRay.intersectObject(miniSurf.screenMesh, false);
         if (mh.length && mh[0].uv) {
-          for (const z of board.miniZones) {
-            if (mh[0].uv.x >= z.u0 && mh[0].uv.x <= z.u1 && mh[0].uv.y >= z.v0 && mh[0].uv.y <= z.v1) {
-              triggerZone(z, null, mh[0].uv.x, false);
-              return;
-            }
-          }
+          for (const z of board.miniZones) if (mh[0].uv.x >= z.u0 && mh[0].uv.x <= z.u1 && mh[0].uv.y >= z.v0 && mh[0].uv.y <= z.v1) { triggerZone(z, null, mh[0].uv.x, false); return; }
         }
       }
       const sh = desktopRay.intersectObject(mainSurf.screenMesh, false);
       if (sh.length && sh[0].uv) {
-        for (const z of board.mainZones) {
-          if (sh[0].uv.x >= z.u0 && sh[0].uv.x <= z.u1 && sh[0].uv.y >= z.v0 && sh[0].uv.y <= z.v1) {
-            triggerZone(z, null, sh[0].uv.x, false);
-            return;
-          }
-        }
+        for (const z of board.mainZones) if (sh[0].uv.x >= z.u0 && sh[0].uv.x <= z.u1 && sh[0].uv.y >= z.v0 && sh[0].uv.y <= z.v1) { triggerZone(z, null, sh[0].uv.x, false); return; }
       }
     }
 
     function onDesktopMove(e) {
       if (!root.visible || !APP.camera) return;
-      const el = APP.renderer.domElement, rect = el.getBoundingClientRect();
+      const rect = APP.renderer.domElement.getBoundingClientRect();
       desktopNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       desktopNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       desktopRay.setFromCamera(desktopNdc, APP.camera);
 
       if (desktopCornerDrag) {
-        const targetPos = desktopRay.ray.origin.clone().addScaledVector(desktopRay.ray.direction, desktopCornerDrag.dist).add(desktopCornerDrag.offset);
-        root.position.lerp(targetPos, 0.75);
+        root.position.lerp(desktopRay.ray.origin.clone().addScaledVector(desktopRay.ray.direction, desktopCornerDrag.dist).add(desktopCornerDrag.offset), 0.75);
         return;
       }
       if (board.minimized) return;
-
       const ch = desktopRay.intersectObjects([cL.hitSphere, cR.hitSphere], false);
       if (ch.length) {
         board.hoverCorner = ch[0].object === cL.hitSphere ? 'L' : 'R';
-        if (board.hoveredMainId !== null || board.hoveredMiniId !== null) {
-          board.hoveredMainId = null; board.hoveredMiniId = null; board.redraw();
-        }
+        if (board.hoveredMainId !== null || board.hoveredMiniId !== null) { board.hoveredMainId = null; board.hoveredMiniId = null; board.redraw(); }
         return;
       }
       board.hoverCorner = null;
-
       let nextMain = null, nextMini = null;
       if (miniDrawerGroup.visible) {
         const mh = desktopRay.intersectObject(miniSurf.screenMesh, false);
-        if (mh.length && mh[0].uv) {
-          for (const z of board.miniZones) {
-            if (mh[0].uv.x >= z.u0 && mh[0].uv.x <= z.u1 && mh[0].uv.y >= z.v0 && mh[0].uv.y <= z.v1) { nextMini = z.id; break; }
-          }
-        }
+        if (mh.length && mh[0].uv) for (const z of board.miniZones) if (mh[0].uv.x >= z.u0 && mh[0].uv.x <= z.u1 && mh[0].uv.y >= z.v0 && mh[0].uv.y <= z.v1) { nextMini = z.id; break; }
       }
       if (!nextMini) {
         const sh = desktopRay.intersectObject(mainSurf.screenMesh, false);
-        if (sh.length && sh[0].uv) {
-          for (const z of board.mainZones) {
-            if (sh[0].uv.x >= z.u0 && sh[0].uv.x <= z.u1 && sh[0].uv.y >= z.v0 && sh[0].uv.y <= z.v1) { nextMain = z.id; break; }
-          }
-        }
+        if (sh.length && sh[0].uv) for (const z of board.mainZones) if (sh[0].uv.x >= z.u0 && sh[0].uv.x <= z.u1 && sh[0].uv.y >= z.v0 && sh[0].uv.y <= z.v1) { nextMain = z.id; break; }
       }
-      if (nextMain !== board.hoveredMainId || nextMini !== board.hoveredMiniId) {
-        board.hoveredMainId = nextMain; board.hoveredMiniId = nextMini; board.redraw();
-      }
+      if (nextMain !== board.hoveredMainId || nextMini !== board.hoveredMiniId) { board.hoveredMainId = nextMain; board.hoveredMiniId = nextMini; board.redraw(); }
     }
 
     function onDesktopUp() { desktopCornerDrag = null; }
@@ -2182,9 +1929,182 @@
     window.addEventListener('pointermove', onDesktopMove, { passive: true });
     window.addEventListener('pointerup', onDesktopUp, { passive: true });
 
+    // Edit / IK / Anim Mode spatial handlers (runs cleanly without fighting hands.txt)
+    function stepStudioModes(dt, hands) {
+      const lHand = hands.left, rHand = hands.right;
+      const lRaw = lHand?.active ? getRawHandState('left', lHand) : { trig: false, grip: false, pinch: false };
+      const rRaw = rHand?.active ? getRawHandState('right', rHand) : { trig: false, grip: false, pinch: false };
+      const lTrig = !!(lHand?.active && !menuBlockedHands.has('left') && (lHand.isHand ? lRaw.pinch : lRaw.trig));
+      const rTrig = !!(rHand?.active && !menuBlockedHands.has('right') && (rHand.isHand ? rRaw.pinch : rRaw.trig));
+      const lGrip = !!(lHand?.active && !lHand.isHand && lRaw.grip);
+      const rGrip = !!(rHand?.active && !rHand.isHand && rRaw.grip);
+
+      // Controller HUD Toggle (Left Y / A / X / Stick click — Right B reserved for VR/AR switch)
+      for (const [hk, hand] of [['left', lHand], ['right', rHand]]) {
+        const btns = hand?.gamepad?.buttons;
+        if (!hand?.active || hand.isHand || !btns) { prevToggleBtn[hk] = false; continue; }
+        const tog = !!(btns[4]?.pressed || btns[3]?.pressed || (hk === 'left' && btns[5]?.pressed));
+        if (tog && !prevToggleBtn[hk]) summonInFrontOfUser(true, true);
+        prevToggleBtn[hk] = tog;
+      }
+
+      const sel = getSelectedEntity();
+      let blockLocomotion = cornerHoldByHand.size > 0;
+
+      // Selection Floor Ring
+      if (sel && inferEntityClass(sel) !== 'scene' && sel.group?.visible) {
+        selectionRing.visible = true;
+        selectionRing.position.set(sel.group.position.x, sel.group.position.y + 0.015, sel.group.position.z);
+        selectionRing.scale.setScalar(Math.max(0.15, sel.group.scale.x * 0.8));
+      } else {
+        selectionRing.visible = false;
+      }
+
+      // 1) EDIT MODE: Strictly transforms selected entity
+      if (studioState.editMode && sel?.group) {
+        if (lTrig && rTrig && lHand?.pos && rHand?.pos) {
+          blockLocomotion = true;
+          const curDist = Math.max(0.04, lHand.pos.distanceTo(rHand.pos));
+          const curAngle = Math.atan2(-(rHand.pos.z - lHand.pos.z), rHand.pos.x - lHand.pos.x);
+          if (!editTwoHandActive) {
+            editTwoHandActive = true; editDragHand = null;
+            editStartDist = curDist; editStartScale = sel.group.scale.x;
+            editStartAngle = curAngle; editStartRotY = sel.group.rotation.y;
+          } else {
+            sel.group.scale.setScalar(Math.max(0.02, editStartScale * (curDist / editStartDist)));
+            let diff = curAngle - editStartAngle;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            sel.group.rotation.y = editStartRotY + diff;
+            APP.syncEntityToCannonBody?.(sel, true);
+          }
+          anchorGroup.visible = false;
+        } else {
+          editTwoHandActive = false;
+          for (const [hk, hand, trig, prev] of [['left', lHand, lTrig, prevCtrlState.left.trig], ['right', rHand, rTrig, prevCtrlState.right.trig]]) {
+            if (!hand?.active) { if (editDragHand === hk) editDragHand = null; continue; }
+            if (trig && !prev && !editDragHand && !menuBlockedHands.has(hk)) {
+              editDragHand = hk;
+              tmpBox.setFromObject(sel.group);
+              const center = tmpBox.getCenter(tmpHit);
+              editDragDist = clamp(hand.rayOrigin.distanceTo(center), 0.35, 16.0);
+              const rayPt = hand.rayOrigin.clone().addScaledVector(hand.rayDir, editDragDist);
+              editDragOffset.copy(sel.group.position).sub(rayPt);
+              smoothEditPos.copy(sel.group.position);
+            }
+            if (!trig && editDragHand === hk) editDragHand = null;
+          }
+
+          if (editDragHand) {
+            blockLocomotion = true;
+            const hand = hands[editDragHand];
+            const ax = getHandAxes(hand);
+            if (Math.abs(ax.y) > 0) editDragDist = clamp(editDragDist - ax.y * 2.4 * dt, 0.35, 16.0);
+            const targetPos = hand.rayOrigin.clone().addScaledVector(hand.rayDir, editDragDist).add(editDragOffset);
+            smoothEditPos.lerp(targetPos, 1 - Math.exp(-16 * dt));
+            sel.group.position.copy(smoothEditPos);
+            APP.syncEntityToCannonBody?.(sel, true);
+            anchorGroup.visible = true; anchorGroup.position.copy(smoothEditPos);
+          } else {
+            anchorGroup.visible = false;
+          }
+
+          for (const [hk, hand, grip] of [['left', lHand, lGrip], ['right', rHand, rGrip]]) {
+            if (!hand?.active || !grip) continue;
+            blockLocomotion = true;
+            const ax = getHandAxes(hand);
+            if (ax.x !== 0) sel.group.rotation.y -= ax.x * 1.9 * dt;
+            if (ax.y !== 0) sel.group.scale.setScalar(Math.max(0.02, sel.group.scale.x * (1 - ax.y * 1.3 * dt)));
+            APP.syncEntityToCannonBody?.(sel, true);
+          }
+        }
+      } else {
+        editTwoHandActive = false; editDragHand = null; anchorGroup.visible = false;
+      }
+
+      // 2) IK MODE: Grab character IK handles via APP.ik
+      if (studioState.ikMode && APP.ik && !studioState.editMode && !studioState.animMode) {
+        for (const [hk, hand, trig, grip, prev] of [
+          ['left', lHand, lTrig, lGrip, prevCtrlState.left],
+          ['right', rHand, rTrig, rGrip, prevCtrlState.right]
+        ]) {
+          if (!hand?.active) { if (ikGrabHand === hk) { APP.ik.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null; } continue; }
+          const wantGrab = (trig || grip) && !menuBlockedHands.has(hk);
+          const prevWant = prev.trig || prev.grip;
+          if (wantGrab && !prevWant && !ikGrabHand && typeof APP.ik.findGrabHandle === 'function') {
+            raycaster.set(hand.rayOrigin, hand.rayDir);
+            const hit = APP.ik.findGrabHandle(raycaster.ray, hand.pos);
+            if (hit) {
+              ikGrabHand = hk; ikGrabHandle = hit.handle; ikGrabDist = hit.dist; ikDirectHand = !!hit.directHand;
+              smoothIkTarget.copy(hit.point);
+              APP.ik.beginGrab?.(ikGrabHandle, smoothIkTarget);
+            }
+          }
+          if (!wantGrab && ikGrabHand === hk) {
+            APP.ik.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null;
+          }
+        }
+        if (ikGrabHand && ikGrabHandle) {
+          blockLocomotion = true;
+          const hand = hands[ikGrabHand];
+          if (ikDirectHand) smoothIkTarget.lerp(hand.pos, 1 - Math.exp(-18 * dt));
+          else {
+            const ax = getHandAxes(hand);
+            if (Math.abs(ax.y) > 0) ikGrabDist = clamp(ikGrabDist - ax.y * 2.0 * dt, 0.25, 8.0);
+            tmpHit.copy(hand.rayOrigin).addScaledVector(hand.rayDir, ikGrabDist);
+            smoothIkTarget.lerp(tmpHit, 1 - Math.exp(-16 * dt));
+          }
+          APP.ik.moveGrab?.(ikGrabHandle, smoothIkTarget, dt);
+        }
+      } else if (ikGrabHand) {
+        APP.ik?.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null;
+      }
+
+      // 3) ANIM MODE: Grip tap = Play/Pause, Grip + Joystick = Scrub/Reverse time
+      if (studioState.animMode) {
+        for (const [hk, hand, grip, prev] of [['left', lHand, lGrip, prevCtrlState.left.grip], ['right', rHand, rGrip, prevCtrlState.right.grip]]) {
+          if (!hand?.active || hand.isHand) { animGripUsedStick[hk] = false; continue; }
+          if (grip && !prev) animGripUsedStick[hk] = false;
+          if (grip) {
+            blockLocomotion = true;
+            const ax = getHandAxes(hand);
+            const delta = Math.abs(ax.x) > Math.abs(ax.y) ? ax.x : -ax.y;
+            if (Math.abs(delta) > 0.16) {
+              animGripUsedStick[hk] = true;
+              const cur = getActiveTimeScale();
+              let next = cur + delta * 1.65 * dt;
+              if (Math.abs(next) < 0.06 && Math.abs(cur) >= 0.06) next = 0;
+              setTimeScale(next);
+            }
+          } else if (prev && !animGripUsedStick[hk]) {
+            setTimeScale(getActiveTimeScale() === 0 ? 1.0 : 0.0);
+          }
+        }
+      } else {
+        animGripUsedStick.left = animGripUsedStick.right = false;
+      }
+
+      prevCtrlState.left.trig = lTrig; prevCtrlState.left.grip = lGrip;
+      prevCtrlState.right.trig = rTrig; prevCtrlState.right.grip = rGrip;
+
+      // Update animation mixers for entities with custom clips
+      const ts = studioState.globalTimeScale;
+      for (const ent of APP.entities || []) {
+        if (ent?.meta?.mixer) {
+          const entTs = studioState.timeScope === 'selected' && typeof ent.meta.timeScale === 'number' ? ent.meta.timeScale : ts;
+          ent.meta.mixer.timeScale = entTs;
+          ent.meta.mixer.update(dt);
+        }
+      }
+
+      return blockLocomotion;
+    }
+
     function updateInteraction(dt, elapsed) {
       HOLO_UNIFORMS.uTime.value = elapsed;
-      stepJoystickLocomotionAndGrabPush(dt);
+      const hands = APP.hands || {};
+      const blockLocomotion = stepStudioModes(dt, hands);
+      stepJoystickLocomotionAndGrabPush(dt, blockLocomotion);
       releaseStuckGrabs(false);
       menuBlockedHands.clear();
 
@@ -2201,24 +2121,18 @@
           miniDrawerGroup.position.y = MAIN_H * 0.5 + MINI_H * 0.5 * ease + 0.022;
         }
         if (board.minimized) {
-          orbMesh.rotation.y = elapsed * 1.1;
-          orbMesh.rotation.x = elapsed * 0.6;
-          orbRing.rotation.z = elapsed * 1.5;
+          orbMesh.rotation.y = elapsed * 1.1; orbMesh.rotation.x = elapsed * 0.6; orbRing.rotation.z = elapsed * 1.5;
         }
         board.hoverCorner = null;
-        mainSurf.cursorRing.visible = false;
-        miniSurf.cursorRing.visible = false;
+        mainSurf.cursorRing.visible = false; miniSurf.cursorRing.visible = false;
 
-        const hands = APP.hands || {};
         const holds = [];
         for (const [hk, hold] of Array.from(cornerHoldByHand.entries())) {
-          const hand = hands[hk];
-          const raw = hand ? getRawHandState(hk, hand) : null;
+          const hand = hands[hk], raw = hand ? getRawHandState(hk, hand) : null;
           const stillHolding = !!(hand && hand.active && raw && (raw.trig || raw.grip || raw.pinch) && root.visible && !board.minimized);
           if (!stillHolding) { cornerHoldByHand.delete(hk); continue; }
           menuBlockedHands.add(hk);
           if (hand.heldEntity) { try { APP.releaseEntity?.(hand); } catch (_) {} }
-
           if (hold.isRay) {
             const ax = getHandAxes(hand);
             if (Math.abs(ax.y) > 0) hold.rayDist = clamp(hold.rayDist - ax.y * 1.3 * dt, 0.22, 3.0);
@@ -2231,32 +2145,20 @@
           holds.push(hold);
         }
 
-        if (!holds.length) {
-          twoHandBoardState.delete(board);
-        } else if (holds.length >= 2) {
-          let hL = holds.find((h) => h.corner === 'L') || holds[0];
-          let hR = holds.find((h) => h.corner === 'R' && h !== hL) || holds[1];
-          const pL = hL.curAnchorPos, pR = hR.curAnchorPos;
-          const dist = Math.max(0.18, pL.distanceTo(pR));
+        if (!holds.length) twoHandBoardState.delete(board);
+        else if (holds.length >= 2) {
+          const hL = holds.find((h) => h.corner === 'L') || holds[0], hR = holds.find((h) => h.corner === 'R' && h !== hL) || holds[1];
+          const pL = hL.curAnchorPos, pR = hR.curAnchorPos, dist = Math.max(0.18, pL.distanceTo(pR));
           let st2 = twoHandBoardState.get(board);
           if (!st2) { st2 = { startDist: dist, startScale: root.scale.x }; twoHandBoardState.set(board, st2); }
           const newScale = clamp(st2.startScale * (dist / st2.startDist), 0.60, 1.70);
           root.scale.setScalar(newScale);
-
           tmpX.subVectors(pR, pL).normalize();
-          tmpVec.set(0, 1, 0).applyQuaternion(hL.curQuat);
-          tmpVecB.set(0, 1, 0).applyQuaternion(hR.curQuat);
+          tmpVec.set(0, 1, 0).applyQuaternion(hL.curQuat); tmpVecB.set(0, 1, 0).applyQuaternion(hR.curQuat);
           tmpY.addVectors(tmpVec, tmpVecB).multiplyScalar(0.5).lerp(UP, 0.25).normalize();
-          tmpZ.crossVectors(tmpX, tmpY);
-          if (tmpZ.lengthSq() < 1e-4) tmpZ.set(0, 0, 1);
-          tmpZ.normalize();
-          tmpY.crossVectors(tmpZ, tmpX).normalize();
-          tmpMat4.makeBasis(tmpX, tmpY, tmpZ);
-          tmpQ.setFromRotationMatrix(tmpMat4);
-
-          const midBottom = tmpVec.lerpVectors(pL, pR, 0.5);
-          const targetCenter = midBottom.addScaledVector(tmpY, (MAIN_H * 0.5 + 0.010) * newScale);
-          root.position.lerp(targetCenter, 0.72);
+          tmpZ.crossVectors(tmpX, tmpY); if (tmpZ.lengthSq() < 1e-4) tmpZ.set(0, 0, 1); tmpZ.normalize();
+          tmpY.crossVectors(tmpZ, tmpX).normalize(); tmpMat4.makeBasis(tmpX, tmpY, tmpZ); tmpQ.setFromRotationMatrix(tmpMat4);
+          root.position.lerp(tmpVec.lerpVectors(pL, pR, 0.5).addScaledVector(tmpY, (MAIN_H * 0.5 + 0.010) * newScale), 0.72);
           root.quaternion.slerp(tmpQ, 0.72);
           board.hoverCorner = 'BOTH';
         } else {
@@ -2267,7 +2169,7 @@
           board.hoverCorner = h.corner;
         }
 
-        if (!holds.length) followHeadLazy(dt); // keep the panel close to the user
+        if (!holds.length) followHeadLazy(dt);
 
         let nextMainHov = null, nextMiniHov = null;
 
@@ -2275,9 +2177,7 @@
           if (!hand || !hand.active || cornerHoldByHand.has(hk)) continue;
           const raw = getRawHandState(hk, hand);
           const indexTip = hand.isHand ? (hand.fingerTips?.index || hand.pos) : null;
-          const pinchPos = hand.isHand && hand.fingerTips?.index && hand.fingerTips?.thumb
-            ? tmpVecB.lerpVectors(hand.fingerTips.index, hand.fingerTips.thumb, 0.5)
-            : hand.pos;
+          const pinchPos = hand.isHand && hand.fingerTips?.index && hand.fingerTips?.thumb ? tmpVecB.lerpVectors(hand.fingerTips.index, hand.fingerTips.thumb, 0.5) : hand.pos;
 
           let handConsumed = false;
           if (!board.minimized && (raw.justGrip || raw.justPinch || raw.justTrig) && pinchPos) {
@@ -2285,18 +2185,11 @@
               handle.grp.getWorldPosition(tmpVec);
               if (pinchPos.distanceTo(tmpVec) <= 0.10 * root.scale.x) {
                 if (hand.heldEntity) { try { APP.releaseEntity?.(hand); } catch (_) {} }
-                const hQuat = hand.quat || new THREE.Quaternion();
-                const invQ = hQuat.clone().invert();
-                board.followLock = true; // user is placing it: stop auto-follow until reopened
-                cornerHoldByHand.set(hk, {
-                  corner: cCode, isRay: false, rayDist: 0,
-                  localOffPos: root.position.clone().sub(pinchPos).applyQuaternion(invQ),
-                  localOffQuat: invQ.multiply(root.quaternion)
-                });
+                const hQuat = hand.quat || new THREE.Quaternion(), invQ = hQuat.clone().invert();
+                board.followLock = true;
+                cornerHoldByHand.set(hk, { corner: cCode, isRay: false, rayDist: 0, localOffPos: root.position.clone().sub(pinchPos).applyQuaternion(invQ), localOffQuat: invQ.multiply(root.quaternion) });
                 try { hand.gamepad?.hapticActuators?.[0]?.pulse(0.42, 30); } catch (_) {}
-                menuBlockedHands.add(hk);
-                handConsumed = true;
-                break;
+                menuBlockedHands.add(hk); handConsumed = true; break;
               }
             }
           }
@@ -2315,7 +2208,6 @@
                 handle.grp.getWorldPosition(tmpVec);
                 if (pinchPos && pinchPos.distanceTo(tmpVec) <= 0.10 * root.scale.x) board.hoverCorner = cCode;
               }
-
               const surfsToCheck = miniDrawerGroup.visible
                 ? [{ surf: miniSurf, zones: board.miniZones, isMini: true }, { surf: mainSurf, zones: board.mainZones, isMini: false }]
                 : [{ surf: mainSurf, zones: board.mainZones, isMini: false }];
@@ -2324,33 +2216,26 @@
                 const sf = sEntry.surf;
                 tmpLocal.copy(indexTip); sf.screenMesh.worldToLocal(tmpLocal);
                 const u = tmpLocal.x / sf.width + 0.5, v = tmpLocal.y / sf.height + 0.5;
-                const touchKey = `${sEntry.isMini ? 'mini' : 'main'}:${hk}`;
-                const prevState = fingerTouchState.get(touchKey) || { prevZ: 1.0, lastTapT: 0 };
+                const touchKey = `${sEntry.isMini ? 'mini' : 'main'}:${hk}`, prevState = fingerTouchState.get(touchKey) || { prevZ: 1.0, lastTapT: 0 };
 
                 if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && tmpLocal.z > -0.055 && tmpLocal.z < 0.085) {
-                  menuBlockedHands.add(hk);
-                  handConsumed = true;
-                  sf.cursorRing.visible = true;
-                  sf.cursorRing.position.set(tmpLocal.x, tmpLocal.y, 0.008);
+                  menuBlockedHands.add(hk); handConsumed = true;
+                  sf.cursorRing.visible = true; sf.cursorRing.position.set(tmpLocal.x, tmpLocal.y, 0.008);
                   sf.cursorRing.scale.setScalar(clamp(0.65 + tmpLocal.z * 6.0, 0.65, 1.5));
-
-                  const now = performance.now();
-                  const indexTapped = (prevState.prevZ > 0.012 && tmpLocal.z <= 0.012 && tmpLocal.z > -0.050 && (now - prevState.lastTapT > 280));
-                  const directPinch = raw.justPinch;
+                  const now = performance.now(), indexTapped = (prevState.prevZ > 0.012 && tmpLocal.z <= 0.012 && tmpLocal.z > -0.050 && (now - prevState.lastTapT > 280));
                   for (const z of sEntry.zones) {
                     if (u >= z.u0 && u <= z.u1 && v >= z.v0 && v <= z.v1) {
                       if (sEntry.isMini) nextMiniHov = z.id; else nextMainHov = z.id;
                       const sliderSlide = z.allowHold && (raw.pinch || Math.abs(tmpLocal.z) < 0.025);
-                      if (indexTapped || directPinch || sliderSlide) {
+                      if (indexTapped || raw.justPinch || sliderSlide) {
                         if (indexTapped) prevState.lastTapT = now;
-                        triggerZone(z, hand, u, sliderSlide && !indexTapped && !directPinch);
+                        triggerZone(z, hand, u, sliderSlide && !indexTapped && !raw.justPinch);
                       }
                       break;
                     }
                   }
                 }
-                prevState.prevZ = tmpLocal.z;
-                fingerTouchState.set(touchKey, prevState);
+                prevState.prevZ = tmpLocal.z; fingerTouchState.set(touchKey, prevState);
                 if (handConsumed) break;
               }
             }
@@ -2360,53 +2245,32 @@
           if (hand.rayOrigin && hand.rayDir) {
             tmpDir.copy(hand.rayDir).normalize();
             raycaster.set(hand.rayOrigin, tmpDir);
-            const rayTargets = board.minimized
-              ? [{ kind: 'orb', obj: orbMesh }]
-              : [
-                  { kind: 'cL', obj: cL.hitSphere },
-                  { kind: 'cR', obj: cR.hitSphere },
-                  ...(miniDrawerGroup.visible ? [{ kind: 'mini', obj: miniSurf.screenMesh }] : []),
-                  { kind: 'main', obj: mainSurf.screenMesh }
-                ];
-
+            const rayTargets = board.minimized ? [{ kind: 'orb', obj: orbMesh }]
+              : [{ kind: 'cL', obj: cL.hitSphere }, { kind: 'cR', obj: cR.hitSphere }, ...(miniDrawerGroup.visible ? [{ kind: 'mini', obj: miniSurf.screenMesh }] : []), { kind: 'main', obj: mainSurf.screenMesh }];
             const hits = raycaster.intersectObjects(rayTargets.map((t) => t.obj), false);
             if (hits.length && hits[0].distance < 4.5) {
               const hit = hits[0], match = rayTargets.find((t) => t.obj === hit.object);
               if (match) {
                 menuBlockedHands.add(hk);
-                if (match.kind === 'orb') {
-                  if (raw.justTrig || raw.justPinch) board.setMinimized(false);
-                } else if (match.kind === 'cL' || match.kind === 'cR') {
-                  const cCode = match.kind === 'cL' ? 'L' : 'R';
-                  board.hoverCorner = cCode;
+                if (match.kind === 'orb') { if (raw.justTrig || raw.justPinch) board.setMinimized(false); }
+                else if (match.kind === 'cL' || match.kind === 'cR') {
+                  const cCode = match.kind === 'cL' ? 'L' : 'R'; board.hoverCorner = cCode;
                   if (raw.justTrig || raw.justGrip || raw.justPinch) {
                     if (hand.heldEntity) { try { APP.releaseEntity?.(hand); } catch (_) {} }
-                    const hQuat = hand.quat || new THREE.Quaternion();
-                    const invQ = hQuat.clone().invert();
-                    board.followLock = true; // user is placing it: stop auto-follow until reopened
-                    cornerHoldByHand.set(hk, {
-                      corner: cCode, isRay: true, rayDist: hit.distance,
-                      localOffPos: root.position.clone().sub(hit.point).applyQuaternion(invQ),
-                      localOffQuat: invQ.multiply(root.quaternion)
-                    });
+                    const invQ = (hand.quat || new THREE.Quaternion()).clone().invert();
+                    board.followLock = true;
+                    cornerHoldByHand.set(hk, { corner: cCode, isRay: true, rayDist: hit.distance, localOffPos: root.position.clone().sub(hit.point).applyQuaternion(invQ), localOffQuat: invQ.multiply(root.quaternion) });
                     try { hand.gamepad?.hapticActuators?.[0]?.pulse(0.42, 30); } catch (_) {}
                   }
                 } else if ((match.kind === 'main' || match.kind === 'mini') && hit.uv) {
-                  const isMini = match.kind === 'mini';
-                  const sf = isMini ? miniSurf : mainSurf;
-                  const zones = isMini ? board.miniZones : board.mainZones;
+                  const isMini = match.kind === 'mini', sf = isMini ? miniSurf : mainSurf, zones = isMini ? board.miniZones : board.mainZones;
                   tmpLocal.copy(hit.point); sf.screenMesh.worldToLocal(tmpLocal);
-                  sf.cursorRing.visible = true;
-                  sf.cursorRing.position.set(tmpLocal.x, tmpLocal.y, 0.008);
-                  sf.cursorRing.scale.setScalar(1.0);
-                  const uv = hit.uv;
+                  sf.cursorRing.visible = true; sf.cursorRing.position.set(tmpLocal.x, tmpLocal.y, 0.008); sf.cursorRing.scale.setScalar(1.0);
                   for (const z of zones) {
-                    if (uv.x >= z.u0 && uv.x <= z.u1 && uv.y >= z.v0 && uv.y <= z.v1) {
+                    if (hit.uv.x >= z.u0 && hit.uv.x <= z.u1 && hit.uv.y >= z.v0 && hit.uv.y <= z.v1) {
                       if (isMini) nextMiniHov = z.id; else nextMainHov = z.id;
                       const holdingSlider = z.allowHold && (raw.trig || raw.pinch);
-                      if (raw.justTrig || raw.justPinch || holdingSlider) {
-                        triggerZone(z, hand, uv.x, holdingSlider && !raw.justTrig && !raw.justPinch);
-                      }
+                      if (raw.justTrig || raw.justPinch || holdingSlider) triggerZone(z, hand, hit.uv.x, holdingSlider && !raw.justTrig && !raw.justPinch);
                       break;
                     }
                   }
@@ -2419,9 +2283,7 @@
         cL.mat.emissiveIntensity = (board.hoverCorner === 'L' || board.hoverCorner === 'BOTH') ? 2.2 : 0.72;
         cR.mat.emissiveIntensity = (board.hoverCorner === 'R' || board.hoverCorner === 'BOTH') ? 2.2 : 0.72;
         if (nextMainHov !== board.hoveredMainId || nextMiniHov !== board.hoveredMiniId) {
-          board.hoveredMainId = nextMainHov;
-          board.hoveredMiniId = nextMiniHov;
-          board.redraw();
+          board.hoveredMainId = nextMainHov; board.hoveredMiniId = nextMiniHov; board.redraw();
         }
       }
 
@@ -2433,22 +2295,23 @@
       window.removeEventListener('pointermove', onDesktopMove);
       window.removeEventListener('pointerup', onDesktopUp);
       if (systemRoot.parent) systemRoot.parent.remove(systemRoot);
-      for (const sf of [mainSurf, miniSurf]) {
-        sf.tex?.dispose(); sf.screenMesh?.geometry?.dispose(); sf.screenMesh?.material?.dispose();
-      }
+      if (selectionRing.parent) selectionRing.parent.remove(selectionRing);
+      if (anchorGroup.parent) anchorGroup.parent.remove(anchorGroup);
+      for (const sf of [mainSurf, miniSurf]) { sf.tex?.dispose(); sf.screenMesh?.geometry?.dispose(); sf.screenMesh?.material?.dispose(); }
     }
 
     return {
       root, screenMesh: mainSurf.screenMesh, orbMesh,
       boards: [board], mainBoard: board, MINI_BOARD_MAP: {},
-      show, hide, toggle, minimize: () => board.setMinimized(true), expand: () => board.setMinimized(false),
+      show, hide, toggle, summonInFrontOfUser,
+      minimize: () => board.setMinimized(true), expand: () => board.setMinimized(false),
       isVisible: () => root.visible, setMiniOpen, toggleMiniToolbar, closeAllMinis,
       redraw: () => board.redraw(), update: updateInteraction, dispose
     };
   })();
 
   // ====================================================================
-  // 6. UNIFIED KID-FRIENDLY 2D TOYBOX HUD (1 Main Bar + 1 Pop-out Mini Bar)
+  // 7. UNIFIED KID-FRIENDLY 2D TOYBOX HUD
   // ====================================================================
   let hudContainer = null, miniDockEl = null, mainCardEl = null, cmdInput = null;
 
@@ -2458,15 +2321,9 @@
     injectToolbarCSS();
     mount.innerHTML = '';
 
-    hudContainer = document.createElement('div');
-    hudContainer.className = 'toy-dock-wrap';
-    miniDockEl = document.createElement('div');
-    miniDockEl.id = 'tb-mini-dock';
-    miniDockEl.style.display = 'none';
-
-    mainCardEl = document.createElement('div');
-    mainCardEl.id = 'tb-hud-card';
-    mainCardEl.className = 'toy-card';
+    hudContainer = document.createElement('div'); hudContainer.className = 'toy-dock-wrap';
+    miniDockEl = document.createElement('div'); miniDockEl.id = 'tb-mini-dock'; miniDockEl.style.display = 'none';
+    mainCardEl = document.createElement('div'); mainCardEl.id = 'tb-hud-card'; mainCardEl.className = 'toy-card';
 
     const w = typeof APP.instWeight === 'number' ? APP.instWeight : 50;
     const labelTxt = w <= 15 ? '🧠 خيال حر' : (w >= 85 ? '📋 أوامر محددة' : '⚖️ متوازن');
@@ -2479,10 +2336,7 @@
       '    <span style="color:#34d399;cursor:pointer;" id="tb-lbl-inst">📋 أوامر</span>',
       '    <span id="tb-slider-readout" style="color:#fde68a;min-width:74px;text-align:center;">' + labelTxt + '</span>',
       '  </div>',
-      '  <select id="tb-lang-sel" title="اللغة" style="padding:6px 10px;font-size:12.5px;border-radius:12px;">',
-      '    <option value="ar-DZ">العربية</option>',
-      '    <option value="en-US">English</option>',
-      '  </select>',
+      '  <select id="tb-lang-sel" title="اللغة" style="padding:6px 10px;font-size:12.5px;border-radius:12px;"><option value="ar-DZ">العربية</option><option value="en-US">English</option></select>',
       '  <button type="button" class="toy-btn" id="tb-mic-btn">🎤 مايك</button>',
       '  <button type="button" class="toy-btn" id="tb-bot-btn">🤖 أطلس</button>',
       '  <button type="button" class="toy-btn" id="tb-vr-btn">🧸 لوحة 3D</button>',
@@ -2496,9 +2350,7 @@
       '</div>'
     ].join('');
 
-    hudContainer.appendChild(miniDockEl);
-    hudContainer.appendChild(mainCardEl);
-    mount.appendChild(hudContainer);
+    hudContainer.appendChild(miniDockEl); hudContainer.appendChild(mainCardEl); mount.appendChild(hudContainer);
     cmdInput = mainCardEl.querySelector('#tb-cmd-input');
 
     mainCardEl.querySelector('#tb-ai-slider').addEventListener('input', (e) => { APP.setInstWeight?.(e.target.value); syncState(); });
@@ -2506,48 +2358,38 @@
     mainCardEl.querySelector('#tb-lbl-inst').addEventListener('click', () => { APP.setInstWeight?.(100); syncState(); });
     mainCardEl.querySelector('#tb-lang-sel').addEventListener('change', (e) => { APP.setLang?.(e.target.value); syncState(); });
     mainCardEl.querySelector('#tb-mic-btn').addEventListener('click', () => { APP.toggleMic?.(); });
-    mainCardEl.querySelector('#tb-bot-btn').addEventListener('click', () => { APP.bot?.toggle?.(); syncState(); });
+    mainCardEl.querySelector('#tb-bot-btn').addEventListener('click', () => {
+      if (studioState.aiBrainEntity) assignAIBrainToEntity(null);
+      else APP.bot?.toggle?.();
+      syncState();
+    });
     mainCardEl.querySelector('#tb-vr-btn').addEventListener('click', () => { vrMenu.toggle(); syncState(); });
     mainCardEl.querySelector('#tb-drop-btn').addEventListener('click', () => { releaseStuckGrabs(true); APP.ui?.toast?.('تم إفلات الأشياء!', 1400); });
     mainCardEl.querySelector('#tb-clear-btn').addEventListener('click', () => { vrDraw.clearAll(); APP.clearAllEntities?.(); });
 
-    function submitCmd() {
-      const txt = (cmdInput.value || '').trim();
-      if (!txt) return;
-      cmdInput.value = '';
-      APP.executeCommand?.(txt, 'text');
-    }
+    function submitCmd() { const txt = (cmdInput.value || '').trim(); if (!txt) return; cmdInput.value = ''; APP.executeCommand?.(txt, 'text'); }
     mainCardEl.querySelector('#tb-send-btn').addEventListener('click', submitCmd);
     cmdInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitCmd(); } });
   }
 
   function renderMiniStrip2D() {
     if (!mainCardEl) return;
-    const strip = mainCardEl.querySelector('#tb-mini-strip');
-    if (!strip) return;
+    const strip = mainCardEl.querySelector('#tb-mini-strip'); if (!strip) return;
     strip.innerHTML = '';
-
     for (const def of MINI_DEFS) {
-      const tab = document.createElement('button');
-      tab.type = 'button';
+      const tab = document.createElement('button'); tab.type = 'button';
       const isActive = UI_STATE.activeMini === def.id;
       tab.className = 'toy-tab' + (isActive ? ' active' : '');
-      if (isActive) {
-        tab.style.background = def.accent;
-        tab.style.borderColor = '#ffffff';
-      }
+      if (isActive) { tab.style.background = def.accent; tab.style.borderColor = '#ffffff'; }
       tab.textContent = (isActive ? '▲ ' : '') + def.label;
-      tab.onclick = () => {
-        vrMenu.toggleMiniToolbar(def.id);
-      };
+      tab.onclick = () => vrMenu.toggleMiniToolbar(def.id);
       strip.appendChild(tab);
     }
   }
 
-  function mk2DBtn(txt, active, warn, fn) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'toy-btn' + (active ? ' on' : '') + (warn ? ' bad' : '');
+  function mk2DBtn(txt, active, bad, fn, warn = false) {
+    const b = document.createElement('button'); b.type = 'button';
+    b.className = 'toy-btn' + (active ? ' on' : '') + (bad ? ' bad' : '') + (warn ? ' warn' : '');
     b.textContent = txt;
     b.onclick = () => { fn(); syncState(); };
     return b;
@@ -2559,61 +2401,38 @@
     if (!id) { miniDockEl.style.display = 'none'; miniDockEl.innerHTML = ''; return; }
 
     const def = MINI_DEFS.find((d) => d.id === id) || MINI_DEFS[0];
-    miniDockEl.style.display = 'block';
-    miniDockEl.innerHTML = '';
-
-    const card = document.createElement('div');
-    card.className = 'toy-card toy-mini-card';
-    card.style.borderColor = def.accent;
-
-    const hdr = document.createElement('div');
-    hdr.className = 'toy-mini-hdr';
+    miniDockEl.style.display = 'block'; miniDockEl.innerHTML = '';
+    const card = document.createElement('div'); card.className = 'toy-card toy-mini-card'; card.style.borderColor = def.accent;
+    const hdr = document.createElement('div'); hdr.className = 'toy-mini-hdr';
     hdr.innerHTML = `<span style="color:${def.accent};">${def.title}</span>`;
-    const cls = document.createElement('button');
-    cls.type = 'button'; cls.className = 'toy-btn bad'; cls.style.padding = '4px 11px'; cls.textContent = '✕ إغلاق';
-    cls.onclick = () => vrMenu.closeAllMinis();
-    hdr.appendChild(cls);
-    card.appendChild(hdr);
+    const cls = document.createElement('button'); cls.type = 'button'; cls.className = 'toy-btn bad'; cls.style.padding = '4px 11px'; cls.textContent = '✕ إغلاق';
+    cls.onclick = () => vrMenu.closeAllMinis(); hdr.appendChild(cls); card.appendChild(hdr);
 
-    const grid = document.createElement('div');
-    grid.className = 'toy-grid';
+    const grid = document.createElement('div'); grid.className = 'toy-grid';
 
     if (id === 'draw') {
       const topControls = document.createElement('div');
       topControls.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:9px;flex-wrap:wrap;';
       DRAW_COLORS.forEach((hex, idx) => {
-        const sw = document.createElement('button');
-        sw.type = 'button';
+        const sw = document.createElement('button'); sw.type = 'button';
         sw.style.cssText = `width:30px;height:30px;border-radius:50%;background:${hex};border:${vrDraw.colorIdx === idx ? '3.5px solid #fff' : '2px solid #0f172a'};cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.4);`;
         sw.onclick = () => { vrDraw.setColor(idx); syncState(); };
         topControls.appendChild(sw);
       });
-      const sep = document.createElement('span');
-      sep.style.cssText = 'width:2px;height:22px;background:rgba(255,255,255,0.18);margin:0 4px;';
-      topControls.appendChild(sep);
+      const sep = document.createElement('span'); sep.style.cssText = 'width:2px;height:22px;background:rgba(255,255,255,0.18);margin:0 4px;'; topControls.appendChild(sep);
       BRUSH_STYLES.forEach((stMeta) => {
-        const sb = document.createElement('button');
-        sb.type = 'button';
-        sb.className = 'toy-btn' + (vrDraw.brushStyle === stMeta.id ? ' on' : '');
-        sb.style.padding = '6px 11px';
-        sb.textContent = stMeta.label;
-        sb.onclick = () => { vrDraw.setBrushStyle(stMeta.id); syncState(); };
-        topControls.appendChild(sb);
+        const sb = document.createElement('button'); sb.type = 'button'; sb.className = 'toy-btn' + (vrDraw.brushStyle === stMeta.id ? ' on' : ''); sb.style.padding = '6px 11px'; sb.textContent = stMeta.label;
+        sb.onclick = () => { vrDraw.setBrushStyle(stMeta.id); syncState(); }; topControls.appendChild(sb);
       });
       card.appendChild(topControls);
 
       const brushBox = document.createElement('label');
       brushBox.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;padding:8px 12px;margin:2px 0 9px;border:2px solid rgba(56,189,248,.4);border-radius:15px;background:rgba(15,28,48,.85);color:#f1f5f9;font-size:13px;font-weight:800;';
-      const brushText = document.createElement('span');
-      brushText.textContent = 'حجم القلم: ' + vrDraw.getSizeLabel();
-      brushText.style.minWidth = '110px';
-      const brushRange = document.createElement('input');
-      brushRange.type = 'range'; brushRange.min = String(DRAW_SIZE_MIN); brushRange.max = String(DRAW_SIZE_MAX);
-      brushRange.step = '0.0005'; brushRange.value = String(vrDraw.getRadius());
+      const brushText = document.createElement('span'); brushText.textContent = 'حجم القلم: ' + vrDraw.getSizeLabel(); brushText.style.minWidth = '110px';
+      const brushRange = document.createElement('input'); brushRange.type = 'range'; brushRange.min = String(DRAW_SIZE_MIN); brushRange.max = String(DRAW_SIZE_MAX); brushRange.step = '0.0005'; brushRange.value = String(vrDraw.getRadius());
       brushRange.style.cssText = 'flex:1;min-width:90px;accent-color:#34d399;';
       brushRange.oninput = () => { vrDraw.setBrushRadius(brushRange.value); brushText.textContent = 'حجم القلم: ' + vrDraw.getSizeLabel(); };
-      brushBox.append(brushText, brushRange);
-      card.appendChild(brushBox);
+      brushBox.append(brushText, brushRange); card.appendChild(brushBox);
 
       grid.append(
         mk2DBtn(vrDraw.enabled ? '✏️ الرسم شغّال!' : '✏️ ابدأ الرسم', vrDraw.enabled, false, () => vrDraw.toggle()),
@@ -2626,9 +2445,7 @@
       const i1 = APP._inst1;
       const cat = i1?.catalog || { img360: [], splatScenes: [], glbScenes: [], splatModels: [] };
       const pOpts = [...(cat.img360 || []), ...(cat.splatScenes || []), ...(cat.glbScenes || [])];
-      for (const model of cat.splatModels || []) {
-        if (!pOpts.some((option) => option.type === 'splat_scene' && option.cleanName === model.cleanName)) pOpts.push({ ...model, type: 'splat_scene' });
-      }
+      for (const model of cat.splatModels || []) if (!pOpts.some((o) => o.type === 'splat_scene' && o.cleanName === model.cleanName)) pOpts.push({ ...model, type: 'splat_scene' });
       const curP = pOpts.length ? pOpts[(i1.state.selectedPortalIdx || 0) % pOpts.length] : null;
       const curM = cat.splatModels?.length ? cat.splatModels[(i1.state.selectedModelIdx || 0) % cat.splatModels.length] : null;
       const curS = cat.splatScenes?.length ? cat.splatScenes[(i1.state.selectedSceneIdx || 0) % cat.splatScenes.length] : null;
@@ -2637,38 +2454,52 @@
           const hp = APP.headPos ? APP.headPos.clone() : new V3(0, 1.5, 0);
           const f = APP.headFwd ? APP.headFwd.clone() : new V3(0, 0, -1); f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize();
           const pos = hp.addScaledVector(f, 1.75); pos.y = Math.max(0.92, pos.y - 0.55);
-          i1?.spawnPortalAt?.(pos, f, curP?.url || null);
+          i1?.spawnPortalAt?.(pos, f, curP?.url || null, LITE_SPLAT_OPTS);
         }),
-        mk2DBtn('🪄 Apply inside scene', false, false, () => i1?.setPortalScene?.()),
+        mk2DBtn('🪄 طبّق المشهد بالبوابة', false, false, () => i1?.setPortalScene?.()),
         mk2DBtn('🎯 بوابة باللمس: ' + (i1?.state?.portalTriggerMode ? 'نعم' : 'لا'), !!i1?.state?.portalTriggerMode, false, () => i1?.togglePortalTriggerMode?.()),
         mk2DBtn('🖼️ منظر: ' + (curP ? curP.name.slice(0, 12) : 'افتراضي'), false, false, () => { if (i1 && pOpts.length) i1.state.selectedPortalIdx = (i1.state.selectedPortalIdx + 1) % pOpts.length; }),
         mk2DBtn('✖ أغلق البوابات', false, true, () => i1?.closeAllPortals?.()),
-        mk2DBtn('🧍 أضف مجسم: ' + (curM ? curM.cleanName.slice(0, 9) : 'تلقائي'), false, false, () => i1?.spawnVsplatModel?.(curModelName(curM))),
+        mk2DBtn('🧍 سبلات خفيف: ' + (curM ? curM.cleanName.slice(0, 9) : 'تلقائي'), false, false, () => i1?.spawnVsplatModel?.(curM?.cleanName || null, LITE_SPLAT_OPTS)),
         mk2DBtn('↻ غيّر المجسم', false, false, () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; }),
-        mk2DBtn('🌍 افتح عالم: ' + (curS ? curS.cleanName.slice(0, 9) : 'تلقائي'), !!i1?.state?.worldSplat, false, () => i1?.loadSplatWorldScene?.(curS?.cleanName || null)),
+        mk2DBtn('🌍 عالم سبلات: ' + (curS ? curS.cleanName.slice(0, 9) : 'تلقائي'), !!i1?.state?.worldSplat, false, () => i1?.loadSplatWorldScene?.(curS?.cleanName || null, LITE_SPLAT_OPTS)),
         mk2DBtn('🧹 امسح العالم', false, false, () => i1?.clearSplatWorld?.())
       );
-    } else if (id === 'sculpt') {
-      const i4 = APP._inst4, st = i4?.state || {};
+    } else if (id === 'studio') {
+      const sel = getSelectedEntity();
+      const cls = inferEntityClass(sel);
+      const speed = getActiveTimeScale();
+      const isAIHost = !!(sel && studioState.aiBrainEntity === sel);
       grid.append(
-        mk2DBtn(st.sculptOn ? '🗿 النحت شغّال!' : '🗿 شغّل النحت', !!st.sculptOn, false, () => i4?.toggle?.()),
-        mk2DBtn('🖌️ النوع: ' + (SCULPT_MODE_AR[st.mode] || st.mode || 'ذكي'), false, false, () => i4?.cycleMode?.()),
-        mk2DBtn('🪨 يسقط: ' + (st.gravityOn ? 'نعم' : 'لا'), !!st.gravityOn, false, () => i4?.toggleGravity?.()),
-        mk2DBtn('🦴 تحريك: ' + (st.riggingOn ? 'نعم' : 'لا'), !!st.riggingOn, false, () => i4?.toggleRigging?.()),
-        mk2DBtn('🖼️ خامة: ' + (st.texturedOn ? 'نعم' : 'لا'), !!st.texturedOn, false, () => i4?.toggleTextured?.()),
-        mk2DBtn('↶ تراجع', false, false, () => i4?.undo?.()),
-        mk2DBtn('🎛️ كل الأدوات', UI_STATE.showFullLegacySculpt, false, () => { UI_STATE.showFullLegacySculpt = !UI_STATE.showFullLegacySculpt; applyLegacyDockState(); })
+        mk2DBtn('< السابق', false, false, () => cycleSelectedEntity(-1)),
+        mk2DBtn('التالي >', false, false, () => cycleSelectedEntity(1)),
+        mk2DBtn(`التصنيف: ${cls.toUpperCase()}`, cls !== 'none', false, () => cycleEntityClass(sel)),
+        mk2DBtn(studioState.editMode ? '✏️ Edit: ON' : '✏️ Edit: OFF', false, false, () => setEditMode(!studioState.editMode), studioState.editMode),
+        mk2DBtn(studioState.ikMode ? '🦴 IK: ON' : '🦴 IK: OFF', studioState.ikMode, false, () => setIKMode(!studioState.ikMode)),
+        mk2DBtn(studioState.animMode ? '🎞️ Anim: ON' : '🎞️ Anim: OFF', studioState.animMode, false, () => setAnimMode(!studioState.animMode)),
+        mk2DBtn(isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', isAIHost, false, () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500)),
+        mk2DBtn(studioState.lookAtEnabled ? '👀 LookAt: ON' : '👀 LookAt: OFF', studioState.lookAtEnabled, false, () => setLookAtEnabled(!studioState.lookAtEnabled)),
+        mk2DBtn(studioState.timeScope === 'all' ? '⏱️ النطاق: الكل' : '⏱️ النطاق: المحدد', studioState.timeScope === 'all', false, () => { studioState.timeScope = studioState.timeScope === 'all' ? 'selected' : 'all'; }),
+        mk2DBtn(speed === 0 ? '▶ تشغيل الوقت' : '⏸ تجميد (0x)', speed === 0, speed === 0, () => setTimeScale(speed === 0 ? 1.0 : 0.0)),
+        mk2DBtn('<< -1.0x', Math.abs(speed + 1.0) < 0.05, false, () => setTimeScale(-1.0)),
+        mk2DBtn('1.0x', Math.abs(speed - 1.0) < 0.05, false, () => setTimeScale(1.0)),
+        mk2DBtn('2.0x >>', Math.abs(speed - 2.0) < 0.05, false, () => setTimeScale(2.0)),
+        mk2DBtn('🎞️ حركة تالية', false, false, () => cycleSelectedClip(1)),
+        mk2DBtn('+ أضف حركة GLB', false, false, () => triggerAddAnimForSelected()),
+        mk2DBtn('+ صوت MP3', false, false, () => triggerAddAudioForSelected()),
+        mk2DBtn(sel?.meta?.audio?.playing ? '⏸ إيقاف صوت' : '▶ تشغيل صوت', !!sel?.meta?.audio?.playing, false, () => toggleSelectedAudio()),
+        mk2DBtn('🔄 اقلب Y', false, false, () => flipSelectedOrScene(sel)),
+        mk2DBtn('🎯 وسط', false, false, () => snapEntityToCenter(sel)),
+        mk2DBtn(studioState.collisionsEnabled ? '🪨 جاذبية: ON' : '🪨 جاذبية: OFF', studioState.collisionsEnabled, false, () => toggleFloorCollisions())
       );
     } else if (id === 'optics') {
-      const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true;
-      const env = vis ? vis.getEnvironment() : 'default';
+      const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true, env = vis ? vis.getEnvironment() : 'default';
       grid.append(
         mk2DBtn('✨ إضاءة حقيقية: ' + (realOn ? 'نعم' : 'لا'), realOn, false, () => vis?.toggleRealism?.()),
         mk2DBtn('💨 تأثير السرعة: ' + (UI_STATE.motionBlurOn ? 'نعم' : 'لا'), UI_STATE.motionBlurOn, false, () => { UI_STATE.motionBlurOn = !UI_STATE.motionBlurOn; vis?.setXRMotionBlur?.(UI_STATE.motionBlurOn); }),
         mk2DBtn('📷 تركيز الكاميرا: ' + (UI_STATE.dofOn ? 'نعم' : 'لا'), UI_STATE.dofOn, false, () => { UI_STATE.dofOn = !UI_STATE.dofOn; vis?.setXRDOF?.(UI_STATE.dofOn); }),
         mk2DBtn('☁️ السحب', vis?.isSmokeCloudsEnabled ? vis.isSmokeCloudsEnabled() : UI_STATE.smokeOn, false, () => { UI_STATE.smokeOn = !UI_STATE.smokeOn; vis?.setSmokeClouds?.(UI_STATE.smokeOn); }),
-        mk2DBtn('🔄 غيّر الجو (' + env + ')', env !== 'default', false, () => vis?.cycleEnvironment?.()),
-        mk2DBtn('📂 قائمة المناظر', false, false, () => { const eb = document.getElementById('wxr-env-picker-btn'); eb && eb.click(); })
+        mk2DBtn('🔄 غيّر الجو (' + env + ')', env !== 'default', false, () => vis?.cycleEnvironment?.())
       );
     } else if (id === 'pins') {
       const pins = getPinnedList();
@@ -2681,17 +2512,10 @@
       }
     }
 
-    card.appendChild(grid);
-    miniDockEl.appendChild(card);
+    card.appendChild(grid); miniDockEl.appendChild(card);
   }
 
-  function curModelName(curM) { return curM?.cleanName || null; }
-
-  function refresh2DHUD() {
-    renderMiniStrip2D();
-    renderActiveMiniDrawer2D();
-    applyLegacyDockState();
-  }
+  function refresh2DHUD() { renderMiniStrip2D(); renderActiveMiniDrawer2D(); applyLegacyDockState(); }
 
   function syncState() {
     if (!mainCardEl) return;
@@ -2700,18 +2524,15 @@
     if (slider) slider.value = String(w);
     if (readout) readout.textContent = w <= 15 ? '🧠 خيال حر' : (w >= 85 ? '📋 أوامر محددة' : '⚖️ متوازن');
 
-    const langSel = mainCardEl.querySelector('#tb-lang-sel');
-    if (langSel) langSel.value = APP.lang || 'en-US';
-
+    const langSel = mainCardEl.querySelector('#tb-lang-sel'); if (langSel) langSel.value = APP.lang || 'en-US';
     const micBtn = mainCardEl.querySelector('#tb-mic-btn');
     micBtn.textContent = APP.micActive ? '🎤 المايك شغّال' : '🎤 مايك';
     micBtn.classList.toggle('on', !!APP.micActive);
 
     const botBtn = mainCardEl.querySelector('#tb-bot-btn');
     const botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
-    const botName = APP.bot?.name || 'أطلس';
-    botBtn.textContent = `🤖 ${botName}` + (botOn ? ' شغّال' : '');
-    botBtn.classList.toggle('on', botOn);
+    botBtn.textContent = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 10)}` : (`🤖 ${APP.bot?.name || 'أطلس'}` + (botOn ? ' شغّال' : ''));
+    botBtn.classList.toggle('on', botOn || !!studioState.aiBrainEntity);
 
     const vrBtn = mainCardEl.querySelector('#tb-vr-btn');
     if (vrBtn) vrBtn.classList.toggle('on', vrMenu.isVisible());
@@ -2721,7 +2542,7 @@
   }
 
   // ====================================================================
-  // 7. FULL-ACCESS GITHUB .TXT EDITOR
+  // 8. FULL-ACCESS GITHUB .TXT EDITOR
   // ====================================================================
   let sandboxSnapshot = null;
 
@@ -2742,8 +2563,7 @@
   async function ghApiFetch(path, opts) {
     const cfg = getRepoCfg();
     if (!cfg.owner || !cfg.repo || !cfg.pat) throw new Error('Enter GitHub Owner, Repo Name, and PAT first.');
-    const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}${path}`;
-    const res = await fetch(url, Object.assign({}, opts || {}, { headers: Object.assign({ 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + cfg.pat, 'Content-Type': 'application/json' }, (opts && opts.headers) || {}) }));
+    const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}${path}`, Object.assign({}, opts || {}, { headers: Object.assign({ 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + cfg.pat, 'Content-Type': 'application/json' }, (opts && opts.headers) || {}) }));
     const txt = await res.text(); let json = {}; try { json = JSON.parse(txt || '{}'); } catch (_) {}
     if (!res.ok) throw new Error(`GitHub ${res.status}: ${json.message || txt}`);
     return json;
@@ -2843,8 +2663,7 @@
 
   function stageEditInEditor(filename, prevText, nextText, logMsg) {
     buildEditorUI();
-    const mount = document.getElementById('modal-editor-body');
-    if (!mount) return;
+    const mount = document.getElementById('modal-editor-body'); if (!mount) return;
     const sel = mount.querySelector('#gh-file-sel');
     if (Array.from(sel.options).some((o) => o.value === filename)) { sel.value = filename; mount.querySelector('#gh-custom-file').value = ''; }
     else mount.querySelector('#gh-custom-file').value = filename;
@@ -2856,60 +2675,33 @@
   }
 
   function buildEditorUI() {
-    const mount = document.getElementById('modal-editor-body');
-    if (!mount) return;
+    const mount = document.getElementById('modal-editor-body'); if (!mount) return;
     injectToolbarCSS();
-
     if (!mount.dataset.built) {
       mount.dataset.built = '1';
       mount.innerHTML = [
-        '<div class="gh-grid">',
-        '  <input id="gh-owner" placeholder="Owner" value="' + (APP.repo.owner || '') + '">',
-        '  <input id="gh-repo" placeholder="Repo" value="' + (APP.repo.name || '') + '">',
-        '  <input id="gh-branch" placeholder="Branch" value="' + (APP.repo.branch || 'main') + '">',
-        '  <input id="gh-pat" type="password" placeholder="GitHub PAT (repo)" value="' + (APP.repo.pat || '') + '">',
-        '</div>',
-        '<div class="toy-row" style="margin-top:8px;">',
-        '  <select id="gh-file-sel" style="flex:1;"></select>',
-        '  <input id="gh-custom-file" placeholder="or new file e.g. personality.txt" style="width:190px;">',
-        '  <button type="button" class="btn" id="gh-pull-btn">Fetch from GitHub</button>',
-        '</div>',
-        '<div class="toy-row" style="margin-top:8px;">',
-        '  <input id="gh-nl-prompt" style="flex:1;" placeholder="Describe any edit across any .txt file..." />',
-        '  <label style="font-size:11px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="gh-auto-route" checked> Auto-Pick File</label>',
-        '  <button type="button" class="btn active" id="gh-ai-btn">AI Edit</button>',
-        '</div>',
+        '<div class="gh-grid"><input id="gh-owner" placeholder="Owner" value="' + (APP.repo.owner || '') + '"><input id="gh-repo" placeholder="Repo" value="' + (APP.repo.name || '') + '"><input id="gh-branch" placeholder="Branch" value="' + (APP.repo.branch || 'main') + '"><input id="gh-pat" type="password" placeholder="GitHub PAT (repo)" value="' + (APP.repo.pat || '') + '"></div>',
+        '<div class="toy-row" style="margin-top:8px;"><select id="gh-file-sel" style="flex:1;"></select><input id="gh-custom-file" placeholder="or new file e.g. personality.txt" style="width:190px;"><button type="button" class="btn" id="gh-pull-btn">Fetch from GitHub</button></div>',
+        '<div class="toy-row" style="margin-top:8px;"><input id="gh-nl-prompt" style="flex:1;" placeholder="Describe any edit across any .txt file..." /><label style="font-size:11px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="gh-auto-route" checked> Auto-Pick File</label><button type="button" class="btn active" id="gh-ai-btn">AI Edit</button></div>',
         '<textarea id="gh-code-ta" spellcheck="false" style="width:100%;min-height:210px;font-family:ui-monospace,monospace;font-size:12px;margin-top:8px;"></textarea>',
         '<div id="gh-diff" class="gh-diff" style="margin-top:8px;">Diff preview will appear here.</div>',
-        '<div class="toy-row" style="margin-top:8px;">',
-        '  <input id="gh-commit-msg" style="flex:1;" placeholder="Commit message..." />',
-        '  <button type="button" class="btn" id="gh-sandbox-btn">Test in Sandbox</button>',
-        '  <button type="button" class="btn warn" id="gh-rollback-btn">Rollback Sandbox</button>',
-        '  <button type="button" class="btn active" id="gh-commit-btn">Approve & Commit</button>',
-        '</div>',
+        '<div class="toy-row" style="margin-top:8px;"><input id="gh-commit-msg" style="flex:1;" placeholder="Commit message..." /><button type="button" class="btn" id="gh-sandbox-btn">Test in Sandbox</button><button type="button" class="btn warn" id="gh-rollback-btn">Rollback Sandbox</button><button type="button" class="btn active" id="gh-commit-btn">Approve & Commit</button></div>',
         '<div id="gh-log" style="font-size:12px;color:#38bdf8;margin-top:6px;">Ready.</div>',
-        '<div class="toy-row" style="justify-content:space-between;margin-top:10px;">',
-        '  <strong style="font-size:12px;color:#cbd5e1;">Last Updates (GitHub Commits)</strong>',
-        '  <button type="button" class="btn" id="gh-commits-btn">Refresh Commits</button>',
-        '</div>',
+        '<div class="toy-row" style="justify-content:space-between;margin-top:10px;"><strong style="font-size:12px;color:#cbd5e1;">Last Updates (GitHub Commits)</strong><button type="button" class="btn" id="gh-commits-btn">Refresh Commits</button></div>',
         '<div id="gh-commits-box" class="gh-commits" style="margin-top:5px;"><span style="font-size:11px;color:#94a3b8;">Click Refresh Commits after entering Owner/Repo/PAT.</span></div>'
       ].join('');
 
       const setLog = (msg) => { mount.querySelector('#gh-log').textContent = String(msg || ''); };
-      const activeFilename = () => { const custom = mount.querySelector('#gh-custom-file').value.trim(); return custom || mount.querySelector('#gh-file-sel').value; };
-
+      const activeFilename = () => mount.querySelector('#gh-custom-file').value.trim() || mount.querySelector('#gh-file-sel').value;
       function loadFileIntoTextarea(fnOverride) {
         const fn = fnOverride || mount.querySelector('#gh-file-sel').value;
         mount.querySelector('#gh-file-sel').value = fn; mount.querySelector('#gh-custom-file').value = '';
         mount.querySelector('#gh-code-ta').value = APP.modules?.[fn] || '';
         mount.querySelector('#gh-diff').textContent = `(Loaded live "${fn}")`;
       }
-
       mount.querySelector('#gh-file-sel').addEventListener('change', () => loadFileIntoTextarea());
-
       mount.querySelector('#gh-pull-btn').addEventListener('click', async () => {
-        saveRepoCfg(); const cfg = getRepoCfg(), fn = activeFilename();
-        setLog(`Fetching ${fn} from GitHub...`);
+        saveRepoCfg(); const cfg = getRepoCfg(), fn = activeFilename(); setLog(`Fetching ${fn} from GitHub...`);
         try {
           const data = await ghApiFetch(`/contents/${encodeURIComponent(fn)}?ref=${encodeURIComponent(cfg.branch)}`);
           const txt = decodeB64(data.content), cur = mount.querySelector('#gh-code-ta').value;
@@ -2917,7 +2709,6 @@
           setLog(`Fetched ${fn} from GitHub.`);
         } catch (e) { setLog('Fetch error: ' + e.message); }
       });
-
       mount.querySelector('#gh-ai-btn').addEventListener('click', async () => {
         if (!APP.ai?.chat) { setLog('AI module not loaded.'); return; }
         const req = mount.querySelector('#gh-nl-prompt').value.trim();
@@ -2933,10 +2724,7 @@
         }
         const cur = mount.querySelector('#gh-code-ta').value;
         setLog(`Generating edit for ${fn} via ${APP.ai.getSelectedModel().id}...`);
-        const res = await APP.ai.chat({
-          systemPrompt: 'You are an expert NexusXR .txt module engineer.\n' + buildFullAppContextForEdit(),
-          prompt: `Target file: ${fn}\n\nUser request:\n${req}\n\nCurrent ${fn} content:\n\`\`\`txt\n${cur}\n\`\`\``
-        });
+        const res = await APP.ai.chat({ systemPrompt: 'You are an expert NexusXR .txt module engineer.\n' + buildFullAppContextForEdit(), prompt: `Target file: ${fn}\n\nUser request:\n${req}\n\nCurrent ${fn} content:\n\`\`\`txt\n${cur}\n\`\`\`` });
         if (!res.ok) { setLog('AI Error: ' + res.error); return; }
         const next = applyAIModuleOutput(res.text, cur, fn), check = validateModuleSyntax(fn, next);
         sandboxSnapshot = { filename: fn, prevText: cur };
@@ -2944,47 +2732,31 @@
         mount.querySelector('#gh-commit-msg').value = req.slice(0, 68);
         setLog(check.ok ? `Ready for ${fn}. Click "Test in Sandbox"!` : `Warning: ${check.error}`);
       });
-
       mount.querySelector('#gh-sandbox-btn').addEventListener('click', async () => {
         const fn = activeFilename(), next = mount.querySelector('#gh-code-ta').value, check = validateModuleSyntax(fn, next);
         if (!check.ok) { setLog('Cannot run Sandbox — ' + check.error); return; }
         if (!sandboxSnapshot || sandboxSnapshot.filename !== fn) sandboxSnapshot = { filename: fn, prevText: APP.modules?.[fn] || '' };
         try {
-          if (fn === 'personality.txt') {
-            if (APP.modules) APP.modules['personality.txt'] = next;
-            await APP.bot?.reloadPersonality?.();
-            setLog('Sandbox LIVE for "personality.txt"!');
-          } else {
-            await APP.reloadModuleText?.(fn, next);
-            refresh();
-            setLog(`Sandbox LIVE for "${fn}"!`);
-          }
+          if (fn === 'personality.txt') { if (APP.modules) APP.modules['personality.txt'] = next; await APP.bot?.reloadPersonality?.(); setLog('Sandbox LIVE for "personality.txt"!'); }
+          else { await APP.reloadModuleText?.(fn, next); refresh(); setLog(`Sandbox LIVE for "${fn}"!`); }
         } catch (e) { setLog('Sandbox runtime error: ' + e.message); }
       });
-
       mount.querySelector('#gh-rollback-btn').addEventListener('click', async () => {
         if (!sandboxSnapshot) { setLog('No active sandbox snapshot.'); return; }
         const { filename, prevText } = sandboxSnapshot;
-        if (filename === 'personality.txt') {
-          if (APP.modules) APP.modules['personality.txt'] = prevText;
-          await APP.bot?.reloadPersonality?.();
-        } else {
-          await APP.reloadModuleText?.(filename, prevText);
-        }
+        if (filename === 'personality.txt') { if (APP.modules) APP.modules['personality.txt'] = prevText; await APP.bot?.reloadPersonality?.(); }
+        else await APP.reloadModuleText?.(filename, prevText);
         mount.querySelector('#gh-code-ta').value = prevText; mount.querySelector('#gh-diff').textContent = '(Rolled back)';
         refresh(); sandboxSnapshot = null; setLog(`Rolled back "${filename}".`);
       });
-
       async function loadCommits() {
         saveRepoCfg(); const cfg = getRepoCfg(), box = mount.querySelector('#gh-commits-box');
         box.innerHTML = '<span style="font-size:11px;color:#94a3b8;">Loading commits...</span>';
         try {
-          const list = await ghApiFetch(`/commits?sha=${encodeURIComponent(cfg.branch)}&per_page=8`);
-          box.innerHTML = '';
+          const list = await ghApiFetch(`/commits?sha=${encodeURIComponent(cfg.branch)}&per_page=8`); box.innerHTML = '';
           for (const c of list) {
             const row = document.createElement('div'); row.className = 'gh-c-row';
-            const msg = (c.commit?.message || '').split('\n')[0].slice(0, 52);
-            row.innerHTML = `<span><code>${c.sha.slice(0, 7)}</code> ${msg}</span><button type="button" class="btn" style="padding:3px 8px;font-size:11px;">Restore File</button>`;
+            row.innerHTML = `<span><code>${c.sha.slice(0, 7)}</code> ${(c.commit?.message || '').split('\n')[0].slice(0, 52)}</span><button type="button" class="btn" style="padding:3px 8px;font-size:11px;">Restore File</button>`;
             row.querySelector('button').onclick = async () => {
               const fn = activeFilename(); setLog(`Loading ${fn} from ${c.sha.slice(0, 7)}...`);
               try {
@@ -2999,9 +2771,7 @@
           }
         } catch (err) { box.innerHTML = `<span style="font-size:11px;color:#fda4af;">${err.message}</span>`; }
       }
-
       mount.querySelector('#gh-commits-btn').addEventListener('click', loadCommits);
-
       mount.querySelector('#gh-commit-btn').addEventListener('click', async () => {
         saveRepoCfg(); const cfg = getRepoCfg(), fn = activeFilename(), content = mount.querySelector('#gh-code-ta').value;
         const msg = mount.querySelector('#gh-commit-msg').value.trim() || `Update ${fn} via NexusXR`;
@@ -3014,24 +2784,17 @@
           const commit = await ghApiFetch('/git/commits', { method: 'POST', body: JSON.stringify({ message: msg, tree: tree.sha, parents: [headSha] }) });
           await ghApiFetch(`/git/refs/heads/${encodeURIComponent(cfg.branch)}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
           sandboxSnapshot = null;
-          if (fn === 'personality.txt') {
-            if (APP.modules) APP.modules['personality.txt'] = content;
-            await APP.bot?.reloadPersonality?.();
-          } else {
-            await APP.reloadModuleText?.(fn, content);
-          }
-          setLog(`Committed ${fn} (${commit.sha.slice(0, 7)}).`);
-          loadCommits();
+          if (fn === 'personality.txt') { if (APP.modules) APP.modules['personality.txt'] = content; await APP.bot?.reloadPersonality?.(); }
+          else await APP.reloadModuleText?.(fn, content);
+          setLog(`Committed ${fn} (${commit.sha.slice(0, 7)}).`); loadCommits();
         } catch (err) { setLog('Commit error: ' + err.message); }
       });
     }
-
     const sel = mount.querySelector('#gh-file-sel'), prev = sel.value;
     const files = Array.from(new Set([...Object.keys(APP.modules || {}), 'ai_models.txt', 'visual.txt', 'toolbar.txt', 'hands.txt', 'bot.txt', 'ik.txt', 'motion.txt', 'brain.txt', 'personality.txt', 'training_memory.txt', 'instruction1.txt', 'instruction4.txt']));
     sel.innerHTML = '';
     for (const f of files) { const opt = document.createElement('option'); opt.value = f; opt.textContent = f; sel.appendChild(opt); }
-    if (prev && files.includes(prev)) sel.value = prev;
-    else if (files.includes('toolbar.txt')) sel.value = 'toolbar.txt';
+    if (prev && files.includes(prev)) sel.value = prev; else if (files.includes('toolbar.txt')) sel.value = 'toolbar.txt';
     mount.querySelector('#gh-code-ta').value = APP.modules?.[sel.value] || '';
   }
 
@@ -3056,6 +2819,7 @@
   const unsubs = [
     APP.on?.('modules:loaded', () => { refresh(); applyLegacyDockState(); }),
     APP.on?.('ability:registered', refresh),
+    APP.on?.('entity:created', (ent) => { if (ent) selectEntity(ent); }),
     APP.on?.('mode:changed', syncState),
     APP.on?.('instWeight:changed', syncState),
     APP.on?.('mic:changed', syncState),
@@ -3063,7 +2827,7 @@
     APP.on?.('bot:state_changed', syncState),
     APP.on?.('visual:env_changed', syncState),
     APP.on?.('ai:changed', syncState),
-    APP.on?.('xr:start', () => { ensureXRRig(); vrMenu.show(true); })
+    APP.on?.('xr:start', () => { ensureXRRig(); vrMenu.hide(); })
   ].filter(Boolean);
 
   APP._toolbarCleanup = function () {
@@ -3071,18 +2835,17 @@
     else APP.frameHooks?.delete(vrMenu.update);
     unsubs.forEach((u) => { try { u(); } catch (_) {} });
     vrMenu.dispose();
-    for (const pl of LIGHT_POOL) {
-      if (pl.parent) pl.parent.remove(pl);
-    }
+    for (const pl of LIGHT_POOL) if (pl.parent) pl.parent.remove(pl);
     LIGHT_POOL.length = 0;
-    if (APP.pokeTargets) {
-      APP.pokeTargets.delete(vrMenu.screenMesh);
-      APP.pokeTargets.delete(vrMenu.orbMesh);
-    }
+    if (APP.pokeTargets) { APP.pokeTargets.delete(vrMenu.screenMesh); APP.pokeTargets.delete(vrMenu.orbMesh); }
   };
 
   APP.toolbar = {
-    vrMenu, vrDraw, releaseStuckGrabs, ensureXRRig, refresh, syncState,
+    vrMenu, vrDraw, studioState, LITE_SPLAT_OPTS,
+    getSelectedEntity, selectEntity, cycleSelectedEntity, inferEntityClass, cycleEntityClass,
+    setEditMode, setIKMode, setAnimMode, setLookAtEnabled,
+    getActiveTimeScale, setTimeScale, assignAIBrainToEntity, toggleXRMode,
+    releaseStuckGrabs, ensureXRRig, refresh, syncState,
     stripOuterCodeFences, applyAIModuleOutput, validateModuleSyntax, stageEditInEditor, openGitHubEditor
   };
 
