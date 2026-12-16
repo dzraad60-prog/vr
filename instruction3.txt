@@ -56,7 +56,7 @@
     birds:       { on: false, color: 'black', count: 18, distance: 34, speed: 1.0, height: 9.0 },
     particles:   { on: false, style: 'petals', count: 220, size: 0.65, curl: 0.90, speed: 0.55 },
     fog:         { on: false, density: 0.42, height: 1.0, style: 'mist' },
-    storm:       { on: false, wind: 1.20, lightning: 0.75, cloth: false, stiffness: 0.88 },
+    storm:       { on: false, wind: 1.20, lightning: 0.75, cloth: true, stiffness: 0.88 },
     butterflies: { on: false, count: 16, radius: 2.8, speed: 0.95 },
     lights:      { on: false, style: 'lantern', intensity: 1.8, range: 9.5, followHand: false },
     godrays:     { on: false, color: 'warm', intensity: 0.85, width: 1.0, spread: 1.0, angle: 0.42 },
@@ -490,9 +490,27 @@
 
   const FOG_COLORS = { mist: 0xe4e9ee, golden: 0xf6d899, blue: 0x8dc9ec, storm: 0x8994a3 };
   const _fDummy = new THREE.Object3D();
+  const vU = { uT: { value: 0 }, uTop: { value: 0.7 }, uBase: { value: 0 }, uD: { value: 0.5 }, uCol: { value: new THREE.Color() } };
+  const cloudBox = new THREE.Mesh(new THREE.BoxGeometry(14, 1, 14), new THREE.ShaderMaterial({ uniforms: vU, transparent: true, depthWrite: false, side: THREE.BackSide,
+    vertexShader: 'varying vec3 w; void main(){ vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }',
+    fragmentShader: `uniform float uT,uTop,uBase,uD; uniform vec3 uCol; varying vec3 w;
+    float h(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5);}
+    float n(vec3 p){vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1)),f.x),f.y),f.z);}
+    void main(){ vec3 ro=cameraPosition, rd=normalize(w-ro); float far=length(w-ro);
+      float a=(uBase-ro.y)/rd.y, b=(uBase+uTop-ro.y)/rd.y; float t0=max(0.,min(a,b)), t1=min(far,max(a,b)); if(t1<=t0) discard;
+      float st=(t1-t0)/20.; vec4 c=vec4(0.); float t=t0+st*h(vec3(gl_FragCoord.xy,1.));
+      for(int i=0;i<20;i++){ vec3 p=ro+rd*t; float y=(p.y-uBase)/uTop; vec3 q=p*1.4+vec3(uT*.12,0.,uT*.07);
+        float d=n(q)*.6+n(q*2.3)*.28+n(q*5.1)*.12; d=smoothstep(y*.7+.18,y*.7+.55,d)*(1.-smoothstep(3.,7.,length(p.xz-ro.xz)));
+        float al=(1.-exp(-d*uD*st*7.))*(1.-c.a); c.rgb+=al*uCol*(.72+.38*clamp(y*1.6,0.,1.)); c.a+=al; if(c.a>.97) break; t+=st; }
+      if(c.a<.01) discard; gl_FragColor=vec4(c.rgb/c.a,c.a); }` }));
+  cloudBox.frustumCulled = false; cloudBox.renderOrder = 5; cloudBox.raycast = () => {}; cloudBox.userData.skipRealism = true; root.add(cloudBox);
   function updateFog(dt, now) {
+    cloudBox.visible = ST.fog.on;
+    if (ST.fog.on) { const p = getHeadPose().hp, y = getFloorY(p.x, p.z), th = ST.fog.thick ?? 0.7;
+      cloudBox.scale.y = th; cloudBox.position.set(p.x, y + th / 2, p.z); vU.uBase.value = y; vU.uTop.value = th; vU.uT.value = now;
+      vU.uD.value = ST.fog.density * 1.6; vU.uCol.value.setHex(ST.storm.on ? 0x8994a3 : 0xf4f6fb); }
     const active = ST.fog.on || ST.storm.on;
-    fogInst.visible = active;
+    fogInst.visible = false;
     if (!active) { if (scene.fog) scene.fog = null; return; }
     const dens = ST.storm.on ? Math.max(ST.fog.density, 0.55) : ST.fog.density;
     const colHex = ST.storm.on ? FOG_COLORS.storm : (FOG_COLORS[ST.fog.style] || FOG_COLORS.mist);
@@ -617,6 +635,12 @@
     roughness: 0.86, metalness: 0.0, sheen: 0.85, sheenRoughness: 0.65,
     sheenColor: new THREE.Color(0xffb4a8), side: THREE.DoubleSide
   });
+  const tc = document.createElement('canvas'); tc.width = tc.height = 256; const t2 = tc.getContext('2d');
+  t2.fillStyle = '#fff'; t2.beginPath(); t2.moveTo(0, 0); t2.lineTo(256, 0);
+  for (let y = 0; y <= 256; y += 8) t2.lineTo(256 - Math.random() * 16, y);
+  for (let x = 256; x >= 0; x -= 7) t2.lineTo(x, 250 - Math.random() * (x % 3 ? 18 : 60));
+  t2.lineTo(8, 200); t2.closePath(); t2.fill();
+  clothMat.alphaMap = new THREE.CanvasTexture(tc); clothMat.alphaTest = 0.5;
   const clothMesh = new THREE.Mesh(clothGeo, clothMat);
   clothMesh.position.set(0, 1.85 - clothH * 0.5, 0);
   clothStand.add(clothMesh);
@@ -776,9 +800,9 @@
       _cWindLoc.copy(_cWindWorld).transformDirection(_cInvMat).normalize();
 
       const normArr = clothGeo.attributes.normal.array;
-      const windMag = 5.4 * ST.storm.wind;
+      const windMag = 5.4 * ST.storm.wind * (0.5 + 2.2 * Math.pow(Math.abs(Math.sin(now * 0.9) * Math.sin(now * 2.3 + 1)), 0.6));
       const subDt = Math.min(0.018, dt * 0.5), dtSq = subDt * subDt;
-      const stiffMul = ST.storm.stiffness;
+      const stiffMul = ST.storm.stiffness * 0.75;
 
       for (let sub = 0; sub < 2; sub++) {
         for (let i = 0; i < cCount; i++) {
@@ -1099,9 +1123,17 @@
     }
     customLightGrp.visible = ST.lights.on;
   }
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: { c: { value: new THREE.Color() } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: 'varying vec2 u; void main(){u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: 'uniform vec3 c; varying vec2 u; void main(){ float d=length(u-.5)*2.; gl_FragColor=vec4(c, .6*pow(max(0.,1.-d),2.)); }' }));
   function updateLights(now) {
+    pool.visible = ST.lights.on;
+    pool.position.set(customLightGrp.position.x, getFloorY(customLightGrp.position.x, customLightGrp.position.z) + 0.01, customLightGrp.position.z);
+    pool.material.uniforms.c.value.copy(customPointLight.color);
     if (!ST.lights.on) { customLightGrp.visible = false; lightWasOn = false; return; }
     ensureCustomLightPlaced();
+    if (!customLightGrp.parent) scene.add(customLightGrp);
+    if (!pool.parent) root.add(pool);
     lightWasOn = true;
     const spec = LIGHT_STYLES[ST.lights.style] || LIGHT_STYLES.lantern;
     customPointLight.color.setHex(spec.color);
@@ -1227,14 +1259,27 @@
 
   // Subtle fine micro-splash mist puffs on ground
   const MAX_SPLASH = 96;
-  const splashGeo = new THREE.PlaneGeometry(0.055, 0.032);
+  const splashGeo = new THREE.CylinderGeometry(0.035, 0.01, 0.03, 9, 1, true);
   const splashMat = new THREE.MeshBasicMaterial({ map: mistTex, color: 0xdcebf7, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
   const splashMesh = new THREE.InstancedMesh(splashGeo, splashMat, MAX_SPLASH);
   splashMesh.frustumCulled = false; splashMesh.visible = false; splashMesh.userData.skipRealism = true; root.add(splashMesh);
   const splashData = Array.from({ length: MAX_SPLASH }, () => ({ x: 0, z: 0, age: Math.random() }));
 
   const _rDummy = new THREE.Object3D();
+  const roof = new Map(), ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0); let budget = 0, sk = 0, roofAge = 0;
+  function surfaceY(x, z, fy) {
+    const k = Math.round(x * 4) + ',' + Math.round(z * 4);
+    let y = roof.get(k);
+    if (y === undefined) {
+      if (budget-- <= 0) return fy;
+      ray.set(new THREE.Vector3(x, fy + 5, z), down); ray.camera = APP.camera;
+      const hit = ray.intersectObjects(scene.children.filter(o => o !== root && o.visible && !o.userData.skipRealism), true).find(h => h.object.isMesh);
+      y = hit ? Math.max(fy, hit.point.y) : fy; roof.set(k, y);
+    }
+    return y;
+  }
   function updateRain(dt) {
+    budget = 12; if ((roofAge += dt) > 4) { roof.clear(); roofAge = 0; }
     const wetOn = ST.rain.on || ST.storm.on;
     rainSound(wetOn); wet.visible = wetOn;
     if (wetOn) { const p = getHeadPose().hp; wet.position.set(p.x, getFloorY(p.x, p.z) + 0.006, p.z); wetU.uT.value = performance.now() * 0.001; }
@@ -1252,7 +1297,11 @@
     for (let i = 0; i < count; i++) {
       const r = rainData[i];
       r.y -= r.spd * dt; r.x += slant * 3.2 * dt;
-      if (r.y < fy) r.y = fy + 4.5 + Math.random() * 0.9;
+      const hy = surfaceY(r.x, r.z, fy);
+      if (r.y < hy) {
+        const d = splashData[sk++ % MAX_SPLASH]; if (d.age >= 1) { d.x = r.x; d.z = r.z; d.y = hy; d.age = 0; }
+        r.y = fy + 4.5 + Math.random() * 0.9;
+      } else if (r.y > hy + 4.5 && r.y - hy > 5.4) r.y = hy + 4.5;
       if (r.x - hp.x > 4.75) r.x -= 9.5; else if (r.x - hp.x < -4.75) r.x += 9.5;
       if (r.z - hp.z > 4.75) r.z -= 9.5; else if (r.z - hp.z < -4.75) r.z += 9.5;
       _rDummy.position.set(r.x, r.y, r.z);
@@ -1269,11 +1318,11 @@
       splashMat.opacity = 0.26 * Math.min(1.4, ST.rain.splash);
       for (let i = 0; i < sCount; i++) {
         const s = splashData[i]; s.age += dt * 4.2;
-        if (s.age >= 1.0) { s.age = 0; s.x = hp.x + (Math.random() - 0.5) * 6.5; s.z = hp.z + (Math.random() - 0.5) * 6.5; }
+        
         const arcY = Math.sin(s.age * Math.PI) * 0.032;
-        _rDummy.position.set(s.x, getFloorY(s.x, s.z) + 0.012 + arcY, s.z);
+        _rDummy.position.set(s.x, (s.y ?? fy) + 0.012 + arcY, s.z);
         _rDummy.rotation.set(0, Math.atan2(hp.x - s.x, hp.z - s.z), 0);
-        _rDummy.scale.setScalar(0.5 + s.age * 1.1);
+        _rDummy.scale.setScalar(s.age < 1 ? 0.5 + s.age * 1.1 : 0);
         _rDummy.updateMatrix();
         splashMesh.setMatrixAt(i, _rDummy.matrix);
       }
@@ -1286,7 +1335,23 @@
   // ====================================================================
   const MAX_RIPPLES = 12, rippleVecs = Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, -99, 0));
   let rippleIdx = 0, lastHandRippleMs = 0;
+  const N = 96, SPAN = 8, hA = new Float32Array(N * N), hB = new Float32Array(N * N), hTex = new Uint16Array(N * N);
+  const heightTex = new THREE.DataTexture(hTex, N, N, THREE.RedFormat, THREE.HalfFloatType);
+  heightTex.magFilter = heightTex.minFilter = THREE.LinearFilter;
+  let cur = hA, old = hB; const center = new THREE.Vector2();
+  function stepWaves() {
+    for (let y = 1; y < N - 1; y++) for (let x = 1, i = y * N + 1; x < N - 1; x++, i++)
+      old[i] = ((cur[i - 1] + cur[i + 1] + cur[i - N] + cur[i + N]) * 0.5 - old[i]) * 0.985;
+    [cur, old] = [old, cur];
+    for (let i = 0; i < N * N; i++) hTex[i] = THREE.DataUtils.toHalfFloat(cur[i]);
+    heightTex.needsUpdate = true;
+  }
   function addWaterRipple(wx, wz, strength = 1.0) {
+    const gx = Math.round(((wx - center.x) / SPAN + 0.5) * N), gz = Math.round(((wz - center.y) / SPAN + 0.5) * N);
+    for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) {
+      const px = gx + x, pz = gz + y, k = 1 - Math.hypot(x, y) / 3.5;
+      if (k > 0 && px > 0 && pz > 0 && px < N - 1 && pz < N - 1) cur[pz * N + px] -= 0.035 * strength * k * k;
+    }
     rippleVecs[rippleIdx].set(wx, wz, performance.now() * 0.001, strength);
     rippleIdx = (rippleIdx + 1) % MAX_RIPPLES;
   }
@@ -1318,32 +1383,27 @@
     uDeepCol: { value: new THREE.Color(0x06202a) },
     uShallowCol: { value: new THREE.Color(0x0f4d57) },
     uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.36).normalize() },
-    uRipples: { value: rippleVecs }
+    uRipples: { value: rippleVecs }, uH: { value: heightTex }, uC: { value: center }
   };
   const waterMat = new THREE.ShaderMaterial({
     uniforms: waterUniforms, transparent: true, side: THREE.DoubleSide, depthWrite: false,
     vertexShader: [
       'attribute float aShoreDist;',
-      'uniform float uTime, uChop; uniform vec4 uRipples[12];',
+      'uniform float uTime, uChop, uClarity; uniform sampler2D uH; uniform vec2 uC;',
       'varying vec3 vWPos; varying float vShore;',
       'void main(){',
       '  vShore = aShoreDist;',
       '  vec4 wp = modelMatrix * vec4(position, 1.0);',
       '  float edgeAtten = smoothstep(0.0, 0.14, aShoreDist);',
       '  float wave = (sin(wp.x*4.2+uTime*2.0)*cos(wp.z*3.6-uTime*1.7) + sin((wp.x-wp.z)*6.8+uTime*2.9)*0.45) * 0.012 * uChop * edgeAtten;',
-      '  for(int i=0;i<12;i++){',
-      '    float age = uTime - uRipples[i].z;',
-      '    if(age > 0.0 && age < 2.8){',
-      '      float dist = length(wp.xz - uRipples[i].xy);',
-      '      float fr = dist - age * 0.55; wave += sin(fr * 30.0) * exp(-fr * fr * 40.0) * exp(-dist * 0.8) * exp(-age * 1.35) * 0.016 * uRipples[i].w * edgeAtten;',
-      '    }',
-      '  }',
+      '  float oc = uClarity / 1.5;',
+      '  wave += (texture2D(uH, (wp.xz-uC)/8.0+0.5).r + (sin(wp.x*2.1+uTime*1.4)+sin(wp.z*3.3-uTime*1.9+wp.x))*0.035*oc*oc) * edgeAtten;',
       '  wp.y += wave; vWPos = wp.xyz;',
       '  gl_Position = projectionMatrix * viewMatrix * wp;',
       '}'
     ].join('\n'),
     fragmentShader: [
-      'uniform float uTime, uChop, uClarity; uniform vec3 uSkyCol, uDeepCol, uShallowCol, uSunDir; uniform vec4 uRipples[12];',
+      'uniform float uTime, uChop, uClarity; uniform vec3 uSkyCol, uDeepCol, uShallowCol, uSunDir; uniform sampler2D uH; uniform vec2 uC;',
       'varying vec3 vWPos; varying float vShore;',
       'float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
       'float wNoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(wHash(i),wHash(i+vec2(1,0)),f.x),mix(wHash(i+vec2(0,1)),wHash(i+vec2(1,1)),f.x),f.y); }',
@@ -1352,16 +1412,10 @@
       // Multi-octave organic capillary ripples + Gerstner derivatives
       '  float dx = cos(p.x*5.2+uTime*2.1)*0.055 + cos((p.x-p.y)*11.5-uTime*3.2)*0.032 + (wNoise(p*14.0+uTime*1.6)-0.5)*0.045;',
       '  float dz = sin(p.y*4.9-uTime*1.8)*0.055 + sin((p.x+p.y)*10.4+uTime*2.8)*0.032 + (wNoise(p*14.0-uTime*1.4)-0.5)*0.045;',
-      '  float foam = 0.0;',
-      '  for(int i=0;i<12;i++){',
-      '    float age = uTime - uRipples[i].z;',
-      '    if(age > 0.0 && age < 2.8){',
-      '      vec2 d = p - uRipples[i].xy; float dist = length(d) + 0.0001;',
-      '      float fr = dist - age * 0.55; float rg = sin(fr * 30.0) * exp(-fr * fr * 40.0) * exp(-dist * 0.8) * exp(-age * 1.25) * uRipples[i].w;',
-      '      dx += (d.x/dist) * rg * 0.28; dz += (d.y/dist) * rg * 0.28;',
-      '      foam += max(0.0, rg) * 0.34;',
-      '    }',
-      '  }',
+      '  float oc = uClarity / 1.5; vec2 q = (p-uC)/8.0+0.5; float e = 1.0/96.0;',
+      '  float hx = texture2D(uH,q+vec2(e,0.)).r - texture2D(uH,q-vec2(e,0.)).r, hz = texture2D(uH,q+vec2(0.,e)).r - texture2D(uH,q-vec2(0.,e)).r;',
+      '  dx = dx*(0.5+2.0*oc) + hx*6.0; dz += hz*6.0;',
+      '  float foam = smoothstep(0.012,0.045,length(vec2(hx,hz))) + smoothstep(0.62,0.85,wNoise(p*3.0+uTime*0.4)*0.6+wNoise(p*11.0-uTime)*0.4)*smoothstep(0.45,1.0,oc);',
       '  vec3 N = normalize(vec3(-dx * uChop, 1.0, -dz * uChop));',
       '  vec3 V = normalize(cameraPosition - vWPos);',
       '  vec3 R = reflect(-V, N);',
@@ -1377,7 +1431,7 @@
       '  float caustic = pow(wNoise(p * 6.5 + N.xz * 2.2 + uTime * 0.65), 3.0) * 0.14 * uClarity;',
       '  vec3 col = mix(body + vec3(0.18, 0.42, 0.48) * caustic, skyRef, fres * 0.84) + vec3(1.0, 0.97, 0.90) * spec + vec3(0.92, 0.96, 1.0) * (foam + shoreFoam);',
       '  float edgeAlpha = smoothstep(0.0, 0.032, vShore);',
-      '  float baseAlpha = mix(mix(0.45, 0.82, depthT), 0.96, fres);',
+      '  float baseAlpha = mix(mix(mix(0.12, 0.45, depthT), 0.95, oc), 0.96, fres);',
       '  gl_FragColor = vec4(col, clamp(baseAlpha * edgeAlpha + (foam + shoreFoam) * 0.4, 0.0, 0.97));',
       '}'
     ].join('\n')
@@ -1504,6 +1558,9 @@
   const drawPts = [], drawLineGeo = new THREE.BufferGeometry();
   const drawLine = new THREE.Line(drawLineGeo, new THREE.LineBasicMaterial({ color: 0x00ff55, depthTest: false }));
   drawLine.frustumCulled = false; drawLine.visible = false; drawLine.userData.skipRealism = true; root.add(drawLine);
+  const inkMat = new THREE.MeshBasicMaterial({ color: 0x00ff55 });
+  const ink = new THREE.Mesh(new THREE.BufferGeometry(), inkMat), penTip = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.18, 12).rotateX(Math.PI), inkMat);
+  drawLine.add(ink, penTip);
   const drawStartDot = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.055, 20), new THREE.MeshBasicMaterial({ color: 0x00f0b4, side: THREE.DoubleSide }));
   drawStartDot.rotation.x = -Math.PI / 2; drawStartDot.visible = false; drawStartDot.userData.skipRealism = true; root.add(drawStartDot);
 
@@ -1536,7 +1593,9 @@
     if (!last || Math.hypot(wx - last.x, wz - last.z) > 0.08) {
       drawPts.push(new THREE.Vector3(wx, wy, wz));
       drawLineGeo.setFromPoints(drawPts);
-      drawLine.visible = drawPts.length >= 2;
+      drawLine.visible = true;
+      penTip.position.set(wx, wy + 0.09, wz);
+      if (drawPts.length > 1) { ink.geometry.dispose(); ink.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(drawPts), drawPts.length * 3, 0.015, 6); }
       if (drawPts.length === 1) { drawStartDot.position.set(wx, wy + 0.005, wz); drawStartDot.visible = true; }
     }
   }
@@ -1662,6 +1721,8 @@
     waterUniforms.uTime.value = now;
     waterUniforms.uChop.value = ST.storm.on ? Math.max(ST.water.chop, 1.35) : ST.water.chop;
     waterUniforms.uClarity.value = ST.water.clarity;
+    center.set(waterGrp.position.x, waterGrp.position.z); stepWaves();
+    if (waterEnt) waterEnt.grabbable = !!ST.water.move;
     if (APP.dirLight) waterUniforms.uSunDir.value.copy(APP.dirLight.position).normalize();
 
     // Raindrop micro-ripples on water surface
@@ -1691,7 +1752,7 @@
           const plunged = prevY !== undefined && prevY > wy + 0.02 && tp.y <= wy + 0.02;
           if (plunged || nowMs - lastHandRippleMs > 85) {
             addWaterRipple(tp.x, tp.z, plunged ? 1.45 : 0.95);
-            if (plunged) spawnWaterSplash(tp.x, wy, tp.z, 1.0);
+            if (plunged && prevY - tp.y > 0.015) spawnWaterSplash(tp.x, wy, tp.z, 1.0);
             lastHandRippleMs = nowMs;
           }
         }
@@ -1702,7 +1763,6 @@
         const hits = _wRay.intersectObject(waterMesh, false);
         if (hits.length) {
           addWaterRipple(hits[0].point.x, hits[0].point.z, 1.25);
-          spawnWaterSplash(hits[0].point.x, wy, hits[0].point.z, 0.85);
           lastHandRippleMs = nowMs;
         }
       }
@@ -1972,7 +2032,9 @@
       row.append(db, pb, cb); box.appendChild(row);
       add2DSlider('Water Size', cfg.size, 0.5, 5.0, 0.1, v => `${v.toFixed(2)}x`, v => { cfg.size = v; });
       add2DSlider('Wave Chop', cfg.chop, 0.1, 2.0, 0.05, v => `${v.toFixed(2)}`, v => { cfg.chop = v; });
-      add2DSlider('Water Clarity', cfg.clarity, 0.0, 1.5, 0.05, v => `${Math.round(v * 100)}%`, v => { cfg.clarity = v; });
+      add2DSlider('Cloud Thickness', ST.fog.thick ?? 0.7, 0.2, 2.0, 0.05, v => `${v.toFixed(2)} m`, v => { ST.fog.thick = v; });
+      add2DChips([['move', 'Move water'], ['lock', 'Lock water']], ST.water.move ? 'move' : 'lock', v => { ST.water.move = v === 'move'; });
+      add2DSlider('Clear → Ocean', cfg.clarity, 0.0, 1.5, 0.05, v => `${Math.round(v * 100)}%`, v => { cfg.clarity = v; });
     } else if (tab === 'waterfall') {
       const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:5px;';
       const pb = document.createElement('button'); pb.className = 'btn icon-btn active-blue'; pb.textContent = 'Place Waterfall Here';
