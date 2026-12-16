@@ -1,0 +1,1347 @@
+# ======================================================================
+# instruction6.txt — Transport & Flight Studio (v1.0 WebXR Optimized)
+#   - Walking Speed Multiplier (hooks directly into APP.walkSpeed)
+#   - Free Flight Mode (3D XR Rig flight, Right Grip = UP, Left Grip = DOWN,
+#     plus desktop W/A/S/D + Space/E + Shift/Q, flies 15m+ above storm clouds)
+#   - Mount & Vehicle Spawner (auto-discovers assets/transport/*.glb/.gltf)
+#   - Saddle/Seat Mounting (locks APP.xrRig onto Dragon/Horse/Plane with
+#     banking, pitch, clip blending, Air/Ground modes & Dismount)
+#   - Desktop 2D Floating Panel + WebXR 3D Spatial Mini-Toolbar (renderOrder: 980)
+# ======================================================================
+
+@ability: transport_init
+@autorun
+@desc: Initializes the Transport & Flight engine (walking speed, free flight, mountable vehicles/creatures) and Desktop+WebXR mini toolbar.
+@code:
+(function () {
+  const APP = window.APP || (window.APP = {});
+  const THREE = APP.THREE;
+  if (!THREE || !APP.scene) {
+    if (!APP._transportInitRetryActive) {
+      APP._transportInitRetryActive = true;
+      let attempts = 0;
+      const retryInit = () => {
+        const live = window.APP;
+        if (live?.THREE && live?.scene && typeof live.runAbility === 'function') {
+          live._transportInitRetryActive = false;
+          live.runAbility('transport_init', 'initialize transport');
+          return;
+        }
+        if (++attempts < 40) setTimeout(retryInit, 250);
+        else {
+          if (live) live._transportInitRetryActive = false;
+          console.warn('[Transport] Initialization timed out: APP.THREE/APP.scene/runAbility not ready.');
+        }
+      };
+      setTimeout(retryInit, 250);
+    }
+    return;
+  }
+  APP._transportInitRetryActive = false;
+
+  if (typeof APP._inst6Cleanup === 'function') {
+    try { APP._inst6Cleanup(); } catch (e) { console.warn('[Transport] cleanup:', e); }
+  }
+
+  const scene = APP.scene;
+  const V3 = THREE.Vector3;
+  const UP = new V3(0, 1, 0);
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+  const DEFAULT_WALK_SPEED = 2.25;
+  if (typeof APP.walkSpeed !== 'number' || !Number.isFinite(APP.walkSpeed)) {
+    APP.walkSpeed = DEFAULT_WALK_SPEED;
+  }
+
+  const ST = {
+    uiOpen: false,
+    walkSpeed: clamp(APP.walkSpeed, 0.5, 12.0),
+    flyMode: false,
+    flySpeed: 6.5,
+    mountedId: null,
+    selectedModelIdx: 0,
+    mountAirMode: true,
+    mountSpeed: 9.0,
+    seatHeightOffset: 0.0,
+    seatForwardOffset: 0.0,
+    loadingModel: false,
+    statusNote: ''
+  };
+
+  const catalog = [];
+  const spawnedMounts = [];
+  const keysDown = new Set();
+  const MOUNT_RADIUS = 3.2;
+
+  const uiRoot = new THREE.Group();
+  uiRoot.name = 'NXR_TRANSPORT_UI_ROOT';
+  uiRoot.userData.skipRealism = true;
+  scene.add(uiRoot);
+
+  function getFloorY(x = 0, z = 0) {
+    if (typeof APP.getFloorYAt === 'function') return APP.getFloorYAt(x, z);
+    return typeof APP.floorY === 'number' ? APP.floorY : 0;
+  }
+
+  const _headPos = new V3(0, 1.55, 0);
+  const _headFwd = new V3(0, 0, -1);
+  function getHeadPose() {
+    APP.updateHeadPose?.();
+    if (APP.headPos && APP.headPos.lengthSq() > 0) _headPos.copy(APP.headPos);
+    else if (APP.camera) APP.camera.getWorldPosition(_headPos);
+    if (APP.headFwd && APP.headFwd.lengthSq() > 0) _headFwd.copy(APP.headFwd);
+    else if (APP.camera) APP.camera.getWorldDirection(_headFwd);
+    return { hp: _headPos, hf: _headFwd };
+  }
+
+  function ensureXRRig() {
+    if (typeof APP.toolbar?.ensureXRRig === 'function') {
+      const r = APP.toolbar.ensureXRRig();
+      if (r) return r;
+    }
+    if (APP.xrRig && APP.xrRig.parent === scene) return APP.xrRig;
+    const cam = APP.camera;
+    if (!cam) return null;
+    if (cam.parent && cam.parent !== scene) {
+      APP.xrRig = cam.parent;
+      return APP.xrRig;
+    }
+    const rig = new THREE.Group();
+    rig.name = 'NXR_XR_LOCOMOTION_RIG';
+    scene.add(rig);
+    rig.add(cam);
+    APP.xrRig = rig;
+    const xr = APP.renderer?.xr;
+    if (xr) {
+      for (let i = 0; i < 2; i++) {
+        try {
+          const c = xr.getController?.(i); if (c && c.parent === scene) rig.attach(c);
+          const cg = xr.getControllerGrip?.(i); if (cg && cg.parent === scene) rig.attach(cg);
+          const h = xr.getHand?.(i); if (h && h.parent === scene) rig.attach(h);
+        } catch (_) {}
+      }
+    }
+    return rig;
+  }
+
+  function translateDesktopOrbitTarget(delta) {
+    if (APP.xrMode === 'none' && APP.controls?.target && delta) {
+      APP.controls.target.add(delta);
+    }
+  }
+
+  function getHandAxes(hand) {
+    const axes = hand?.gamepad?.axes;
+    if (!axes || !axes.length) return { x: 0, y: 0 };
+    const x = axes.length >= 4 ? Number(axes[2] || 0) : Number(axes[0] || 0);
+    const y = axes.length >= 4 ? Number(axes[3] || 0) : Number(axes[1] || 0);
+    return { x: Math.abs(x) > 0.16 ? x : 0, y: Math.abs(y) > 0.16 ? y : 0 };
+  }
+
+  function isGripPressed(hand) {
+    if (!hand?.active) return false;
+    const b1 = hand.gamepad?.buttons?.[1];
+    if (b1 && (b1.pressed || b1.value > 0.35)) return true;
+    return !!hand.gripping;
+  }
+
+  function getKeyboardInput() {
+    let fwd = 0, strafe = 0, upDown = 0;
+    if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) fwd += 1;
+    if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) fwd -= 1;
+    if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) strafe += 1;
+    if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) strafe -= 1;
+    if (keysDown.has('Space') || keysDown.has('KeyE')) upDown += 1;
+    if (keysDown.has('ShiftLeft') || keysDown.has('ShiftRight') || keysDown.has('KeyQ')) upDown -= 1;
+    return { fwd, strafe, upDown };
+  }
+
+  function onKeyDown(e) {
+    const tag = (document.activeElement?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
+    keysDown.add(e.code);
+    if (e.code === 'Space' && (ST.flyMode || ST.mountedId)) e.preventDefault();
+  }
+  function onKeyUp(e) { keysDown.delete(e.code); }
+  function onBlur() { keysDown.clear(); }
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+
+  // ====================================================================
+  // 1. AUTO-DISCOVER ASSETS IN assets/transport/
+  // ====================================================================
+  const FALLBACK_PROBES = [
+    { name: 'Dragon', cleanName: 'dragon', url: './assets/transport/dragon.glb', kind: 'air', seatY: 1.15, seatZ: 0.05, confirmed: false },
+    { name: 'Horse',  cleanName: 'horse',  url: './assets/transport/horse.glb',  kind: 'ground', seatY: 1.20, seatZ: 0.0, confirmed: false },
+    { name: 'Plane',  cleanName: 'plane',  url: './assets/transport/plane.glb',  kind: 'air', seatY: 0.85, seatZ: 0.0, confirmed: false }
+  ];
+
+  function inferMountKind(name) {
+    const low = String(name || '').toLowerCase();
+    if (/(horse|pony|camel|wolf|car|bike|moto|rover|truck|jeep|cart|train)/.test(low)) return 'ground';
+    return 'air';
+  }
+
+  function addCatalogEntry(entry) {
+    if (!entry?.url) return;
+    const rawName = String(entry.name || entry.url.split('/').pop() || 'mount').replace(/\.(glb|gltf)$/i, '');
+    const cleanName = rawName.toLowerCase();
+    const pretty = rawName.replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    const existing = catalog.find(c => c.url === entry.url || c.cleanName === cleanName);
+    if (existing) {
+      if (entry.confirmed) existing.confirmed = true;
+      if (entry.url && entry.confirmed) existing.url = entry.url;
+      return;
+    }
+    const kind = entry.kind || inferMountKind(rawName);
+    catalog.push({
+      name: pretty,
+      cleanName,
+      url: entry.url,
+      kind,
+      seatY: entry.seatY ?? (kind === 'ground' ? 1.18 : 1.05),
+      seatZ: entry.seatZ ?? 0.0,
+      confirmed: !!entry.confirmed
+    });
+  }
+
+  for (const p of FALLBACK_PROBES) addCatalogEntry(p);
+
+  function scanImportedGLBs() {
+    const src = APP.importedGLBs;
+    if (!src) return;
+    const items = Array.isArray(src) ? src : (src instanceof Map || src instanceof Set ? Array.from(src.values()) : Object.values(src));
+    for (const it of items) {
+      if (!it) continue;
+      const url = typeof it === 'string' ? it : (it.url || it.path || it.src || '');
+      const name = typeof it === 'string' ? url.split('/').pop() : (it.name || it.file || url.split('/').pop() || '');
+      if (/\.(glb|gltf)(\?|$)/i.test(url || name) && /transport|dragon|horse|plane|mount|vehicle/i.test(`${url} ${name}`)) {
+        addCatalogEntry({ name, url: url || `./assets/transport/${name}`, confirmed: true });
+      }
+    }
+  }
+
+  let discoveryRunning = false;
+  async function discoverTransportAssets() {
+    if (discoveryRunning) return catalog;
+    discoveryRunning = true;
+    try {
+      scanImportedGLBs();
+
+      // 1. Scan via GitHub API if repo is configured
+      const owner = APP.repo?.owner || localStorage.getItem('GH_OWNER') || '';
+      const repo = APP.repo?.name || localStorage.getItem('GH_REPO') || '';
+      const branch = APP.repo?.branch || localStorage.getItem('GH_BRANCH') || 'main';
+      const pat = APP.repo?.pat || localStorage.getItem('GH_PAT') || '';
+      let foundConfirmed = false;
+
+      if (owner && repo) {
+        try {
+          const headers = { 'Accept': 'application/vnd.github+json' };
+          if (pat) headers['Authorization'] = 'Bearer ' + pat;
+          const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/assets/transport?ref=${encodeURIComponent(branch)}`, { headers });
+          if (res.ok) {
+            const list = await res.json();
+            if (Array.isArray(list)) {
+              const glbs = list.filter(f => f?.type === 'file' && /\.(glb|gltf)$/i.test(f.name));
+              if (glbs.length) {
+                foundConfirmed = true;
+                for (let i = catalog.length - 1; i >= 0; i--) if (!catalog[i].confirmed) catalog.splice(i, 1);
+                for (const f of glbs) {
+                  addCatalogEntry({ name: f.name, url: `./assets/transport/${f.name}`, confirmed: true });
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 2. Probe standard local paths if GitHub scan didn't already confirm
+      if (!foundConfirmed) {
+        const probeUrls = [
+          './assets/transport/dragon.glb',
+          './assets/transport/horse.glb',
+          './assets/transport/plane.glb'
+        ];
+        let anyHeadOk = false;
+        await Promise.all(probeUrls.map(async (u) => {
+          try {
+            const r = await fetch(u, { method: 'HEAD' });
+            if (r.ok) {
+              anyHeadOk = true;
+              addCatalogEntry({ name: u.split('/').pop(), url: u, confirmed: true });
+            }
+          } catch (_) {}
+        }));
+        if (anyHeadOk) {
+          for (let i = catalog.length - 1; i >= 0; i--) if (!catalog[i].confirmed) catalog.splice(i, 1);
+        }
+      }
+
+      if (catalog.length) ST.selectedModelIdx = clamp(ST.selectedModelIdx, 0, catalog.length - 1);
+    } finally {
+      discoveryRunning = false;
+      refreshAllUI();
+    }
+    return catalog;
+  }
+
+  // ====================================================================
+  // 2. SPAWN, ANIMATION BLENDING & MOUNT / DISMOUNT SYSTEM
+  // ====================================================================
+  function getActiveMount() {
+    if (!ST.mountedId) return null;
+    return spawnedMounts.find(m => m.id === ST.mountedId && m.group?.parent) || null;
+  }
+
+  function findNearestMount(maxDist = Infinity) {
+    const { hp } = getHeadPose();
+    let best = null, bestD = maxDist;
+    for (let i = spawnedMounts.length - 1; i >= 0; i--) {
+      const m = spawnedMounts[i];
+      if (!m?.group?.parent) { spawnedMounts.splice(i, 1); continue; }
+      const d = m.group.position.distanceTo(hp);
+      if (d < bestD) { bestD = d; best = m; }
+    }
+    return best ? { mount: best, dist: bestD } : null;
+  }
+
+  function pickAnimationClips(clips) {
+    const res = { idle: null, move: null };
+    if (!Array.isArray(clips) || !clips.length) return res;
+    for (const c of clips) {
+      const nm = String(c.name || '').toLowerCase();
+      if (!res.idle && /(idle|stand|breath|hover|rest|wait)/.test(nm)) res.idle = c;
+      if (!res.move && /(fly|flap|glide|soar|run|gallop|trot|walk|drive|boost|swim|move)/.test(nm)) res.move = c;
+    }
+    if (!res.idle) res.idle = clips[0];
+    if (!res.move) res.move = clips[1] || clips[0];
+    return res;
+  }
+
+  function setMountClipState(mount, moving) {
+    if (!mount?.mixer || !mount.clips?.length) return;
+    const targetClip = moving ? (mount.moveClip || mount.idleClip) : (mount.idleClip || mount.moveClip);
+    if (!targetClip || mount.currentClip === targetClip) return;
+    const nextAction = mount.mixer.clipAction(targetClip);
+    nextAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+    if (mount.currentAction && mount.currentAction !== nextAction) {
+      mount.currentAction.crossFadeTo(nextAction, 0.28, true);
+    }
+    mount.currentAction = nextAction;
+    mount.currentClip = targetClip;
+  }
+
+  let mountIdCounter = 1;
+  async function spawnMount(entryOrQuery = null) {
+    if (ST.loadingModel) return null;
+    let spec = null;
+    if (typeof entryOrQuery === 'string' && entryOrQuery.trim()) {
+      const q = entryOrQuery.toLowerCase().trim();
+      spec = catalog.find(c => c.cleanName.includes(q) || c.name.toLowerCase().includes(q));
+      if (!spec) spec = { name: entryOrQuery, cleanName: q, url: `./assets/transport/${q.replace(/\s+/g, '_')}.glb`, kind: inferMountKind(q), seatY: 1.05, seatZ: 0.0 };
+    } else if (entryOrQuery && typeof entryOrQuery === 'object') {
+      spec = entryOrQuery;
+    } else {
+      spec = catalog[ST.selectedModelIdx % Math.max(1, catalog.length)] || FALLBACK_PROBES[0];
+    }
+
+    const loader = APP.gltfLoader;
+    if (!loader) {
+      APP.ui?.toast?.('GLTFLoader is not ready yet.', 2200);
+      return null;
+    }
+
+    ST.loadingModel = true;
+    ST.statusNote = `Loading ${spec.name}...`;
+    refreshAllUI();
+
+    return new Promise((resolve) => {
+      loader.load(
+        spec.url,
+        (gltf) => {
+          ST.loadingModel = false;
+          const modelRoot = gltf.scene || gltf.scenes?.[0];
+          if (!modelRoot) {
+            ST.statusNote = 'Empty GLB scene';
+            APP.ui?.toast?.(`Model "${spec.name}" has no scene.`, 2200);
+            refreshAllUI();
+            resolve(null);
+            return;
+          }
+
+          const mountGroup = new THREE.Group();
+          const visualGroup = new THREE.Group();
+          mountGroup.name = `Transport_${spec.cleanName}_${mountIdCounter}`;
+          mountGroup.add(visualGroup);
+          visualGroup.add(modelRoot);
+
+          // Normalize scale to ~2.8m riding size and ground bottom at y = 0
+          modelRoot.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(modelRoot);
+          const size = new V3();
+          const center = new V3();
+          box.getSize(size);
+          const maxSpan = Math.max(size.x, size.y, size.z, 0.01);
+          const targetSpan = spec.kind === 'ground' ? 2.45 : 3.0;
+          const normScale = clamp(targetSpan / maxSpan, 0.02, 40.0);
+          modelRoot.scale.multiplyScalar(normScale);
+          modelRoot.updateMatrixWorld(true);
+
+          box.setFromObject(modelRoot);
+          box.getSize(size);
+          box.getCenter(center);
+          modelRoot.position.x -= center.x;
+          modelRoot.position.z -= center.z;
+          modelRoot.position.y -= box.min.y;
+          modelRoot.updateMatrixWorld(true);
+
+          // Compute saddle/seat anchor from normalized bounding box
+          const seatY = clamp(size.y * (spec.kind === 'ground' ? 0.68 : 0.60), 0.55, 2.1);
+          const seatZ = 0.0;
+
+          // Place in front of user on the floor
+          const { hp, hf } = getHeadPose();
+          const flat = new V3(hf.x, 0, hf.z);
+          if (flat.lengthSq() < 1e-4) flat.set(0, 0, -1);
+          flat.normalize();
+          const spawnPos = hp.clone().addScaledVector(flat, 2.6);
+          spawnPos.y = getFloorY(spawnPos.x, spawnPos.z);
+          mountGroup.position.copy(spawnPos);
+          mountGroup.rotation.y = Math.atan2(flat.x, flat.z);
+          mountGroup.updateMatrixWorld(true);
+
+          let mixer = null, idleClip = null, moveClip = null, currentAction = null, currentClip = null;
+          const clips = gltf.animations || [];
+          if (clips.length) {
+            mixer = new THREE.AnimationMixer(modelRoot);
+            const picked = pickAnimationClips(clips);
+            idleClip = picked.idle;
+            moveClip = picked.move;
+            if (idleClip) {
+              currentAction = mixer.clipAction(idleClip);
+              currentAction.reset().play();
+              currentClip = idleClip;
+            }
+          }
+
+          let ent = null;
+          if (typeof APP.registerEntity === 'function') {
+            ent = APP.registerEntity(mountGroup, {
+              name: spec.name,
+              category: 'vehicle',
+              grabbable: true,
+              holdable: false,
+              hasGravity: false,
+              physics: { enabled: false, gravity: false }
+            });
+          } else {
+            scene.add(mountGroup);
+            ent = { group: mountGroup, name: spec.name, category: 'vehicle', meta: {} };
+          }
+          ent.meta = ent.meta || {};
+          ent.meta.isStatic = false;
+          ent.meta.defaultGravity = false;
+          ent.meta.defaultPhysicsEnabled = false;
+          ent.meta.clips = clips;
+          ent.meta.mixer = mixer;
+          ent.meta.activeClipIdx = 0;
+
+          const mountObj = {
+            id: 'mount_' + (mountIdCounter++),
+            name: spec.name,
+            cleanName: spec.cleanName,
+            kind: spec.kind,
+            group: mountGroup,
+            visualGroup,
+            ent,
+            mixer,
+            clips,
+            idleClip,
+            moveClip,
+            currentAction,
+            currentClip,
+            seatY,
+            seatZ,
+            vel: new V3(),
+            vy: 0,
+            yawRate: 0,
+            bankRoll: 0,
+            pitchTilt: 0,
+            grounded: true
+          };
+          ent.meta.transportMount = mountObj;
+          spawnedMounts.push(mountObj);
+
+          ST.statusNote = `Spawned ${spec.name}`;
+          APP.ui?.toast?.(`🐉 Spawned ${spec.name}! Walk near it and press Mount.`, 2400);
+          refreshAllUI();
+          resolve(mountObj);
+        },
+        undefined,
+        (err) => {
+          ST.loadingModel = false;
+          ST.statusNote = `Not found: ${spec.url.split('/').pop()}`;
+          console.warn('[Transport] GLB load failed:', spec.url, err);
+          APP.ui?.toast?.(`Could not load ${spec.url}`, 2500);
+          refreshAllUI();
+          resolve(null);
+        }
+      );
+    });
+  }
+
+  function syncRigToMountSeat(mount, prevHeadWorld = null) {
+    const rig = ensureXRRig();
+    if (!rig || !mount?.group) return;
+    mount.group.updateMatrixWorld(true);
+    const seatLocal = new V3(0, mount.seatY + ST.seatHeightOffset, mount.seatZ + ST.seatForwardOffset);
+    const seatWorld = mount.group.localToWorld(seatLocal.clone());
+
+    const cam = APP.camera;
+    const camLocal = cam ? cam.position.clone() : new V3(0, 1.55, 0);
+    // Desired eye position: comfortably seated ~0.72m above saddle point
+    const targetEyeWorld = new V3(seatWorld.x, seatWorld.y + 0.72, seatWorld.z);
+
+    if (APP.xrMode === 'none' && APP.controls) {
+      // Desktop OrbitControls: keep camera riding smoothly around seat
+      const prevRigPos = rig.position.clone();
+      rig.position.set(seatWorld.x, seatWorld.y - 0.85, seatWorld.z);
+      const delta = rig.position.clone().sub(prevRigPos);
+      if (prevHeadWorld) translateDesktopOrbitTarget(delta);
+      else APP.controls.target.copy(seatWorld).add(new V3(0, 0.35, 0));
+      rig.updateMatrixWorld(true);
+      return;
+    }
+
+    // WebXR: shift rig so camera world position lands directly over saddle
+    const rotCam = camLocal.clone().applyAxisAngle(UP, rig.rotation.y);
+    rig.position.set(
+      targetEyeWorld.x - rotCam.x,
+      targetEyeWorld.y - rotCam.y,
+      targetEyeWorld.z - rotCam.z
+    );
+    rig.updateMatrixWorld(true);
+  }
+
+  function mountVehicle(targetMount = null) {
+    let m = targetMount;
+    if (!m) {
+      const near = findNearestMount(MOUNT_RADIUS);
+      if (near) m = near.mount;
+      else {
+        const any = findNearestMount(Infinity);
+        if (any) {
+          APP.ui?.toast?.(`Move closer to ${any.mount.name} (${any.dist.toFixed(1)}m / max ${MOUNT_RADIUS}m) or click Summon.`, 2400);
+          return false;
+        }
+        APP.ui?.toast?.('Spawn a mount first from Transport!', 2000);
+        return false;
+      }
+    }
+
+    if (ST.flyMode) ST.flyMode = false;
+    ST.mountedId = m.id;
+    ST.mountAirMode = m.kind !== 'ground';
+    if (m.ent) {
+      m.ent.isHeld = false;
+      m.ent.heldBy = null;
+      m.ent.grabbable = false;
+    }
+
+    const rig = ensureXRRig();
+    if (rig) {
+      // Align rig heading toward mount heading on mount
+      const camYaw = APP.camera ? APP.camera.rotation.y : 0;
+      rig.rotation.y = m.group.rotation.y - camYaw + Math.PI;
+    }
+    syncRigToMountSeat(m, null);
+    updateMovementControlFlag();
+    APP.ui?.toast?.(`🏇 Mounted ${m.name}! Joysticks steer · Right Grip = Up · Left Grip = Down`, 2800);
+    refreshAllUI();
+    return true;
+  }
+
+  function dismountVehicle() {
+    const m = getActiveMount();
+    ST.mountedId = null;
+    if (m) {
+      m.vel.set(0, 0, 0);
+      m.vy = 0;
+      m.yawRate = 0;
+      m.bankRoll = 0;
+      m.pitchTilt = 0;
+      if (m.visualGroup) { m.visualGroup.rotation.set(0, 0, 0); }
+      if (m.ent) m.ent.grabbable = true;
+      setMountClipState(m, false);
+
+      const rig = ensureXRRig();
+      if (rig) {
+        const side = new V3(1.4, 0, 0).applyAxisAngle(UP, m.group.rotation.y);
+        const exitPos = m.group.position.clone().add(side);
+        const fy = getFloorY(exitPos.x, exitPos.z);
+        const prevRig = rig.position.clone();
+        rig.position.set(exitPos.x, fy, exitPos.z);
+        rig.rotation.x = 0;
+        rig.rotation.z = 0;
+        rig.updateMatrixWorld(true);
+        translateDesktopOrbitTarget(rig.position.clone().sub(prevRig));
+      }
+      APP.ui?.toast?.(`Dismounted ${m.name}.`, 1600);
+    }
+    updateMovementControlFlag();
+    refreshAllUI();
+  }
+
+  function flipActiveOrNearestMount() {
+    const m = getActiveMount() || findNearestMount(Infinity)?.mount;
+    if (!m?.group) return;
+    m.group.rotation.y += Math.PI;
+    m.group.updateMatrixWorld(true);
+    APP.ui?.toast?.(`Flipped ${m.name} 180°`, 1400);
+  }
+
+  function summonNearestMount() {
+    const m = getActiveMount() || findNearestMount(Infinity)?.mount;
+    if (!m?.group) return APP.ui?.toast?.('No spawned mount yet. Click Spawn!', 1800);
+    if (ST.mountedId === m.id) dismountVehicle();
+    const { hp, hf } = getHeadPose();
+    const flat = new V3(hf.x, 0, hf.z);
+    if (flat.lengthSq() < 1e-4) flat.set(0, 0, -1);
+    flat.normalize();
+    const p = hp.clone().addScaledVector(flat, 2.3);
+    p.y = getFloorY(p.x, p.z);
+    m.group.position.copy(p);
+    m.group.rotation.y = Math.atan2(flat.x, flat.z);
+    m.vel.set(0, 0, 0);
+    m.vy = 0;
+    refreshAllUI();
+  }
+
+  // ====================================================================
+  // 3. FREE FLIGHT & MOUNT STEERING ENGINE (Per-Frame Update)
+  // ====================================================================
+  const flyVel = new V3();
+  const _fwd = new V3(), _right = new V3(), _desiredVel = new V3(), _tmpMove = new V3();
+  let prevRightGripMount = false;
+
+  function updateMovementControlFlag() {
+    const activeMount = getActiveMount();
+    if (ST.mountedId && !activeMount) ST.mountedId = null;
+    transportApi.isControllingMovement = !!(ST.flyMode || activeMount);
+  }
+
+  function stepFreeFlight(dt) {
+    const rig = ensureXRRig();
+    if (!rig) return;
+    const hands = APP.hands || {};
+    const lHand = hands.left, rHand = hands.right;
+    const lAx = getHandAxes(lHand), rAx = getHandAxes(rHand);
+    const kb = getKeyboardInput();
+
+    const rGrip = !dragTarget && isGripPressed(rHand);
+    const lGrip = !dragTarget && isGripPressed(lHand);
+
+    // Left joystick + keyboard W/A/S/D for horizontal movement along head direction
+    const fwdIn = clamp(-lAx.y + kb.fwd, -1, 1);
+    const strafeIn = clamp(lAx.x + kb.strafe, -1, 1);
+
+    // Right grip = UP, Left grip = DOWN (plus right joystick Y as backup and keyboard Space/E/Shift/Q)
+    let upIn = 0;
+    if (rGrip) upIn += 1;
+    if (lGrip) upIn -= 1;
+    if (upIn === 0 && Math.abs(rAx.y) > 0.16) upIn = -rAx.y;
+    upIn = clamp(upIn + kb.upDown, -1, 1);
+
+    // Right joystick X = smooth yaw rotation around user's head position
+    const yawIn = rAx.x;
+    if (Math.abs(yawIn) > 0) {
+      const yawDelta = -yawIn * 2.0 * dt;
+      const { hp } = getHeadPose();
+      const dx = rig.position.x - hp.x, dz = rig.position.z - hp.z;
+      const c = Math.cos(yawDelta), s = Math.sin(yawDelta);
+      rig.position.x = hp.x + (dx * c + dz * s);
+      rig.position.z = hp.z + (-dx * s + dz * c);
+      rig.rotation.y += yawDelta;
+    }
+
+    const { hf } = getHeadPose();
+    _fwd.set(hf.x, 0, hf.z);
+    if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, -1);
+    _fwd.normalize();
+    _right.crossVectors(_fwd, UP).normalize();
+
+    _desiredVel.set(0, 0, 0)
+      .addScaledVector(_fwd, fwdIn * ST.flySpeed)
+      .addScaledVector(_right, strafeIn * ST.flySpeed);
+    _desiredVel.y = upIn * ST.flySpeed * 0.88;
+
+    const k = 1 - Math.exp(-7.5 * dt);
+    flyVel.lerp(_desiredVel, k);
+
+    if (flyVel.lengthSq() > 1e-6) {
+      _tmpMove.copy(flyVel).multiplyScalar(dt);
+      const prevRig = rig.position.clone();
+      rig.position.add(_tmpMove);
+      const fy = getFloorY(rig.position.x, rig.position.z);
+      if (rig.position.y < fy) {
+        rig.position.y = fy;
+        if (flyVel.y < 0) flyVel.y = 0;
+      }
+      translateDesktopOrbitTarget(rig.position.clone().sub(prevRig));
+    }
+    rig.updateMatrixWorld(true);
+  }
+
+  function stepMountedControl(dt, mount) {
+    const rig = ensureXRRig();
+    if (!rig || !mount?.group) return;
+    const hands = APP.hands || {};
+    const lHand = hands.left, rHand = hands.right;
+    const lAx = getHandAxes(lHand), rAx = getHandAxes(rHand);
+    const kb = getKeyboardInput();
+
+    const rGrip = !dragTarget && isGripPressed(rHand);
+    const lGrip = !dragTarget && isGripPressed(lHand);
+
+    // Steering inputs: Left stick Y / W-S = forward/back, Left stick X + Right stick X + A/D = turn/strafe
+    const fwdIn = clamp(-lAx.y + kb.fwd, -1, 1);
+    const turnIn = clamp(-(rAx.x + lAx.x * 0.65) - kb.strafe * 0.85, -1, 1);
+
+    let climbIn = 0;
+    if (ST.mountAirMode) {
+      if (rGrip) climbIn += 1;
+      if (lGrip) climbIn -= 1;
+      if (climbIn === 0 && Math.abs(rAx.y) > 0.16) climbIn = -rAx.y;
+      climbIn = clamp(climbIn + kb.upDown, -1, 1);
+    } else {
+      const wantJump = (rGrip && !prevRightGripMount) || keysDown.has('Space');
+      if (wantJump && mount.grounded) {
+        mount.vy = 5.6;
+        mount.grounded = false;
+      }
+    }
+    prevRightGripMount = rGrip;
+
+    // Smooth yaw turn + banking roll
+    const targetYawRate = turnIn * 1.75;
+    mount.yawRate = THREE.MathUtils.lerp(mount.yawRate, targetYawRate, 1 - Math.exp(-8.0 * dt));
+    const dYaw = mount.yawRate * dt;
+    if (Math.abs(dYaw) > 1e-5) {
+      mount.group.rotation.y += dYaw;
+      rig.rotation.y += dYaw;
+    }
+
+    // Forward direction (+Z local of mount.group)
+    _fwd.set(Math.sin(mount.group.rotation.y), 0, Math.cos(mount.group.rotation.y)).normalize();
+    _desiredVel.copy(_fwd).multiplyScalar(fwdIn * ST.mountSpeed);
+
+    if (ST.mountAirMode) {
+      _desiredVel.y = climbIn * ST.mountSpeed * 0.78;
+      mount.vel.lerp(_desiredVel, 1 - Math.exp(-5.5 * dt));
+      mount.group.position.addScaledVector(mount.vel, dt);
+      const fy = getFloorY(mount.group.position.x, mount.group.position.z);
+      if (mount.group.position.y < fy) {
+        mount.group.position.y = fy;
+        if (mount.vel.y < 0) mount.vel.y = 0;
+      }
+      mount.grounded = mount.group.position.y <= fy + 0.05;
+    } else {
+      mount.vel.x = THREE.MathUtils.lerp(mount.vel.x, _desiredVel.x, 1 - Math.exp(-7.0 * dt));
+      mount.vel.z = THREE.MathUtils.lerp(mount.vel.z, _desiredVel.z, 1 - Math.exp(-7.0 * dt));
+      mount.group.position.x += mount.vel.x * dt;
+      mount.group.position.z += mount.vel.z * dt;
+      const fy = getFloorY(mount.group.position.x, mount.group.position.z);
+      mount.vy -= 14.5 * dt;
+      mount.group.position.y += mount.vy * dt;
+      if (mount.group.position.y <= fy) {
+        mount.group.position.y = fy;
+        mount.vy = 0;
+        mount.grounded = true;
+      }
+    }
+
+    // Visual banking & pitch tilt on child visualGroup (keeps rider level & comfortable!)
+    const horizSpeed = Math.hypot(mount.vel.x, mount.vel.z);
+    const targetBank = clamp(-mount.yawRate * 0.28 * clamp(horizSpeed / 3.5, 0.2, 1.0), -0.45, 0.45);
+    const targetPitch = ST.mountAirMode
+      ? clamp(-mount.vel.y * 0.065, -0.42, 0.42)
+      : clamp(-mount.vy * 0.035, -0.25, 0.25);
+    mount.bankRoll = THREE.MathUtils.lerp(mount.bankRoll, targetBank, 1 - Math.exp(-6.5 * dt));
+    mount.pitchTilt = THREE.MathUtils.lerp(mount.pitchTilt, targetPitch, 1 - Math.exp(-6.5 * dt));
+    if (mount.visualGroup) {
+      mount.visualGroup.rotation.z = mount.bankRoll;
+      mount.visualGroup.rotation.x = mount.pitchTilt;
+    }
+
+    // Switch idle vs move animation clip automatically
+    const isMoving = horizSpeed > 0.35 || (ST.mountAirMode && Math.abs(mount.vel.y) > 0.35);
+    setMountClipState(mount, isMoving);
+
+    syncRigToMountSeat(mount, _headPos);
+  }
+
+  // ====================================================================
+  // 4. DESKTOP 2D FLOATING PANEL + WEBXR 3D MINI TOOLBAR (renderOrder 980)
+  // ====================================================================
+  let panel2D = null;
+  function ensure2DPanel() {
+    if (panel2D) return panel2D;
+    panel2D = document.createElement('div');
+    panel2D.id = 'nxr-transport-2d';
+    panel2D.style.cssText = 'position:fixed;top:64px;left:325px;width:335px;max-height:calc(100vh - 180px);overflow-y:auto;z-index:25;display:none;flex-direction:column;gap:8px;padding:12px;border-radius:16px;background:rgba(7,17,30,0.94);border:1.5px solid #38bdf8;color:#e2e8f0;font-family:system-ui,sans-serif;box-shadow:0 12px 36px rgba(0,0,0,0.55);';
+    document.body.appendChild(panel2D);
+    return panel2D;
+  }
+
+  function render2DPanel() {
+    const el = ensure2DPanel();
+    if (!ST.uiOpen || APP.xrMode !== 'none') { el.style.display = 'none'; return; }
+    el.style.display = 'flex';
+    el.innerHTML = '';
+
+    const hdr = document.createElement('div');
+    hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,0.12);padding-bottom:6px;';
+    hdr.innerHTML = '<strong style="color:#38bdf8;font-size:14px;">🚀 Transport & Flight</strong>';
+    const hdrBtns = document.createElement('div'); hdrBtns.style.cssText = 'display:flex;gap:5px;';
+    const rstB = document.createElement('button'); rstB.className = 'btn danger icon-btn'; rstB.textContent = 'Reset';
+    rstB.onclick = () => transportApi.reset();
+    const clsB = document.createElement('button'); clsB.className = 'btn icon-btn'; clsB.textContent = '✕';
+    clsB.onclick = () => toggleUI(false);
+    hdrBtns.append(rstB, clsB); hdr.appendChild(hdrBtns); el.appendChild(hdr);
+
+    const add2DSlider = (label, val, min, max, step, fmt, fn) => {
+      const wrap = document.createElement('label');
+      wrap.style.cssText = 'display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:#bae6fd;';
+      const top = document.createElement('div'); top.style.cssText = 'display:flex;justify-content:space-between;';
+      const valEl = document.createElement('span'); valEl.style.color = '#38bdf8'; valEl.textContent = fmt(val);
+      top.innerHTML = `<span>${label}</span>`; top.appendChild(valEl);
+      const inp = document.createElement('input'); inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step; inp.value = val;
+      inp.oninput = () => { const v = parseFloat(inp.value); fn(v); valEl.textContent = fmt(v); };
+      wrap.append(top, inp);
+      return wrap;
+    };
+
+    // Section 1: Walking & Free Flight
+    const sec1 = document.createElement('div');
+    sec1.style.cssText = 'display:flex;flex-direction:column;gap:7px;padding:9px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(56,189,248,0.28);';
+    sec1.appendChild(add2DSlider('🚶 Walking Speed', ST.walkSpeed, 0.5, 12.0, 0.25, v => `${v.toFixed(2)} m/s`, v => { ST.walkSpeed = v; APP.walkSpeed = v; }));
+
+    const flyRow = document.createElement('div'); flyRow.style.cssText = 'display:flex;gap:6px;align-items:center;';
+    const flyBtn = document.createElement('button');
+    flyBtn.className = 'btn' + (ST.flyMode ? ' active' : '');
+    flyBtn.style.cssText = 'flex:1;justify-content:center;font-weight:700;';
+    flyBtn.textContent = ST.flyMode ? '✈️ Free Flight: ON' : '✈️ Free Flight: OFF';
+    flyBtn.onclick = () => setFlyMode(!ST.flyMode);
+    flyRow.appendChild(flyBtn);
+    sec1.appendChild(flyRow);
+    sec1.appendChild(add2DSlider('✈️ Flight Speed', ST.flySpeed, 1.0, 25.0, 0.5, v => `${v.toFixed(1)} m/s`, v => { ST.flySpeed = v; }));
+
+    const flyHint = document.createElement('div');
+    flyHint.style.cssText = 'font-size:10.5px;color:#94a3b8;line-height:1.35;';
+    flyHint.textContent = 'VR: R-Grip = Fly Up | L-Grip = Down · Desktop: WASD + Space/E (Up) + Shift/Q (Down)';
+    sec1.appendChild(flyHint);
+    el.appendChild(sec1);
+
+    // Section 2: Mounts & Vehicles (assets/transport/)
+    const sec2 = document.createElement('div');
+    sec2.style.cssText = 'display:flex;flex-direction:column;gap:7px;padding:9px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(56,189,248,0.28);';
+
+    const mHdr = document.createElement('div');
+    mHdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#7dd3fc;';
+    mHdr.innerHTML = '<span>🐉 Mounts (assets/transport/)</span>';
+    const refBtn = document.createElement('button'); refBtn.className = 'btn icon-btn'; refBtn.textContent = '↻ Scan';
+    refBtn.onclick = () => discoverTransportAssets();
+    mHdr.appendChild(refBtn); sec2.appendChild(mHdr);
+
+    const chips = document.createElement('div'); chips.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;';
+    catalog.forEach((item, idx) => {
+      const b = document.createElement('button');
+      b.className = 'btn icon-btn' + (ST.selectedModelIdx === idx ? ' active-blue' : '');
+      b.textContent = (item.kind === 'ground' ? '🐎 ' : '🐉 ') + item.name + (item.confirmed ? '' : ' *');
+      b.onclick = () => { ST.selectedModelIdx = idx; refreshAllUI(); };
+      chips.appendChild(b);
+    });
+    sec2.appendChild(chips);
+
+    const spRow = document.createElement('div'); spRow.style.cssText = 'display:flex;gap:5px;';
+    const spBtn = document.createElement('button');
+    spBtn.className = 'btn active-blue'; spBtn.style.cssText = 'flex:1;justify-content:center;';
+    spBtn.textContent = ST.loadingModel ? 'Loading...' : `✨ Spawn ${catalog[ST.selectedModelIdx]?.name || 'Mount'}`;
+    spBtn.onclick = () => spawnMount();
+    const sumBtn = document.createElement('button'); sumBtn.className = 'btn icon-btn'; sumBtn.textContent = '📍 Bring';
+    sumBtn.onclick = () => summonNearestMount();
+    const flpBtn = document.createElement('button'); flpBtn.className = 'btn icon-btn'; flpBtn.textContent = '🔄 Flip';
+    flpBtn.onclick = () => flipActiveOrNearestMount();
+    spRow.append(spBtn, sumBtn, flpBtn); sec2.appendChild(spRow);
+
+    const activeMount = getActiveMount();
+    const nearInfo = findNearestMount(MOUNT_RADIUS);
+    const statusBar = document.createElement('div');
+    statusBar.style.cssText = 'font-size:11px;padding:5px 8px;border-radius:7px;background:rgba(0,0,0,0.32);color:' + (activeMount || nearInfo ? '#6ee7b7' : '#94a3b8') + ';';
+    if (activeMount) statusBar.textContent = `Riding: ${activeMount.name} (${ST.mountAirMode ? 'Air Flight' : 'Ground'})`;
+    else if (nearInfo) statusBar.textContent = `Ready to Mount: ${nearInfo.mount.name} (${nearInfo.dist.toFixed(1)}m)`;
+    else statusBar.textContent = ST.statusNote || (spawnedMounts.length ? 'Walk within 3.2m of a mount to ride' : 'Spawn a mount to ride');
+    sec2.appendChild(statusBar);
+
+    const mRow = document.createElement('div'); mRow.style.cssText = 'display:flex;gap:5px;';
+    const rideBtn = document.createElement('button');
+    rideBtn.className = 'btn' + (activeMount ? ' danger' : (nearInfo ? ' active' : ''));
+    rideBtn.style.cssText = 'flex:1;justify-content:center;font-weight:700;';
+    rideBtn.textContent = activeMount ? '⬇️ Dismount' : '🐉 Mount / Ride';
+    rideBtn.onclick = () => activeMount ? dismountVehicle() : mountVehicle();
+    const modeBtn = document.createElement('button');
+    modeBtn.className = 'btn icon-btn' + (ST.mountAirMode ? ' active-blue' : '');
+    modeBtn.textContent = ST.mountAirMode ? '🪽 Air' : '🐎 Ground';
+    modeBtn.onclick = () => { ST.mountAirMode = !ST.mountAirMode; refreshAllUI(); };
+    mRow.append(rideBtn, modeBtn); sec2.appendChild(mRow);
+
+    sec2.appendChild(add2DSlider('🏇 Mount Speed', ST.mountSpeed, 2.0, 28.0, 0.5, v => `${v.toFixed(1)} m/s`, v => { ST.mountSpeed = v; }));
+    sec2.appendChild(add2DSlider('💺 Seat Height Offset', ST.seatHeightOffset, -0.6, 1.2, 0.05, v => `${v >= 0 ? '+' : ''}${v.toFixed(2)} m`, v => { ST.seatHeightOffset = v; }));
+
+    el.appendChild(sec2);
+  }
+
+  // WebXR 3D Spatial Mini Toolbar (renderOrder: 980)
+  const uiGrp = new THREE.Group();
+  uiGrp.visible = false;
+  uiGrp.userData.skipRealism = true;
+  uiRoot.add(uiGrp);
+
+  const UI_W = 0.64, UI_H = 0.52, CW = 896, CH = 728;
+  const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH;
+  const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(UI_W, UI_H),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide })
+  );
+  screen.renderOrder = 980;
+  uiGrp.add(screen);
+
+  const dragBar = new THREE.Mesh(
+    new THREE.BoxGeometry(UI_W * 0.56, 0.028, 0.018),
+    new THREE.MeshStandardMaterial({ color: 0x0f2942, emissive: 0x38bdf8, emissiveIntensity: 0.78, roughness: 0.3, depthTest: false })
+  );
+  dragBar.position.set(0, -UI_H * 0.5 - 0.020, 0.006);
+  dragBar.renderOrder = 981;
+  uiGrp.add(dragBar);
+
+  const cursor = new THREE.Mesh(
+    new THREE.RingGeometry(0.006, 0.011, 18),
+    new THREE.MeshBasicMaterial({ color: 0x7ef7d4, side: THREE.DoubleSide, transparent: true, opacity: 0.92, depthTest: false })
+  );
+  cursor.visible = false;
+  cursor.renderOrder = 999;
+  uiGrp.add(cursor);
+
+  const zones = [], sliders = [];
+  let activeSlider = null, dragTarget = null, lastRedrawMs = 0, lastClickMs = 0;
+
+  function rRect(x, y, w, h, r, fill, stroke, lw = 2) {
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+    else ctx.rect(x, y, w, h);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+  }
+  function txt(s, x, y, align = 'center', maxW = null) {
+    const str = String(s || '');
+    ctx.direction = /[\u0600-\u06FF]/.test(str) ? 'rtl' : 'ltr';
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    if (maxW) ctx.fillText(str, x, y, maxW); else ctx.fillText(str, x, y);
+  }
+  function addBtn(id, x, y, w, h, label, active, fn, accent = '#38bdf8') {
+    rRect(x, y, w, h, 12, active ? '#075985' : '#0b2238', active ? accent : 'rgba(56,189,248,0.42)', active ? 3.0 : 1.6);
+    ctx.fillStyle = active ? '#ffffff' : '#e2e8f0';
+    ctx.font = 'bold 17px system-ui,sans-serif';
+    txt(label, x + w * 0.5, y + h * 0.5, 'center', w - 12);
+    zones.push({ id, u0: x / CW, u1: (x + w) / CW, v0: 1 - (y + h) / CH, v1: 1 - y / CH, fn });
+  }
+  function addSlider(id, x, y, w, h, label, val, min, max, fmt, onChange) {
+    ctx.fillStyle = '#bae6fd'; ctx.font = 'bold 16px system-ui,sans-serif'; txt(label, x, y + 13, 'left');
+    ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 16px system-ui,sans-serif'; txt(fmt(val), x + w, y + 13, 'right');
+    const ty = y + 34, th = 14;
+    rRect(x, ty, w, th, 7, '#061320', '#38bdf8', 1.6);
+    const t = clamp((val - min) / Math.max(1e-5, max - min), 0, 1);
+    rRect(x, ty, Math.max(12, w * t), th, 7, '#38bdf8', null, 0);
+    ctx.beginPath(); ctx.arc(x + w * t, ty + th * 0.5, 10, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    sliders.push({ id, u0: x / CW, u1: (x + w) / CW, v0: 1 - (y + h) / CH, v1: 1 - y / CH, min, max, onChange });
+  }
+
+  function redraw3DUI() {
+    if (!uiGrp.visible) return;
+    zones.length = 0; sliders.length = 0;
+    ctx.clearRect(0, 0, CW, CH);
+    rRect(4, 4, CW - 8, CH - 8, 24, 'rgba(6,16,28,0.96)', '#38bdf8', 3.2);
+
+    ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 24px system-ui,sans-serif';
+    txt('🚀 Transport & Flight Studio', 26, 36, 'left');
+    addBtn('back_tb', 480, 16, 154, 42, '◀ Toolbar', false, () => { toggleUI(false); APP.toolbar?.vrMenu?.show?.(true); }, '#38bdf8');
+    addBtn('rst_all', 646, 16, 156, 42, '🔄 Reset', false, () => transportApi.reset(), '#f59e0b');
+    addBtn('cls_ui',  814, 16, 60,  42, '✕', false, () => toggleUI(false), '#fb7185');
+
+    // Box 1: Walking & Free Flight
+    rRect(20, 72, CW - 40, 232, 16, 'rgba(10,27,46,0.88)', 'rgba(56,189,248,0.34)', 2);
+    const sx = 42, sw = CW - 84;
+    addSlider('walk_spd', sx, 84, sw, 58, '🚶 Walking Speed (Normal Walk)', ST.walkSpeed, 0.5, 12.0, v => `${v.toFixed(2)} m/s`, v => { ST.walkSpeed = v; APP.walkSpeed = v; });
+
+    addBtn('fly_tog', sx, 156, 260, 52, ST.flyMode ? '✈️ Free Flight: ON' : '✈️ Free Flight: OFF', ST.flyMode, () => setFlyMode(!ST.flyMode), '#34d399');
+    ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 15px system-ui,sans-serif';
+    txt('R-Grip: Fly UP  |  L-Grip: Fly DOWN  |  L-Stick: Move', sx + 280, 182, 'left', 520);
+
+    addSlider('fly_spd', sx, 224, sw, 58, '✈️ Flight Speed', ST.flySpeed, 1.0, 25.0, v => `${v.toFixed(1)} m/s`, v => { ST.flySpeed = v; });
+
+    // Box 2: Mounts & Vehicles
+    rRect(20, 318, CW - 40, 390, 16, 'rgba(10,27,46,0.88)', 'rgba(56,189,248,0.34)', 2);
+    const curSpec = catalog[ST.selectedModelIdx % Math.max(1, catalog.length)] || FALLBACK_PROBES[0];
+    addBtn('m_prev', sx, 334, 72, 50, '◀', false, () => { ST.selectedModelIdx = (ST.selectedModelIdx - 1 + catalog.length) % catalog.length; refreshAllUI(); });
+    rRect(sx + 82, 334, 340, 50, 12, '#061320', 'rgba(125,211,252,0.45)', 1.8);
+    ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 18px system-ui,sans-serif';
+    txt(`${curSpec.kind === 'ground' ? '🐎' : '🐉'} ${curSpec.name}`, sx + 252, 359, 'center', 320);
+    addBtn('m_next', sx + 432, 334, 72, 50, '▶', false, () => { ST.selectedModelIdx = (ST.selectedModelIdx + 1) % catalog.length; refreshAllUI(); });
+    addBtn('m_scan', sx + 514, 334, 96, 50, '↻ Scan', false, () => discoverTransportAssets());
+    addBtn('m_spwn', sx + 620, 334, 192, 50, ST.loadingModel ? 'Loading...' : '✨ Spawn', false, () => spawnMount(), '#34d399');
+
+    const activeMount = getActiveMount();
+    const nearInfo = findNearestMount(MOUNT_RADIUS);
+    const statusText = activeMount
+      ? `● Riding: ${activeMount.name} (${ST.mountAirMode ? 'Air' : 'Ground'})`
+      : (nearInfo ? `● Ready to Mount: ${nearInfo.mount.name} (${nearInfo.dist.toFixed(1)}m)` : (ST.statusNote || 'Walk within 3.2m of a spawned mount to ride'));
+
+    rRect(sx, 396, sw, 40, 10, 'rgba(6,19,32,0.85)', activeMount || nearInfo ? '#34d399' : 'rgba(148,163,184,0.35)', 1.5);
+    ctx.fillStyle = activeMount || nearInfo ? '#6ee7b7' : '#cbd5e1';
+    ctx.font = 'bold 16px system-ui,sans-serif';
+    txt(statusText, CW * 0.5, 416, 'center', sw - 20);
+
+    addBtn('m_ride', sx, 448, 300, 56, activeMount ? '⬇️ Dismount' : '🐉 Mount / Ride', !!(activeMount || nearInfo), () => activeMount ? dismountVehicle() : mountVehicle(), activeMount ? '#fb7185' : '#34d399');
+    addBtn('m_mode', sx + 314, 448, 174, 56, ST.mountAirMode ? '🪽 Air Mode' : '🐎 Ground', ST.mountAirMode, () => { ST.mountAirMode = !ST.mountAirMode; refreshAllUI(); });
+    addBtn('m_brng', sx + 502, 448, 152, 56, '📍 Bring', false, () => summonNearestMount());
+    addBtn('m_flip', sx + 668, 448, 144, 56, '🔄 Flip', false, () => flipActiveOrNearestMount());
+
+    addSlider('m_spd', sx, 520, sw, 58, '🏇 Mount Ride / Fly Speed', ST.mountSpeed, 2.0, 28.0, v => `${v.toFixed(1)} m/s`, v => { ST.mountSpeed = v; });
+    addSlider('m_seat', sx, 594, sw, 58, '💺 Saddle Seat Height Offset', ST.seatHeightOffset, -0.6, 1.2, v => `${v >= 0 ? '+' : ''}${v.toFixed(2)} m`, v => { ST.seatHeightOffset = v; });
+
+    ctx.fillStyle = 'rgba(148,197,255,0.75)'; ctx.font = 'bold 14px system-ui,sans-serif';
+    txt('Grab bottom bar to move panel | Right Grip = Climb Up | Left Grip = Descend', CW * 0.5, 686, 'center', sw);
+
+    tex.needsUpdate = true;
+  }
+
+  function refreshAllUI() {
+    redraw3DUI();
+    render2DPanel();
+    APP.toolbar?.syncState?.();
+  }
+
+  function handleBoardHit(uv, isDragOnly = false) {
+    if (!uv) return false;
+    const nowMs = performance.now();
+    for (const s of sliders) {
+      if (uv.x >= s.u0 && uv.x <= s.u1 && uv.y >= s.v0 && uv.y <= s.v1) {
+        const t = clamp((uv.x - s.u0) / Math.max(1e-4, s.u1 - s.u0), 0, 1);
+        s.onChange(s.min + t * (s.max - s.min));
+        if (nowMs - lastRedrawMs > 42) { lastRedrawMs = nowMs; redraw3DUI(); }
+        return true;
+      }
+    }
+    if (!isDragOnly && nowMs - lastClickMs > 200) {
+      for (const z of zones) {
+        if (uv.x >= z.u0 && uv.x <= z.u1 && uv.y >= z.v0 && uv.y <= z.v1) {
+          lastClickMs = nowMs;
+          z.fn();
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  screen.userData.onPoke = (hit, slot) => {
+    if (!uiGrp.visible || !hit?.uv) return;
+    handleBoardHit(hit.uv, false);
+    if (slot) activeSlider = slot.id;
+  };
+  dragBar.userData.onPoke = (hit, slot) => {
+    if (!uiGrp.visible || !slot) return;
+    dragTarget = { slotId: slot.id, dist: hit.distance || 0.85, offset: uiGrp.position.clone().sub(hit.point) };
+  };
+
+  function toggleUI(force) {
+    ST.uiOpen = typeof force === 'boolean' ? force : !ST.uiOpen;
+    const inXR = APP.xrMode !== 'none';
+    if (ST.uiOpen) {
+      if (inXR) {
+        if (APP.toolbar?.vrMenu?.isVisible?.()) APP.toolbar.vrMenu.hide();
+        uiGrp.visible = true;
+        const { hp, hf } = getHeadPose();
+        const flat = new V3(hf.x, 0, hf.z);
+        if (flat.lengthSq() < 1e-4) flat.set(0, 0, -1);
+        flat.normalize();
+        uiGrp.position.copy(hp).addScaledVector(flat, 0.85);
+        uiGrp.position.y = Math.max(0.75, hp.y - 0.08);
+        uiGrp.lookAt(hp.x, uiGrp.position.y, hp.z);
+        APP.pokeTargets?.add(screen);
+        APP.pokeTargets?.add(dragBar);
+      } else {
+        uiGrp.visible = false;
+      }
+      refreshAllUI();
+    } else {
+      uiGrp.visible = false;
+      APP.pokeTargets?.delete(screen);
+      APP.pokeTargets?.delete(dragBar);
+      refreshAllUI();
+    }
+    return ST.uiOpen;
+  }
+
+  const _uiRay = new THREE.Raycaster(), _tmpLoc = new V3(), _lastZ = new Map();
+  _uiRay.far = 4.5;
+  function updateMiniToolbar() {
+    if (!uiGrp.visible) return;
+    cursor.visible = false;
+    const { hp } = getHeadPose();
+    if (dragTarget) {
+      const sl = APP.hands?.[dragTarget.slotId];
+      if (!sl?.active || !(sl.trigger || sl.pinching || sl.gripping)) dragTarget = null;
+      else {
+        const pt = sl.rayOrigin.clone().addScaledVector(sl.rayDir, dragTarget.dist);
+        uiGrp.position.lerp(pt.add(dragTarget.offset), 0.72);
+        uiGrp.lookAt(hp.x, uiGrp.position.y, hp.z);
+      }
+    }
+    for (const hk of ['left', 'right']) {
+      const sl = APP.hands?.[hk]; if (!sl?.active) continue;
+      if (sl.isHand && sl.fingerTips?.index) {
+        _tmpLoc.copy(sl.fingerTips.index);
+        screen.worldToLocal(_tmpLoc);
+        const u = _tmpLoc.x / UI_W + 0.5, v = _tmpLoc.y / UI_H + 0.5, prevZ = _lastZ.get(hk) ?? 1.0;
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && _tmpLoc.z > -0.04 && _tmpLoc.z < 0.08) {
+          cursor.visible = true;
+          cursor.position.set(_tmpLoc.x, _tmpLoc.y, 0.008);
+          if (prevZ > 0.012 && _tmpLoc.z <= 0.012) handleBoardHit({ x: u, y: v }, false);
+          else if (_tmpLoc.z <= 0.015) handleBoardHit({ x: u, y: v }, true);
+        }
+        _lastZ.set(hk, _tmpLoc.z);
+      }
+      if (sl.rayOrigin && sl.rayDir) {
+        _uiRay.set(sl.rayOrigin, sl.rayDir);
+        const hits = _uiRay.intersectObject(screen, false);
+        if (hits.length && hits[0].uv) {
+          _tmpLoc.copy(hits[0].point);
+          screen.worldToLocal(_tmpLoc);
+          cursor.visible = true;
+          cursor.position.set(_tmpLoc.x, _tmpLoc.y, 0.008);
+          if ((sl.trigger || sl.pinching) && (activeSlider === hk || !sl.justTriggered)) handleBoardHit(hits[0].uv, true);
+        }
+      }
+      if (activeSlider === hk && !(sl.trigger || sl.pinching)) activeSlider = null;
+    }
+  }
+
+  function setFlyMode(on) {
+    const next = !!on;
+    if (next && ST.mountedId) dismountVehicle();
+    ST.flyMode = next;
+    if (!next) flyVel.set(0, 0, 0);
+    updateMovementControlFlag();
+    APP.ui?.toast?.(next ? '✈️ Free Flight: ON (Right Grip = Up · Left Grip = Down)' : '✈️ Free Flight: OFF', 2200);
+    refreshAllUI();
+    return next;
+  }
+
+  function setWalkSpeed(spd) {
+    const v = clamp(Number(spd) || DEFAULT_WALK_SPEED, 0.5, 12.0);
+    ST.walkSpeed = v;
+    APP.walkSpeed = v;
+    refreshAllUI();
+    return v;
+  }
+
+  // Track proximity state for live UI feedback when walking near/away from mounts
+  let lastNearFlag = false, uiPollAccum = 0;
+  function update(dt) {
+    const delta = Math.min(0.05, dt || 0.016);
+
+    // Step animation mixers on all spawned mounts
+    if (!APP.chronos?.frozen) {
+      for (const m of spawnedMounts) {
+        if (m.mixer && m.group?.parent) m.mixer.update(delta);
+      }
+    }
+
+    const activeMount = getActiveMount();
+    updateMovementControlFlag();
+
+    if (activeMount) stepMountedControl(delta, activeMount);
+    else if (ST.flyMode) stepFreeFlight(delta);
+
+    if (ST.uiOpen) {
+      uiPollAccum += delta;
+      if (uiPollAccum > 0.25) {
+        uiPollAccum = 0;
+        const nearNow = !!findNearestMount(MOUNT_RADIUS);
+        if (nearNow !== lastNearFlag) { lastNearFlag = nearNow; refreshAllUI(); }
+      }
+    }
+
+    updateMiniToolbar();
+  }
+
+  const unsub = APP.onUpdate ? APP.onUpdate(update) : null;
+  if (!unsub && APP.frameHooks) APP.frameHooks.add(update);
+  const unsubXR = APP.on?.('xr:start', () => {
+    if (panel2D) panel2D.style.display = 'none';
+    if (ST.uiOpen) toggleUI(true);
+  });
+  const unsubXRMode = APP.on?.('xr:mode_switched', () => {
+    if (ST.uiOpen) toggleUI(true);
+  });
+
+  const transportApi = {
+    state: ST,
+    catalog,
+    spawnedMounts,
+    isControllingMovement: false,
+    toggleUI,
+    redrawUI: refreshAllUI,
+    discoverAssets: discoverTransportAssets,
+    setWalkSpeed,
+    setFlyMode,
+    spawnMount,
+    mountVehicle,
+    dismountVehicle,
+    reset() {
+      dismountVehicle();
+      ST.flyMode = false;
+      flyVel.set(0, 0, 0);
+      ST.walkSpeed = DEFAULT_WALK_SPEED;
+      APP.walkSpeed = DEFAULT_WALK_SPEED;
+      ST.seatHeightOffset = 0.0;
+      ST.seatForwardOffset = 0.0;
+      transportApi.isControllingMovement = false;
+      refreshAllUI();
+    }
+  };
+  APP.transport = transportApi;
+
+  discoverTransportAssets();
+
+  APP._inst6Cleanup = function () {
+    transportApi.isControllingMovement = false;
+    ST.flyMode = false;
+    ST.mountedId = null;
+    if (typeof unsub === 'function') unsub(); else APP.frameHooks?.delete(update);
+    try { unsubXR?.(); } catch (_) {}
+    try { unsubXRMode?.(); } catch (_) {}
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', onBlur);
+    if (panel2D?.parentNode) panel2D.parentNode.removeChild(panel2D);
+    APP.pokeTargets?.delete(screen);
+    APP.pokeTargets?.delete(dragBar);
+    for (const m of spawnedMounts) {
+      if (m.ent && APP.removeEntity) try { APP.removeEntity(m.ent, false); } catch (_) {}
+      else if (m.group?.parent) m.group.parent.remove(m.group);
+    }
+    spawnedMounts.length = 0;
+    if (uiRoot.parent) uiRoot.parent.remove(uiRoot);
+    APP.disposeObject3D?.(uiRoot);
+    tex.dispose();
+  };
+})();
+@end
+
+@ability: transport_toggle
+@pin: Transport
+@desc: Open or close the Transport mini-toolbar, toggle Free Flight, adjust walking/flight speed, or spawn/mount/dismount vehicles and creatures (dragon, horse, plane).
+@match: transport | تنقل | fly | طيران | dragon | تنين | horse | حصان | plane | طائرة | speed | سرعة
+@code:
+(function () {
+  const APP = window.APP;
+  const cmd = String(command || '').toLowerCase().trim();
+  const tr = APP?.transport;
+
+  if (!tr) {
+    if (typeof APP?.runAbility === 'function') {
+      APP.runAbility('transport_init', 'initialize transport');
+      let attempts = 0;
+      const retryCommand = () => {
+        const live = window.APP;
+        if (live?.transport) {
+          live.runAbility?.('transport_toggle', command || 'transport');
+        } else if (++attempts < 40) {
+          setTimeout(retryCommand, 100);
+        } else {
+          live?.ui?.toast?.('Transport could not initialize. Check the console for errors.', 2600);
+        }
+      };
+      setTimeout(retryCommand, 100);
+      return { ok: true, pending: true, message: 'Initializing Transport…' };
+    }
+    APP?.ui?.toast?.('Transport ability is not registered yet.');
+    return { ok: false };
+  }
+
+  const wantOff = /\b(off|stop|disable|exit|close|dismount|land)\b|إيقاف|أوقف|انزل|إغلاق|اغلاق/.test(cmd);
+  const wantOn  = /\b(on|start|enable|open)\b|شغل|تشغيل|افتح/.test(cmd);
+
+  if (!cmd || cmd === 'transport' || cmd === 'تنقل' || cmd.includes('open transport') || cmd.includes('close transport')) {
+    const open = tr.toggleUI(wantOff ? false : (wantOn ? true : undefined));
+    APP.ui?.toast?.(open ? '🚀 Transport Studio Opened' : 'Transport Studio Closed', 1600);
+    return { ok: true, message: open ? '🚀 Transport Mini Toolbar Opened' : 'Transport Mini Toolbar Closed' };
+  }
+
+  if (cmd.includes('dismount') || cmd.includes('انزل')) {
+    tr.dismountVehicle();
+    return { ok: true, message: 'Dismounted.' };
+  }
+
+  if (/\bmount\b|\bride\b|اركب|امتطي/.test(cmd)) {
+    const ok = tr.mountVehicle();
+    return { ok: ok, message: ok ? 'Mounted!' : 'Move closer to a spawned mount or spawn one first.' };
+  }
+
+  if (cmd.includes('dragon') || cmd.includes('تنين')) {
+    tr.spawnMount('dragon');
+    return { ok: true, message: 'Spawning Dragon…' };
+  }
+  if (cmd.includes('horse') || cmd.includes('حصان')) {
+    tr.spawnMount('horse');
+    return { ok: true, message: 'Spawning Horse…' };
+  }
+  if (cmd.includes('plane') || cmd.includes('طائرة')) {
+    tr.spawnMount('plane');
+    return { ok: true, message: 'Spawning Plane…' };
+  }
+
+  if (cmd.includes('speed') || cmd.includes('سرعة')) {
+    const numMatch = cmd.match(/(\d+(?:\.\d+)?)/);
+    if (numMatch) {
+      const val = parseFloat(numMatch[1]);
+      if (cmd.includes('fly') || cmd.includes('طيران')) {
+        tr.state.flySpeed = Math.max(1, Math.min(25, val));
+        tr.redrawUI();
+        return { ok: true, message: `Flight speed set to ${tr.state.flySpeed} m/s` };
+      }
+      const w = tr.setWalkSpeed(val);
+      return { ok: true, message: `Walking speed set to ${w} m/s` };
+    }
+    tr.toggleUI(true);
+    return { ok: true, message: 'Opened Transport speed controls.' };
+  }
+
+  if (cmd.includes('fly') || cmd.includes('طيران')) {
+    const next = wantOff ? false : (wantOn ? true : !tr.state.flyMode);
+    tr.setFlyMode(next);
+    return { ok: true, message: next ? '✈️ Free Flight: ON' : '✈️ Free Flight: OFF' };
+  }
+
+  tr.toggleUI(true);
+  return { ok: true, message: '🚀 Transport Ready' };
+})();
+@end
