@@ -1,23 +1,23 @@
 
 
+
+
 # ======================================================================
-# toolbar.txt — Clean Unified Toybox Toolbar (v7.2 WebXR Optimized)
-#   - Minimal Clean Layout (No أدوات tab, No أفلت, No Toggle Arms, No IK, No Copy Me)
-#   - Reset Button (restores original transforms/speeds without deleting)
-#   - Auto-Pinned instruction*.txt Quick Strip (Touches)
-#   - Fixed Touches & Laser Toggle + Pointing Dot + Zero Right-Lens Blink
+# toolbar.txt — Kid-Friendly Unified Toybox Toolbar (v8.0 WebXR Optimized)
+#   - Cool Gradient Cards, Tactile Icons & Color-Coded Category Tabs
+#   - Quick-Launch Strip: Assets, Models, Keyboard, Transport, Visual FX & Pins
+#   - Reset Button (restores original transforms/speeds & dismounts)
+#   - Hooks for APP.walkSpeed & APP.transport.isControllingMovement
 # ======================================================================
 
 @ability: toolbar_hud_and_github
 @autorun
-@desc: Clean Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with Reset button, Edit Mode pointer selection, Laser toggle, Anim/Audio pickers, direct AR/VR switching, and GitHub .txt editor.
+@desc: Kid-Friendly Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with Reset, Edit Mode, Laser toggle, Visual FX & Transport buttons, AR/VR switching, and GitHub .txt editor.
 @match: toolbar | vr menu | spatial menu | github editor | edit scripts | open menu | draw tool | القائمة | محرر جيتهب | الشريط
 @code:
 (function () {
   const APP = window.APP || (window.APP = {});
   const THREE = APP.THREE;
-  // The toolbar module is autorun-loaded too; don't lose it if scene startup
-  // is a little later than module registration.
   if (!THREE || !APP.scene) {
     if (!APP._toolbarInitRetryActive) {
       APP._toolbarInitRetryActive = true;
@@ -81,6 +81,7 @@
   for (const e of APP.entities || []) captureOriginalTransform(e);
 
   function resetAllToOriginal() {
+    try { APP.transport?.reset?.(); } catch (_) {}
     let count = 0;
     for (const ent of APP.entities || []) {
       if (!ent?.group || ent.category === 'world_fx') continue;
@@ -180,6 +181,32 @@
     APP.ui?.toast?.(next ? '🔦 Laser: ON' : '🔦 Laser: OFF (Point dot active)', 1500);
     syncState();
     return next;
+  }
+
+  function openVisualFXPanel() {
+    if (typeof APP.visual?.toggleUI === 'function') {
+      const open = APP.visual.toggleUI();
+      APP.ui?.toast?.(open ? '🎨 Visual Light & FX Opened' : 'Visual Light & FX Closed', 1400);
+      return;
+    }
+    if (APP.abilities?.has?.('visual_fx_panel')) {
+      APP.runAbility?.('visual_fx_panel', 'open visual');
+      return;
+    }
+    APP.ui?.toast?.('Visual FX (visual.txt) is not loaded yet.', 1800);
+  }
+
+  function openTransportPanel() {
+    if (typeof APP.transport?.toggleUI === 'function') {
+      const open = APP.transport.toggleUI();
+      APP.ui?.toast?.(open ? '🚀 Transport Studio Opened' : 'Transport Studio Closed', 1400);
+      return;
+    }
+    if (APP.abilities?.has?.('transport_toggle')) {
+      APP.runAbility?.('transport_toggle', 'open transport');
+      return;
+    }
+    APP.ui?.toast?.('🚀 Transport (instruction6.txt) not loaded yet!', 1800);
   }
 
   function deleteSelectedEntity() {
@@ -289,7 +316,7 @@
   }
 
   // ====================================================================
-  // 1. VR JOYSTICK LOCOMOTION, GRAB PUSH/PULL & RELEASE GUARD
+  // 1. VR JOYSTICK LOCOMOTION (Respects APP.walkSpeed & APP.transport)
   // ====================================================================
   const rawInputState = new Map(), releasedFrames = new Map();
   const tmpJoyFwd = new V3(), tmpJoyRight = new V3(), tmpJoyDir = new V3();
@@ -333,7 +360,9 @@
   }
 
   function stepJoystickLocomotionAndGrabPush(dt, blockLocomotion = false) {
+    const transportControlling = !!APP.transport?.isControllingMovement;
     const safeDt = Math.min(0.05, Math.max(0.004, dt || 0.016)), hands = APP.hands || {}, rig = ensureXRRig(), isInVR = !!(APP.renderer?.xr?.isPresenting);
+    const walkSpd = (typeof APP.walkSpeed === 'number' && Number.isFinite(APP.walkSpeed)) ? APP.walkSpeed : 2.25;
     let movedOrTurned = false, walkForwardInput = 0, walkStrafeInput = 0, turnYawInput = 0;
 
     for (const [key, hand] of Object.entries(hands)) {
@@ -354,21 +383,21 @@
         }
         continue;
       }
-      if (blockLocomotion || (!isInVR && !rig)) continue;
+      if (blockLocomotion || transportControlling || (!isInVR && !rig)) continue;
       const lowKey = key.toLowerCase();
       if (lowKey.includes('left')) { walkStrafeInput += ax.x; walkForwardInput += -ax.y; } else { turnYawInput += -ax.x; walkForwardInput += -ax.y; }
     }
 
-    if (rig && !blockLocomotion && (Math.abs(walkForwardInput) > 0 || Math.abs(walkStrafeInput) > 0)) {
+    if (rig && !blockLocomotion && !transportControlling && (Math.abs(walkForwardInput) > 0 || Math.abs(walkStrafeInput) > 0)) {
       const hf = new V3(0, 0, -1);
       if (APP.headFwd && APP.headFwd.lengthSq() > 0.01) hf.copy(APP.headFwd); else if (APP.camera) APP.camera.getWorldDirection(hf);
       tmpJoyFwd.set(hf.x, 0, hf.z).normalize(); if (tmpJoyFwd.lengthSq() < 0.01) tmpJoyFwd.set(0, 0, -1);
       tmpJoyRight.crossVectors(tmpJoyFwd, UP).normalize();
-      rig.position.addScaledVector(tmpJoyFwd, walkForwardInput * 2.25 * safeDt);
-      rig.position.addScaledVector(tmpJoyRight, walkStrafeInput * 2.25 * safeDt);
+      rig.position.addScaledVector(tmpJoyFwd, walkForwardInput * walkSpd * safeDt);
+      rig.position.addScaledVector(tmpJoyRight, walkStrafeInput * walkSpd * safeDt);
       movedOrTurned = true;
     }
-    if (rig && !blockLocomotion && Math.abs(turnYawInput) > 0) {
+    if (rig && !blockLocomotion && !transportControlling && Math.abs(turnYawInput) > 0) {
       const yawDelta = turnYawInput * 1.9 * safeDt, hp = APP.headPos && isFinite(APP.headPos.x) ? APP.headPos.clone() : rig.position.clone();
       const dx = rig.position.x - hp.x, dz = rig.position.z - hp.z, c = Math.cos(yawDelta), s = Math.sin(yawDelta);
       rig.position.x = hp.x + (dx * c + dz * s); rig.position.z = hp.z + (-dx * s + dz * c); rig.rotation.y += yawDelta;
@@ -879,8 +908,8 @@
   const MINI_DEFS = [
     { id: 'draw',    label: '🎨 ارسم',   title: '🎨 الرسم الحر السهل',        accent: '#34d399', fill: '#065f46' },
     { id: 'portals', label: '🌀 بوابات', title: '🌀 البوابات والسبلات',       accent: '#38bdf8', fill: '#0369a1' },
-    { id: 'studio',  label: '🎬 تحرير',  title: '🎬 تحرير المجسمات والحركة',  accent: '#f59e0b', fill: '#b45309' },
-    { id: 'optics',  label: '✨ المنظر', title: '✨ الإضاءة والليزر والمنظر', accent: '#a78bfa', fill: '#5b21b6' }
+    { id: 'studio',  label: '🎬 تحرير',  title: '🎬 تحرير المجسمات والحركة',  accent: '#fbbf24', fill: '#b45309' },
+    { id: 'optics',  label: '✨ المنظر', title: '✨ الإضاءة والليزر والمنظر', accent: '#c084fc', fill: '#6d28d9' }
   ];
   const UI_STATE = { activeMini: null };
 
@@ -891,7 +920,7 @@
     return raw.filter((ab) => {
       if (!ab || !ab.file || !ab.file.startsWith('instruction')) return false;
       const s = `${ab.id || ''} ${ab.pinLabel || ''} ${ab.label || ''}`.toLowerCase();
-      if (/\b(copy\s*me|copy_me|mirror|ik|arms|اقلدك|نسخ)\b/.test(s)) return false;
+      if (/\b(copy\s*me|copy_me|mirror|ik|arms|اقلدك|نسخ|transport|تنقل)\b/.test(s)) return false;
       return true;
     });
   }
@@ -903,34 +932,36 @@
   }
 
   // ====================================================================
-  // 6. ZERO-BLINK 3D TOOLBAR + BUILT-IN EDIT MODE RAYCAST SELECTOR
+  // 6. KID-FRIENDLY ZERO-BLINK 3D TOOLBAR + BUILT-IN EDIT MODE SELECTOR
   // ====================================================================
   function injectToolbarCSS() {
     if (document.getElementById('wxrmr-tb-css')) return;
     const style = document.createElement('style'); style.id = 'wxrmr-tb-css';
     style.textContent = [
       '.nxr-docked-hidden{display:none !important;opacity:0 !important;pointer-events:none !important;}',
-      '#bottom-hud-mount{width:min(96vw,880px);margin:0 auto;display:flex;flex-direction:column;gap:8px;direction:rtl;}',
-      '.toy-dock-wrap{display:flex;flex-direction:column;gap:8px;align-items:stretch;}',
-      '.toy-card{position:relative;background:linear-gradient(165deg,rgba(20,33,56,0.95),rgba(13,22,38,0.97));border:2.5px solid rgba(56,189,248,0.60);border-radius:24px;padding:12px 14px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 34px rgba(0,0,0,0.48),inset 0 2px 0 rgba(255,255,255,0.14);}',
-      '.toy-mini-card{border-radius:24px;padding:12px 14px;animation:toyPop .18s ease-out;}',
+      '#bottom-hud-mount{width:min(96vw,900px);margin:0 auto;display:flex;flex-direction:column;gap:8px;direction:rtl;}',
+      '.toy-dock-wrap{display:flex;flex-direction:column;gap:9px;align-items:stretch;}',
+      '.toy-card{position:relative;background:linear-gradient(170deg,rgba(19,35,62,0.95),rgba(10,19,34,0.97));border:2.5px solid rgba(56,189,248,0.65);border-radius:26px;padding:12px 14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 14px 36px rgba(0,0,0,0.52),inset 0 2px 0 rgba(255,255,255,0.16);}',
+      '.toy-mini-card{border-radius:26px;padding:12px 14px;animation:toyPop .18s ease-out;}',
       '@keyframes toyPop{from{opacity:0;transform:translateY(10px) scale(0.97);}to{opacity:1;transform:translateY(0) scale(1);}}',
-      '.toy-mini-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;padding-bottom:7px;border-bottom:2px solid rgba(255,255,255,0.12);font-size:14px;font-weight:800;color:#fff;}',
+      '.toy-mini-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;padding-bottom:7px;border-bottom:2px solid rgba(255,255,255,0.12);font-size:14.5px;font-weight:900;color:#fff;}',
       '.toy-row{display:flex;flex-wrap:wrap;align-items:center;gap:7px;}',
-      '.toy-btn{background:rgba(255,255,255,0.10);color:#f8fafc;border:2px solid rgba(255,255,255,0.20);border-radius:15px;padding:8px 13px;font-size:13px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:transform .12s,background .15s,border-color .15s;white-space:nowrap;}',
-      '.toy-btn:hover{background:rgba(255,255,255,0.18);transform:translateY(-1px);}',
-      '.toy-btn:active{transform:scale(0.95);}',
-      '.toy-btn.on{background:#059669;border-color:#6ee7b7;color:#fff;box-shadow:0 4px 14px rgba(16,185,129,0.35);}',
-      '.toy-btn.warn{background:#d97706;border-color:#fde68a;color:#fff;}',
-      '.toy-btn.bad{background:rgba(190,18,60,0.72);border-color:#fda4af;color:#fff1f2;}',
-      '.toy-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:8px 0;}',
+      '.toy-btn{background:linear-gradient(180deg,rgba(255,255,255,0.14),rgba(255,255,255,0.06));color:#f8fafc;border:2px solid rgba(255,255,255,0.22);border-radius:16px;padding:8px 13px;font-size:13px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:transform .12s,background .15s,border-color .15s,box-shadow .15s;white-space:nowrap;box-shadow:0 3px 0 rgba(0,0,0,0.25);}',
+      '.toy-btn:hover{background:linear-gradient(180deg,rgba(255,255,255,0.22),rgba(255,255,255,0.10));transform:translateY(-1px);}',
+      '.toy-btn:active{transform:translateY(1px) scale(0.96);box-shadow:none;}',
+      '.toy-btn.on{background:linear-gradient(180deg,#10b981,#047857);border-color:#6ee7b7;color:#fff;box-shadow:0 4px 14px rgba(16,185,129,0.40);}',
+      '.toy-btn.warn{background:linear-gradient(180deg,#f59e0b,#b45309);border-color:#fde68a;color:#fff;box-shadow:0 4px 14px rgba(245,158,11,0.34);}',
+      '.toy-btn.fx{background:linear-gradient(180deg,#8b5cf6,#5b21b6);border-color:#ddd6fe;color:#fff;box-shadow:0 4px 14px rgba(139,92,246,0.34);}',
+      '.toy-btn.sky{background:linear-gradient(180deg,#0ea5e9,#0369a1);border-color:#bae6fd;color:#fff;box-shadow:0 4px 14px rgba(14,165,233,0.34);}',
+      '.toy-btn.bad{background:linear-gradient(180deg,#e11d48,#9f1239);border-color:#fda4af;color:#fff1f2;}',
+      '.toy-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:9px 0 7px;}',
       '@media(max-width:620px){.toy-tabs{grid-template-columns:repeat(2,minmax(0,1fr));}}',
-      '.toy-tab{border-radius:16px;padding:9px 6px;font-size:13.5px;font-weight:800;border:2px solid rgba(255,255,255,0.20);background:rgba(255,255,255,0.08);color:#f1f5f9;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;transition:all .15s;}',
-      '.toy-tab:hover{transform:translateY(-2px);background:rgba(255,255,255,0.16);}',
-      '.toy-tab.active{color:#0b1322;box-shadow:0 6px 18px rgba(0,0,0,0.32);transform:translateY(-2px);}',
-      '.toy-pin-strip{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;padding:6px 8px;border-radius:14px;background:rgba(251,191,36,0.10);border:1.5px solid rgba(251,191,36,0.38);}',
+      '.toy-tab{border-radius:18px;padding:10px 8px;font-size:14px;font-weight:900;border:2px solid rgba(255,255,255,0.22);background:linear-gradient(180deg,rgba(255,255,255,0.12),rgba(255,255,255,0.05));color:#f1f5f9;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:all .15s;box-shadow:0 4px 0 rgba(0,0,0,0.25);}',
+      '.toy-tab:hover{transform:translateY(-2px);background:linear-gradient(180deg,rgba(255,255,255,0.20),rgba(255,255,255,0.09));}',
+      '.toy-tab.active{color:#081224;box-shadow:0 6px 20px rgba(0,0,0,0.35);transform:translateY(-2px);}',
+      '.toy-pin-strip{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:6px 0 8px;padding:7px 9px;border-radius:16px;background:rgba(15,28,48,0.72);border:1.5px solid rgba(56,189,248,0.32);}',
       '.toy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;}',
-      '.toy-slider-pill{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,0.08);border:2px solid rgba(255,255,255,0.18);border-radius:15px;padding:5px 11px;font-size:12px;font-weight:800;}',
+      '.toy-slider-pill{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,0.09);border:2px solid rgba(255,255,255,0.18);border-radius:16px;padding:5px 11px;font-size:12px;font-weight:800;}',
       '.gh-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;}',
       '.gh-diff{background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.14);border-radius:9px;padding:8px;max-height:140px;overflow:auto;font-family:ui-monospace,monospace;font-size:11px;white-space:pre-wrap;color:#cbd5e1;}',
       '.gh-commits{max-height:150px;overflow-y:auto;border:1px solid rgba(255,255,255,0.14);border-radius:9px;background:rgba(0,0,0,0.35);padding:6px;display:flex;flex-direction:column;gap:5px;}',
@@ -1030,8 +1061,8 @@
       return { cv, ctx, tex, screenMesh, cursorRing, width, height, canvasW, canvasH };
     }
 
-    const MAIN_W = 0.66, MAIN_H = 0.295, MAIN_CW = 896, MAIN_CH = 400;
-    const MINI_W = 0.64, MINI_H = 0.31, MINI_CW = 896, MINI_CH = 434;
+    const MAIN_W = 0.68, MAIN_H = 0.312, MAIN_CW = 928, MAIN_CH = 426;
+    const MINI_W = 0.66, MINI_H = 0.32,  MINI_CW = 928, MINI_CH = 450;
     const FOLLOW_DIST = 0.92, FOLLOW_DROP = 0.20, FOLLOW_MAX_YAW = 1.30;
 
     const root = new THREE.Group();
@@ -1098,13 +1129,13 @@
 
     function paintToyBtn(ctx, addZoneFn, hoveredId, id, x, y, w, h, label, opts = {}) {
       const isHov = hoveredId === id;
-      let fill = opts.fill || 'rgba(10, 42, 68, 0.92)', stroke = opts.stroke || 'rgba(56, 232, 255, 0.62)', txtCol = '#f8fafc';
-      if (opts.active) { fill = opts.activeFill || 'rgba(0, 160, 180, 0.80)'; stroke = opts.activeStroke || '#a5fff6'; txtCol = '#ffffff'; }
-      if (opts.warn) { fill = 'rgba(190, 18, 60, 0.72)'; stroke = 'rgba(253, 164, 175, 0.90)'; txtCol = '#fff1f2'; }
-      if (isHov) { fill = opts.warn ? 'rgba(225, 29, 72, 0.92)' : (opts.active ? 'rgba(0, 195, 215, 0.94)' : 'rgba(22, 98, 134, 0.96)'); stroke = '#ffffff'; }
-      drawRoundRect(ctx, x, y, w, h, opts.radius || 18, fill, stroke, isHov ? 4.0 : 2.0);
+      let fill = opts.fill || 'rgba(13, 44, 72, 0.92)', stroke = opts.stroke || 'rgba(56, 232, 255, 0.58)', txtCol = '#f8fafc';
+      if (opts.active) { fill = opts.activeFill || 'rgba(6, 150, 140, 0.88)'; stroke = opts.activeStroke || '#a5fff6'; txtCol = '#ffffff'; }
+      if (opts.warn) { fill = 'rgba(190, 18, 60, 0.78)'; stroke = 'rgba(253, 164, 175, 0.92)'; txtCol = '#fff1f2'; }
+      if (isHov) { fill = opts.warn ? 'rgba(225, 29, 72, 0.95)' : (opts.active ? 'rgba(14, 185, 170, 0.96)' : 'rgba(24, 96, 138, 0.96)'); stroke = '#ffffff'; }
+      drawRoundRect(ctx, x, y, w, h, opts.radius || 18, fill, stroke, isHov ? 4.0 : 2.2);
       ctx.fillStyle = txtCol; ctx.font = `bold ${opts.fontSize || 20}px system-ui, sans-serif`;
-      drawText(ctx, label, x + w / 2, y + h / 2, 'center', w - 14);
+      drawText(ctx, label, x + w / 2, y + h / 2, 'center', w - 12);
       addZoneFn(id, x, y, w, h, opts.action, opts.allowHold);
     }
 
@@ -1112,38 +1143,43 @@
       board.mainZones = [];
       const ctx = mainSurf.ctx, W = MAIN_CW, H = MAIN_CH;
       ctx.clearRect(0, 0, W, H);
-      const borderCol = studioState.editMode ? '#f59e0b' : (studioState.animMode ? '#c084fc' : 'rgba(56, 232, 255, 0.85)');
-      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 32, 'rgba(5, 22, 38, 0.94)', borderCol, 3.2);
+      const borderCol = studioState.editMode ? '#f59e0b' : (studioState.animMode ? '#c084fc' : 'rgba(56, 232, 255, 0.88)');
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, 'rgba(10, 29, 52, 0.96)');
+      bgGrad.addColorStop(1, 'rgba(6, 17, 32, 0.97)');
+      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 34, bgGrad, borderCol, 3.4);
 
+      // Header Pill
+      drawRoundRect(ctx, 18, 12, W - 36, 52, 18, 'rgba(255,255,255,0.06)', 'rgba(255,255,255,0.12)', 1.5);
       const sel = getSelectedEntity();
-      const selTag = sel ? `${sel.name.slice(0, 13)} (${inferEntityClass(sel).toUpperCase()})` : 'لا يوجد تحديد';
-      ctx.fillStyle = '#9ff3ff'; ctx.font = 'bold 20px system-ui, sans-serif';
-      drawText(ctx, `🧸 لوحة التحكم · ${selTag}`, W - 28, 36, 'right', 520);
+      const selTag = sel ? `${sel.name.slice(0, 14)} (${inferEntityClass(sel).toUpperCase()})` : 'اختر أو أضف مجسماً';
+      ctx.fillStyle = '#9ff3ff'; ctx.font = 'bold 21px system-ui, sans-serif';
+      drawText(ctx, `🧸 صندوق الألعاب · ${selTag}`, W - 34, 38, 'right', 540);
 
-      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_min', 20, 14, 114, 42, '— تصغير', { fontSize: 18, radius: 14, action: () => board.setMinimized(true) });
-      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_xrmode', 142, 14, 134, 42, APP.isAR ? '🕶️ وضع VR' : '📷 وضع AR', { active: !!APP.isAR, fontSize: 17, radius: 14, action: () => toggleXRMode('vr_toolbar') });
+      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_min', 26, 17, 114, 42, '— تصغير', { fontSize: 18, radius: 14, action: () => board.setMinimized(true) });
+      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_xrmode', 148, 17, 136, 42, APP.isAR ? '🕶️ وضع VR' : '📷 وضع AR', { active: !!APP.isAR, fontSize: 17, radius: 14, action: () => toggleXRMode('vr_toolbar') });
 
       const botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
-      const aiHostTxt = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 8)}` : (botOn ? '🤖 أطلس شغّال' : '🤖 أطلس');
+      const aiHostTxt = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 8)}` : (botOn ? '🤖 أطلس ●' : '🤖 أطلس');
       const topBtns = [
-        { id: 'c_mic',   lbl: APP.micActive ? '🎤 المايك شغّال' : '🎤 المايك', act: !!APP.micActive, fn: () => APP.toggleMic?.() },
+        { id: 'c_mic',   lbl: APP.micActive ? '🎤 المايك ●' : '🎤 المايك', act: !!APP.micActive, fn: () => APP.toggleMic?.() },
         { id: 'c_bot',   lbl: aiHostTxt, act: botOn || !!studioState.aiBrainEntity, fn: () => { if (studioState.aiBrainEntity) assignAIBrainToEntity(null); else APP.bot?.toggle?.(); } },
         { id: 'c_lang',  lbl: APP.lang === 'ar-DZ' ? '🌐 عربي' : '🌐 EN', act: APP.lang === 'ar-DZ', fn: () => APP.setLang?.(APP.lang === 'ar-DZ' ? 'en-US' : 'ar-DZ') },
         { id: 'c_reset', lbl: '🔄 إعادة ضبط', act: false, fill: '#1e3a5f', stroke: '#38bdf8', fn: () => resetAllToOriginal() },
-        { id: 'c_clr',   lbl: '🗑️ امسح الكل', warn: true, fn: () => { vrDraw.clearAll(); APP.clearAllEntities?.(); } }
+        { id: 'c_clr',   lbl: '🗑️ مسح الكل', warn: true, fn: () => { vrDraw.clearAll(); APP.clearAllEntities?.(); } }
       ];
       const padX = 20, gap = 10, bw = (W - padX * 2 - gap * 4) / 5;
       topBtns.forEach((btn, idx) => {
         const bx = padX + (4 - idx) * (bw + gap);
-        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, btn.id, bx, 68, bw, 62, btn.lbl, { active: btn.act, warn: btn.warn, fill: btn.fill, stroke: btn.stroke, fontSize: 19, action: btn.fn });
+        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, btn.id, bx, 74, bw, 58, btn.lbl, { active: btn.act, warn: btn.warn, fill: btn.fill, stroke: btn.stroke, fontSize: 19, action: btn.fn });
       });
 
       const w = typeof APP.instWeight === 'number' ? APP.instWeight : 50;
-      const sx = 20, sy = 142, sw = W - 40, sh = 46;
-      drawRoundRect(ctx, sx, sy, sw, sh, 16, '#0f1c30', board.hoveredMainId === 'main_blend' ? '#ffffff' : 'rgba(125,211,252,0.45)', 2.5);
+      const sx = 20, sy = 144, sw = W - 40, sh = 46;
+      drawRoundRect(ctx, sx, sy, sw, sh, 16, '#0d192b', board.hoveredMainId === 'main_blend' ? '#ffffff' : 'rgba(125,211,252,0.45)', 2.2);
       const fillW = Math.max(30, (sw - 12) * (w / 100));
       drawRoundRect(ctx, sx + 6, sy + 6, fillW, sh - 12, 12, '#0ea5e9', null);
-      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 19px system-ui, sans-serif';
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 18px system-ui, sans-serif';
       const blendTxt = w <= 15 ? '🧠 خيال حر' : (w >= 85 ? '📋 أوامر محددة' : '⚖️ ذكاء + أوامر');
       drawText(ctx, '📋 أوامر', sx + sw - 20, sy + sh / 2, 'right', 140);
       drawText(ctx, blendTxt, sx + sw / 2, sy + sh / 2, 'center', 260);
@@ -1152,35 +1188,41 @@
         const rel = clamp((uHit - sx / W) / (sw / W), 0, 1); APP.setInstWeight?.(Math.round((rel * 100) / 5) * 5);
       }, true);
 
+      // 4 Big Kid-Friendly Category Tabs
       const mGap = 10, mw = (W - padX * 2 - mGap * (MINI_DEFS.length - 1)) / MINI_DEFS.length;
       MINI_DEFS.forEach((def, idx) => {
         const isOpen = UI_STATE.activeMini === def.id, mx = padX + (MINI_DEFS.length - 1 - idx) * (mw + mGap);
-        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'tab_' + def.id, mx, 200, mw, 86, isOpen ? ('▲ ' + def.label) : def.label, {
-          active: isOpen, activeFill: def.fill, activeStroke: def.accent, fontSize: 22, radius: 22, action: () => toggleMiniToolbar(def.id)
+        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'tab_' + def.id, mx, 202, mw, 84, isOpen ? ('▲ ' + def.label) : def.label, {
+          active: isOpen, activeFill: def.fill, activeStroke: def.accent, stroke: def.accent, fontSize: 22, radius: 22, action: () => toggleMiniToolbar(def.id)
         });
       });
 
+      // Quick Launch Row: Transport + Visual FX + Touches + Assets/Models/Keyboard
       const pins = getPinnedList();
+      const visOpen = !!APP.visual?.fxState?.uiOpen;
+      const trOpen = !!APP.transport?.state?.uiOpen;
       const quickItems = [
-        { id: 'open_assets', lbl: '📦 الأصول', act: false, fn: () => APP.xrUI?.toggleAssets?.() },
+        { id: 'open_assets',     lbl: '📦 الأصول',  act: false, fn: () => APP.xrUI?.toggleAssets?.() },
         { id: 'open_scene_list', lbl: '📋 المجسمات', act: false, fn: () => openModelSelectorList() },
-        { id: 'open_keyboard', lbl: '⌨️ كيبورد', act: false, fn: () => APP.xrUI?.toggleKeyboard?.('command') },
-        ...pins.slice(0, 4).map(ab => ({
+        { id: 'open_keyboard',   lbl: '⌨️ كيبورد',  act: false, fn: () => APP.xrUI?.toggleKeyboard?.('command') },
+        { id: 'q_transport',     lbl: '🚀 تنقل',    act: trOpen, fill: '#0369a1', activeFill: '#0ea5e9', stroke: '#38bdf8', fn: () => openTransportPanel() },
+        { id: 'q_visual_fx',     lbl: '🎨 إضاءة FX', act: visOpen, fill: '#5b21b6', activeFill: '#7c3aed', stroke: '#c4b5fd', fn: () => openVisualFXPanel() },
+        ...pins.slice(0, 2).map(ab => ({
           id: 'qpin_' + ab.id, lbl: '✨ ' + (ab.pinLabel || ab.label || ab.id), act: true,
-          fill: '#92400e', stroke: '#fbbf24',
+          fill: '#92400e', activeFill: '#d97706', stroke: '#fbbf24',
           fn: () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id)
         }))
       ];
       const qGap = 8, qw = (W - padX * 2 - qGap * (quickItems.length - 1)) / quickItems.length;
       quickItems.forEach((qi, idx) => {
         const qx = padX + (quickItems.length - 1 - idx) * (qw + qGap);
-        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, qi.id, qx, 300, qw, 58, qi.lbl, {
-          active: qi.act, activeFill: qi.fill, activeStroke: qi.stroke, fontSize: 18, radius: 16, action: qi.fn
+        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, qi.id, qx, 298, qw, 68, qi.lbl, {
+          active: qi.act, fill: qi.fill, activeFill: qi.activeFill || qi.fill, stroke: qi.stroke, activeStroke: qi.stroke, fontSize: 18, radius: 18, action: qi.fn
         });
       });
 
-      ctx.fillStyle = 'rgba(148, 197, 255, 0.72)'; ctx.font = 'bold 13px system-ui, sans-serif';
-      drawText(ctx, '✋ اسحب من الزوايا | 🖐️ المس كفك الأيسر للإظهار | زر B للتبديل AR ⇄ VR', W / 2, 378, 'center', W - 40);
+      ctx.fillStyle = 'rgba(148, 197, 255, 0.78)'; ctx.font = 'bold 14px system-ui, sans-serif';
+      drawText(ctx, '✋ اسحب من الزوايا | 🖐️ المس كفك الأيسر للإظهار | زر B للتبديل AR ⇄ VR', W / 2, 396, 'center', W - 40);
       mainSurf.tex.needsUpdate = true;
     }
 
@@ -1192,11 +1234,14 @@
       const def = MINI_DEFS.find((d) => d.id === id) || MINI_DEFS[0];
       const ctx = miniSurf.ctx, W = MINI_CW, H = MINI_CH;
       ctx.clearRect(0, 0, W, H);
-      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 30, 'rgba(5, 22, 38, 0.94)', def.accent, 3.2);
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, 'rgba(10, 29, 52, 0.96)');
+      bgGrad.addColorStop(1, 'rgba(6, 17, 32, 0.97)');
+      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 30, bgGrad, def.accent, 3.2);
 
       ctx.fillStyle = def.accent; ctx.font = 'bold 25px system-ui, sans-serif';
       drawText(ctx, def.title, W - 28, 38, 'right', W * 0.72);
-      paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mini_close', 20, 14, 104, 44, '✕ إغلاق', { warn: true, fontSize: 18, radius: 14, action: () => closeAllMinis() });
+      paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mini_close', 20, 14, 108, 44, '✕ إغلاق', { warn: true, fontSize: 18, radius: 14, action: () => closeAllMinis() });
 
       const px = 22, g = 12;
 
@@ -1208,7 +1253,7 @@
           ctx.lineWidth = sel ? 5 : (hov ? 3.5 : 2); ctx.strokeStyle = sel ? '#ffffff' : (hov ? '#bae6fd' : '#0f172a'); ctx.stroke();
           board.addMiniZone('md_col_' + idx, cx - swD * 0.5 - 6, cy - swD * 0.5 - 6, swD + 12, swD + 12, () => vrDraw.setColor(idx));
         });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_tog', 534, 72, 340, 60, vrDraw.enabled ? '✏️ الرسم شغّال!' : '✏️ ابدأ الرسم', { active: vrDraw.enabled, activeFill: '#059669', activeStroke: '#6ee7b7', fontSize: 22, action: () => vrDraw.toggle() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_tog', 550, 72, 356, 60, vrDraw.enabled ? '✏️ الرسم شغّال!' : '✏️ ابدأ الرسم', { active: vrDraw.enabled, activeFill: '#059669', activeStroke: '#6ee7b7', fontSize: 22, action: () => vrDraw.toggle() });
         const stW = (W - px * 2 - g * (BRUSH_STYLES.length - 1)) / BRUSH_STYLES.length;
         BRUSH_STYLES.forEach((stMeta, idx) => {
           const bx = px + (BRUSH_STYLES.length - 1 - idx) * (stW + g);
@@ -1226,10 +1271,10 @@
         board.addMiniZone('md_brush_slider', bx, by, sliderW, sliderH, (uHit) => { vrDraw.setBrushRadius(DRAW_SIZE_MIN + clamp((uHit * W - bx) / sliderW, 0, 1) * (DRAW_SIZE_MAX - DRAW_SIZE_MIN)); }, true);
 
         const bw4 = (W - px * 2 - g * 3) / 4;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_grav', px + (bw4 + g) * 3, 314, bw4, 88, APP.drawingGravity ? '🪨 يسقط: نعم' : '🪨 ثابت بالهواء', { active: !!APP.drawingGravity, fontSize: 19, action: () => APP.setDrawingGravity?.(!APP.drawingGravity) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_pen', px + (bw4 + g) * 2, 314, bw4, 88, '🖊️ قلم 3D', { fontSize: 20, action: () => vrDraw.spawnPen() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_undo', px + (bw4 + g), 314, bw4, 88, '↶ تراجع', { fontSize: 20, action: () => vrDraw.undo() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_clr', px, 314, bw4, 88, '🗑️ امسح الرسم', { warn: true, fontSize: 19, action: () => vrDraw.clearAll() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_grav', px + (bw4 + g) * 3, 316, bw4, 96, APP.drawingGravity ? '🪨 يسقط: نعم' : '🪨 ثابت بالهواء', { active: !!APP.drawingGravity, fontSize: 19, action: () => APP.setDrawingGravity?.(!APP.drawingGravity) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_pen', px + (bw4 + g) * 2, 316, bw4, 96, '🖊️ قلم 3D', { fontSize: 20, action: () => vrDraw.spawnPen() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_undo', px + (bw4 + g), 316, bw4, 96, '↶ تراجع', { fontSize: 20, action: () => vrDraw.undo() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_clr', px, 316, bw4, 96, '🗑️ امسح الرسم', { warn: true, fontSize: 19, action: () => vrDraw.clearAll() });
       } else if (id === 'portals') {
         const i1 = APP._inst1, trigOn = !!i1?.state?.portalTriggerMode;
         const cat = i1?.catalog || { img360: [], splatScenes: [], glbScenes: [], splatModels: [] };
@@ -1239,7 +1284,7 @@
         const curModel = cat.splatModels?.length ? cat.splatModels[(i1.state.selectedModelIdx || 0) % cat.splatModels.length] : null;
         const curScene = cat.splatScenes?.length ? cat.splatScenes[(i1.state.selectedSceneIdx || 0) % cat.splatScenes.length] : null;
 
-        const bw2 = (W - px * 2 - g) / 2, bh = 58;
+        const bw2 = (W - px * 2 - g) / 2, bh = 60;
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_open', px + bw2 + g, 74, bw2, bh, '🌀 افتح بوابة الآن', {
           active: true, activeFill: '#0284c7', activeStroke: '#7dd3fc', fontSize: 21,
           action: () => {
@@ -1249,59 +1294,60 @@
           }
         });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_trig', px, 74, bw2, bh, '🎯 بوابة باللمس: ' + (trigOn ? 'نعم' : 'لا'), { active: trigOn, fontSize: 20, action: () => i1 ? i1.togglePortalTriggerMode() : APP.ui?.toast?.('instruction1.txt غير محمّل', 2000) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_next_p', px + bw2 + g, 144, bw2, bh, '🖼️ منظر: ' + (curPortalItem ? curPortalItem.name.slice(0, 12) : 'افتراضي'), { fontSize: 19, action: () => { if (i1 && pOpts.length) i1.state.selectedPortalIdx = (i1.state.selectedPortalIdx + 1) % pOpts.length; } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_cls_all', px, 144, bw2, bh, '✖ أغلق كل البوابات', { warn: true, fontSize: 20, action: () => i1?.closeAllPortals?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_sp_mod', px + bw2 + g, 214, bw2, bh, '🧍 شخصية سبلات: ' + (curModel ? curModel.cleanName.slice(0, 9) : 'تلقائي'), { fontSize: 19, action: () => i1?.spawnVsplatModel?.(curModel?.cleanName || null, LITE_SPLAT_OPTS) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_nxt_mod', px, 214, bw2, bh, '↻ غيّر المجسم', { fontSize: 20, action: () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_ld_scn', px + bw2 + g, 284, bw2, bh, '🌍 عالم سبلات: ' + (curScene ? curScene.cleanName.slice(0, 10) : 'تلقائي'), { active: !!i1?.state?.worldSplat, fontSize: 19, action: () => i1?.loadSplatWorldScene?.(curScene?.cleanName || null, LITE_SPLAT_OPTS) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_clr_scn', px, 284, bw2, bh, '🧹 امسح العالم', { fontSize: 20, action: () => i1?.clearSplatWorld?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_apply_portal', px, 354, W - px * 2, bh, '🪄 طبّق المشهد المختار داخل البوابة', { active: true, fontSize: 20, action: () => i1?.setPortalScene?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_next_p', px + bw2 + g, 146, bw2, bh, '🖼️ منظر: ' + (curPortalItem ? curPortalItem.name.slice(0, 12) : 'افتراضي'), { fontSize: 19, action: () => { if (i1 && pOpts.length) i1.state.selectedPortalIdx = (i1.state.selectedPortalIdx + 1) % pOpts.length; } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_cls_all', px, 146, bw2, bh, '✖ أغلق كل البوابات', { warn: true, fontSize: 20, action: () => i1?.closeAllPortals?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_sp_mod', px + bw2 + g, 218, bw2, bh, '🧍 شخصية سبلات: ' + (curModel ? curModel.cleanName.slice(0, 9) : 'تلقائي'), { fontSize: 19, action: () => i1?.spawnVsplatModel?.(curModel?.cleanName || null, LITE_SPLAT_OPTS) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_nxt_mod', px, 218, bw2, bh, '↻ غيّر المجسم', { fontSize: 20, action: () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_ld_scn', px + bw2 + g, 290, bw2, bh, '🌍 عالم سبلات: ' + (curScene ? curScene.cleanName.slice(0, 10) : 'تلقائي'), { active: !!i1?.state?.worldSplat, fontSize: 19, action: () => i1?.loadSplatWorldScene?.(curScene?.cleanName || null, LITE_SPLAT_OPTS) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_clr_scn', px, 290, bw2, bh, '🧹 امسح العالم', { fontSize: 20, action: () => i1?.clearSplatWorld?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_apply_portal', px, 362, W - px * 2, bh, '🪄 طبّق المشهد المختار داخل البوابة', { active: true, fontSize: 20, action: () => i1?.setPortalScene?.() });
       } else if (id === 'studio') {
         const sel = getSelectedEntity(), cls = inferEntityClass(sel);
         const clsLbl = cls === 'character' ? 'شخصية CHAR' : (cls === 'scene' ? 'مشهد SCENE' : (cls === 'object' ? 'مجسم OBJ' : '--'));
         const speed = getActiveTimeScale(), isAIHost = !!(sel && studioState.aiBrainEntity === sel);
 
         const bw5 = (W - px * 2 - g * 4) / 5;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_list', px + (bw5 + g) * 4, 74, bw5, 60, '📋 القائمة', { active: true, activeFill: '#0c4a6e', fontSize: 17, action: () => openModelSelectorList() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_del_sel', px + (bw5 + g) * 3, 74, bw5, 60, '🗑️ حذف المحدد', { warn: true, fontSize: 16, action: () => deleteSelectedEntity() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw5 + g) * 2, 74, bw5, 60, clsLbl, { active: cls !== 'none', fontSize: 15, action: () => cycleEntityClass(sel) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit', px + (bw5 + g) * 1, 74, bw5, 60, studioState.editMode ? '✏️ Edit ON' : '✏️ Edit', { active: studioState.editMode, activeFill: '#d97706', fontSize: 17, action: () => setEditMode(!studioState.editMode) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_anim', px, 74, bw5, 60, studioState.animMode ? '🎞️ Anim ON' : '🎞️ Anim', { active: studioState.animMode, activeFill: '#7e22ce', fontSize: 16, action: () => setAnimMode(!studioState.animMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_list', px + (bw5 + g) * 4, 74, bw5, 62, '📋 القائمة', { active: true, activeFill: '#0c4a6e', fontSize: 17, action: () => openModelSelectorList() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_del_sel', px + (bw5 + g) * 3, 74, bw5, 62, '🗑️ حذف المحدد', { warn: true, fontSize: 16, action: () => deleteSelectedEntity() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw5 + g) * 2, 74, bw5, 62, clsLbl, { active: cls !== 'none', fontSize: 15, action: () => cycleEntityClass(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit', px + (bw5 + g) * 1, 74, bw5, 62, studioState.editMode ? '✏️ Edit ON' : '✏️ Edit', { active: studioState.editMode, activeFill: '#d97706', fontSize: 17, action: () => setEditMode(!studioState.editMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_anim', px, 74, bw5, 62, studioState.animMode ? '🎞️ Anim ON' : '🎞️ Anim', { active: studioState.animMode, activeFill: '#7e22ce', fontSize: 16, action: () => setAnimMode(!studioState.animMode) });
 
         const bw6 = (W - px * 2 - g * 5) / 6;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ai_brain', px + (bw6 + g) * 4, 146, bw6 * 2 + g, 58, isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', { active: isAIHost, activeFill: '#059669', fontSize: 15, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_look', px + (bw6 + g) * 3, 146, bw6, 58, studioState.lookAtEnabled ? '👀 Look ON' : '👀 Look', { active: studioState.lookAtEnabled, fontSize: 15, action: () => setLookAtEnabled(!studioState.lookAtEnabled) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_scope', px + (bw6 + g) * 2, 146, bw6, 58, studioState.timeScope === 'all' ? '⏱️ الكل' : '⏱️ المحدد', { active: studioState.timeScope === 'all', fontSize: 15, action: () => { studioState.timeScope = studioState.timeScope === 'all' ? 'selected' : 'all'; APP.modes?.setTimeScope?.(studioState.timeScope); } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_prev', px + (bw6 + g) * 1, 146, bw6, 58, '< السابق', { fontSize: 16, action: () => cycleSelectedEntity(-1) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_next', px, 146, bw6, 58, 'التالي >', { fontSize: 16, action: () => cycleSelectedEntity(1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ai_brain', px + (bw6 + g) * 4, 148, bw6 * 2 + g, 60, isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', { active: isAIHost, activeFill: '#059669', fontSize: 15, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_look', px + (bw6 + g) * 3, 148, bw6, 60, studioState.lookAtEnabled ? '👀 Look ON' : '👀 Look', { active: studioState.lookAtEnabled, fontSize: 15, action: () => setLookAtEnabled(!studioState.lookAtEnabled) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_scope', px + (bw6 + g) * 2, 148, bw6, 60, studioState.timeScope === 'all' ? '⏱️ الكل' : '⏱️ المحدد', { active: studioState.timeScope === 'all', fontSize: 15, action: () => { studioState.timeScope = studioState.timeScope === 'all' ? 'selected' : 'all'; APP.modes?.setTimeScope?.(studioState.timeScope); } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_prev', px + (bw6 + g) * 1, 148, bw6, 60, '< السابق', { fontSize: 16, action: () => cycleSelectedEntity(-1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_next', px, 148, bw6, 60, 'التالي >', { fontSize: 16, action: () => cycleSelectedEntity(1) });
 
         const tPresets = [['t_m1', '<< -1x', -1.0], ['t_mh', '< -0.5x', -0.5], ['t_frz', speed === 0 ? '▶ تشغيل' : '⏸ تجميد', speed === 0 ? 1.0 : 0.0], ['t_p5', '0.5x', 0.5], ['t_p1', '1.0x', 1.0], ['t_p2', '2.0x >>', 2.0]];
         tPresets.forEach(([tid, tlbl, tval], idx) => {
           const bx = px + (5 - idx) * (bw6 + g);
-          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, tid, bx, 216, bw6, 58, tlbl, { active: Math.abs(speed - tval) < 0.05 || (tid === 't_frz' && speed === 0), warn: tid === 't_frz' && speed === 0, fontSize: 16, action: () => setTimeScale(tval) });
+          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, tid, bx, 220, bw6, 60, tlbl, { active: Math.abs(speed - tval) < 0.05 || (tid === 't_frz' && speed === 0), warn: tid === 't_frz' && speed === 0, fontSize: 16, action: () => setTimeScale(tval) });
         });
 
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_clip_n', px + (bw5 + g) * 4, 286, bw5, 64, '🎞️ حركة تالية', { fontSize: 16, action: () => cycleSelectedClip(1) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_anim', px + (bw5 + g) * 3, 286, bw5, 64, '+ أضف حركة', { fontSize: 16, action: () => triggerAddAnimForSelected() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_mp3', px + (bw5 + g) * 2, 286, bw5, 64, '+ صوت MP3', { fontSize: 16, action: () => triggerAddAudioForSelected() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_play_mp3', px + (bw5 + g) * 1, 286, bw5, 64, sel?.meta?.audio?.playing ? '⏸ إيقاف صوت' : '▶ تشغيل صوت', { active: !!sel?.meta?.audio?.playing, fontSize: 15, action: () => toggleSelectedAudio() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ctr', px, 286, bw5, 64, '🎯 أمامي', { fontSize: 16, action: () => snapEntityToCenter(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_clip_n', px + (bw5 + g) * 4, 294, bw5, 66, '🎞️ حركة تالية', { fontSize: 16, action: () => cycleSelectedClip(1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_anim', px + (bw5 + g) * 3, 294, bw5, 66, '+ أضف حركة', { fontSize: 16, action: () => triggerAddAnimForSelected() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_mp3', px + (bw5 + g) * 2, 294, bw5, 66, '+ صوت MP3', { fontSize: 16, action: () => triggerAddAudioForSelected() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_play_mp3', px + (bw5 + g) * 1, 294, bw5, 66, sel?.meta?.audio?.playing ? '⏸ إيقاف صوت' : '▶ تشغيل صوت', { active: !!sel?.meta?.audio?.playing, fontSize: 15, action: () => toggleSelectedAudio() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ctr', px, 294, bw5, 66, '🎯 أمامي', { fontSize: 16, action: () => snapEntityToCenter(sel) });
 
         ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 15px system-ui, sans-serif';
-        drawText(ctx, `Edit ON: أشر على أي مجسم واضغط Trigger لتحديده وتحريكه | المحدد: ${sel ? sel.name.slice(0, 14) : '--'}`, W / 2, 392, 'center', W - 40);
+        drawText(ctx, `Edit ON: أشر على أي مجسم واضغط Trigger لتحديده وتحريكه | المحدد: ${sel ? sel.name.slice(0, 14) : '--'}`, W / 2, 404, 'center', W - 40);
       } else if (id === 'optics') {
         const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : false, env = vis ? vis.getEnvironment() : 'default';
         const shSrc = vis?.tune?.shadowSource === 'spot' ? 'كشاف' : 'شمس';
-        const animL = !!vis?.tune?.animateLights, laserOn = APP.isLaserVisible ? APP.isLaserVisible() : (APP.laserVisible !== false);
-        const bw2 = (W - px * 2 - g) / 2, bh = 74;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_real', px + bw2 + g, 76, bw2, bh, '✨ إضاءة وظلال واقعية: ' + (realOn ? 'ON' : 'OFF'), { active: realOn, fontSize: 20, action: () => vis?.toggleRealism?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_laser', px, 76, bw2, bh, '🔦 الليزر: ' + (laserOn ? 'ON' : 'OFF (نقطة فقط)'), { active: laserOn, fontSize: 20, action: () => toggleLaserPointer() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_shsrc', px + bw2 + g, 162, bw2, bh, '☀️ مصدر الظل: ' + shSrc, { active: realOn, fontSize: 20, action: () => vis?.setShadowSource?.(shSrc === 'شمس' ? 'spot' : 'directional') });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_animl', px, 162, bw2, bh, '💫 تحريك الأضواء: ' + (animL ? 'ON' : 'OFF'), { active: animL, fontSize: 20, action: () => vis?.setAnimateLights?.(!animL) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_def', px + bw2 + g, 248, bw2, bh, '🌐 غرفتي الحقيقية', { active: env === 'default', fontSize: 20, action: () => vis?.setEnvironment?.('default') });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_mtx', px, 248, bw2, bh, '🟩 عالم الأرقام', { active: env === 'matrix_black', fontSize: 20, action: () => vis?.setEnvironment?.('matrix_black') });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_con', px + bw2 + g, 334, bw2, bh, '⬜ غرفة بيضاء (تدريب)', { active: env === 'training', fontSize: 20, action: () => vis?.setEnvironment?.('training') });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_touches', px, 334, bw2, bh, '✨ اللمسات الأخيرة (Touches)', { active: true, activeFill: '#92400e', activeStroke: '#fbbf24', fontSize: 19, action: () => APP.runAbility?.('final_touches_toggle', 'open touches') });
+        const animL = !!(vis?.tune?.animateLights ?? vis?.isAnimateLightsEnabled?.()), laserOn = APP.isLaserVisible ? APP.isLaserVisible() : (APP.laserVisible !== false);
+        const bw2 = (W - px * 2 - g) / 2, bh = 62;
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_real', px + bw2 + g, 74, bw2, bh, '✨ إضاءة وظلال واقعية: ' + (realOn ? 'ON' : 'OFF'), { active: realOn, fontSize: 19, action: () => vis?.toggleRealism?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_laser', px, 74, bw2, bh, '🔦 الليزر: ' + (laserOn ? 'ON' : 'OFF (نقطة فقط)'), { active: laserOn, fontSize: 19, action: () => toggleLaserPointer() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_shsrc', px + bw2 + g, 148, bw2, bh, '☀️ مصدر الظل: ' + shSrc, { active: realOn, fontSize: 19, action: () => vis?.setShadowSource?.(shSrc === 'شمس' ? 'spot' : 'directional') });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_animl', px, 148, bw2, bh, '💫 تحريك الأضواء: ' + (animL ? 'ON' : 'OFF'), { active: animL, fontSize: 19, action: () => vis?.setAnimateLights?.(!animL) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_def', px + bw2 + g, 222, bw2, bh, '🌐 غرفتي الحقيقية', { active: env === 'default', fontSize: 19, action: () => vis?.setEnvironment?.('default') });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_mtx', px, 222, bw2, bh, '🟩 عالم الأرقام', { active: env === 'matrix_black', fontSize: 19, action: () => vis?.setEnvironment?.('matrix_black') });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_con', px + bw2 + g, 296, bw2, bh, '⬜ غرفة بيضاء (تدريب)', { active: env === 'training', fontSize: 19, action: () => vis?.setEnvironment?.('training') });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_vfx', px, 296, bw2, bh, '🎨 لوحة الإضاءة والمؤثرات (Visual FX)', { active: !!vis?.fxState?.uiOpen, activeFill: '#6d28d9', activeStroke: '#ddd6fe', fill: '#4c1d95', stroke: '#c4b5fd', fontSize: 18, action: () => openVisualFXPanel() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_touches', px, 370, W - px * 2, 60, '✨ اللمسات الأخيرة (الأمطار والضباب والماء والمزيد)', { active: true, activeFill: '#92400e', activeStroke: '#fbbf24', fill: '#78350f', stroke: '#fbbf24', fontSize: 20, action: () => APP.runAbility?.('final_touches_toggle', 'open touches') });
       }
       miniSurf.tex.needsUpdate = true;
     }
@@ -1707,7 +1753,7 @@
   })();
 
   // ====================================================================
-  // 7. UNIFIED KID-FRIENDLY 2D TOYBOX HUD (WITH RESET & AUTO-PIN STRIP)
+  // 7. KID-FRIENDLY 2D TOYBOX HUD (WITH TRANSPORT, VISUAL FX & PINS)
   // ====================================================================
   let hudContainer = null, miniDockEl = null, mainCardEl = null, cmdInput = null;
 
@@ -1736,9 +1782,9 @@
       '  <button type="button" class="toy-btn bad" id="tb-clear-btn">🗑️ مسح</button>',
       '</div>',
       '<div class="toy-tabs" id="tb-mini-strip"></div>',
-      '<div class="toy-pin-strip" id="tb-pin-strip" style="display:none;"></div>',
+      '<div class="toy-pin-strip" id="tb-pin-strip"></div>',
       '<div class="toy-row">',
-      '  <input id="tb-cmd-input" type="text" style="flex:1;min-width:180px;border-radius:15px;padding:9px 13px;font-size:13.5px;" placeholder="اكتب هنا أي شيء تريده (مثال: touches, ارسم، اصنع كرة، افتح بوابة)..." />',
+      '  <input id="tb-cmd-input" type="text" style="flex:1;min-width:180px;border-radius:15px;padding:9px 13px;font-size:13.5px;" placeholder="اكتب هنا أي شيء تريده (مثال: transport, touches, ارسم، اصنع كرة)..." />',
       '  <button type="button" class="toy-btn on" id="tb-send-btn">🚀 أرسل</button>',
       '</div>'
     ].join('');
@@ -1776,24 +1822,36 @@
     }
     const pinStrip = mainCardEl.querySelector('#tb-pin-strip');
     if (pinStrip) {
-      const pins = getPinnedList();
-      if (!pins.length) { pinStrip.style.display = 'none'; pinStrip.innerHTML = ''; }
-      else {
-        pinStrip.style.display = 'flex'; pinStrip.innerHTML = '';
-        for (const ab of pins) {
-          const b = document.createElement('button'); b.type = 'button';
-          b.className = 'toy-btn warn'; b.style.padding = '5px 12px'; b.style.fontSize = '12.5px';
-          b.textContent = '✨ ' + (ab.pinLabel || ab.label || ab.id);
-          b.onclick = () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id);
-          pinStrip.appendChild(b);
-        }
+      pinStrip.style.display = 'flex';
+      pinStrip.innerHTML = '';
+      // Always-available Transport & Visual FX buttons + instruction*.txt pins
+      const trBtn = document.createElement('button'); trBtn.type = 'button';
+      trBtn.className = 'toy-btn sky' + (APP.transport?.state?.uiOpen ? ' on' : '');
+      trBtn.style.padding = '6px 13px'; trBtn.style.fontSize = '12.5px';
+      trBtn.textContent = '🚀 تنقل (Transport)';
+      trBtn.onclick = () => openTransportPanel();
+      pinStrip.appendChild(trBtn);
+
+      const vfxBtn = document.createElement('button'); vfxBtn.type = 'button';
+      vfxBtn.className = 'toy-btn fx' + (APP.visual?.fxState?.uiOpen ? ' on' : '');
+      vfxBtn.style.padding = '6px 13px'; vfxBtn.style.fontSize = '12.5px';
+      vfxBtn.textContent = '🎨 إضاءة FX (Visual)';
+      vfxBtn.onclick = () => openVisualFXPanel();
+      pinStrip.appendChild(vfxBtn);
+
+      for (const ab of getPinnedList()) {
+        const b = document.createElement('button'); b.type = 'button';
+        b.className = 'toy-btn warn'; b.style.padding = '6px 13px'; b.style.fontSize = '12.5px';
+        b.textContent = '✨ ' + (ab.pinLabel || ab.label || ab.id);
+        b.onclick = () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id);
+        pinStrip.appendChild(b);
       }
     }
   }
 
-  function mk2DBtn(txt, active, bad, fn, warn = false) {
+  function mk2DBtn(txt, active, bad, fn, warn = false, extraClass = '') {
     const b = document.createElement('button'); b.type = 'button';
-    b.className = 'toy-btn' + (active ? ' on' : '') + (bad ? ' bad' : '') + (warn ? ' warn' : '');
+    b.className = 'toy-btn' + (active ? ' on' : '') + (bad ? ' bad' : '') + (warn ? ' warn' : '') + (extraClass ? ' ' + extraClass : '');
     b.textContent = txt; b.onclick = () => { fn(); syncState(); }; return b;
   }
 
@@ -1882,7 +1940,7 @@
       );
     } else if (id === 'optics') {
       const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : false, env = vis ? vis.getEnvironment() : 'default';
-      const shSrc = vis?.tune?.shadowSource === 'spot' ? 'كشاف' : 'شمس', animL = !!vis?.tune?.animateLights, laserOn = APP.isLaserVisible ? APP.isLaserVisible() : (APP.laserVisible !== false);
+      const shSrc = vis?.tune?.shadowSource === 'spot' ? 'كشاف' : 'شمس', animL = !!(vis?.tune?.animateLights ?? vis?.isAnimateLightsEnabled?.()), laserOn = APP.isLaserVisible ? APP.isLaserVisible() : (APP.laserVisible !== false);
       grid.append(
         mk2DBtn('✨ إضاءة وظلال: ' + (realOn ? 'ON' : 'OFF'), realOn, false, () => vis?.toggleRealism?.()),
         mk2DBtn('🔦 الليزر: ' + (laserOn ? 'ON' : 'OFF'), laserOn, false, () => toggleLaserPointer()),
@@ -1891,7 +1949,8 @@
         mk2DBtn('🌐 غرفتي الحقيقية', env === 'default', false, () => vis?.setEnvironment?.('default')),
         mk2DBtn('🟩 عالم الأرقام', env === 'matrix_black', false, () => vis?.setEnvironment?.('matrix_black')),
         mk2DBtn('⬜ غرفة بيضاء', env === 'training', false, () => vis?.setEnvironment?.('training')),
-        mk2DBtn('✨ Touches', true, false, () => APP.runAbility?.('final_touches_toggle', 'open touches'), true)
+        mk2DBtn('🎨 لوحة الإضاءة FX', !!vis?.fxState?.uiOpen, false, () => openVisualFXPanel(), false, 'fx'),
+        mk2DBtn('✨ Touches', false, false, () => APP.runAbility?.('final_touches_toggle', 'open touches'), true)
       );
     }
     card.appendChild(grid); miniDockEl.appendChild(card);
@@ -1906,9 +1965,9 @@
       if (slider) slider.value = String(w);
       if (readout) readout.textContent = w <= 15 ? '🧠 خيال حر' : (w >= 85 ? '📋 أوامر محددة' : '⚖️ متوازن');
       const langSel = mainCardEl.querySelector('#tb-lang-sel'); if (langSel) langSel.value = APP.lang || 'en-US';
-      const micBtn = mainCardEl.querySelector('#tb-mic-btn'); micBtn.textContent = APP.micActive ? '🎤 المايك شغّال' : '🎤 مايك'; micBtn.classList.toggle('on', !!APP.micActive);
+      const micBtn = mainCardEl.querySelector('#tb-mic-btn'); micBtn.textContent = APP.micActive ? '🎤 المايك ●' : '🎤 مايك'; micBtn.classList.toggle('on', !!APP.micActive);
       const botBtn = mainCardEl.querySelector('#tb-bot-btn'), botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
-      botBtn.textContent = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 10)}` : (`🤖 ${APP.bot?.name || 'أطلس'}` + (botOn ? ' شغّال' : ''));
+      botBtn.textContent = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 10)}` : (`🤖 ${APP.bot?.name || 'أطلس'}` + (botOn ? ' ●' : ''));
       botBtn.classList.toggle('on', botOn || !!studioState.aiBrainEntity);
       const vrBtn = mainCardEl.querySelector('#tb-vr-btn'); if (vrBtn) vrBtn.classList.toggle('on', vrMenu.isVisible());
       refresh2DHUD();
@@ -2009,7 +2068,7 @@
       mount.dataset.built = '1';
       mount.innerHTML = [
         '<div class="gh-grid"><input id="gh-owner" placeholder="Owner" value="' + (APP.repo.owner || '') + '"><input id="gh-repo" placeholder="Repo" value="' + (APP.repo.name || '') + '"><input id="gh-branch" placeholder="Branch" value="' + (APP.repo.branch || 'main') + '"><input id="gh-pat" type="password" placeholder="GitHub PAT (repo)" value="' + (APP.repo.pat || '') + '"></div>',
-        '<div class="toy-row" style="margin-top:8px;"><select id="gh-file-sel" style="flex:1;"></select><input id="gh-custom-file" placeholder="or new file e.g. personality.txt" style="width:190px;"><button type="button" class="btn" id="gh-pull-btn">Fetch from GitHub</button></div>',
+        '<div class="toy-row" style="margin-top:8px;"><select id="gh-file-sel" style="flex:1;"></select><input id="gh-custom-file" placeholder="or new file e.g. instruction6.txt" style="width:190px;"><button type="button" class="btn" id="gh-pull-btn">Fetch from GitHub</button></div>',
         '<div class="toy-row" style="margin-top:8px;"><input id="gh-nl-prompt" style="flex:1;" placeholder="Describe any edit across any .txt file..." /><label style="font-size:11px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="gh-auto-route" checked> Auto-Pick File</label><button type="button" class="btn active" id="gh-ai-btn">AI Edit</button></div>',
         '<textarea id="gh-code-ta" spellcheck="false" style="width:100%;min-height:210px;font-family:ui-monospace,monospace;font-size:12px;margin-top:8px;"></textarea>',
         '<div id="gh-diff" class="gh-diff" style="margin-top:8px;">Diff preview will appear here.</div>',
@@ -2084,7 +2143,7 @@
       });
     }
     const sel = mount.querySelector('#gh-file-sel'), prev = sel.value;
-    const files = Array.from(new Set([...Object.keys(APP.modules || {}), 'ai_models.txt', 'visual.txt', 'toolbar.txt', 'hands.txt', 'bot.txt', 'ik.txt', 'motion.txt', 'brain.txt', 'personality.txt', 'training_memory.txt', 'instruction1.txt', 'instruction2.txt', 'instruction3.txt', 'instruction4.txt']));
+    const files = Array.from(new Set([...Object.keys(APP.modules || {}), 'ai_models.txt', 'visual.txt', 'toolbar.txt', 'hands.txt', 'bot.txt', 'ik.txt', 'motion.txt', 'brain.txt', 'personality.txt', 'training_memory.txt', 'instruction1.txt', 'instruction2.txt', 'instruction3.txt', 'instruction4.txt', 'instruction5.txt', 'instruction6.txt']));
     sel.innerHTML = ''; for (const f of files) { const opt = document.createElement('option'); opt.value = f; opt.textContent = f; sel.appendChild(opt); }
     if (prev && files.includes(prev)) sel.value = prev; else if (files.includes('toolbar.txt')) sel.value = 'toolbar.txt';
     mount.querySelector('#gh-code-ta').value = APP.modules?.[sel.value] || '';
@@ -2128,6 +2187,7 @@
     getSelectedEntity, selectEntity, cycleSelectedEntity, deleteSelectedEntity, resetAllToOriginal,
     inferEntityClass, cycleEntityClass, setEditMode, setAnimMode, setLookAtEnabled,
     getActiveTimeScale, setTimeScale, assignAIBrainToEntity, toggleXRMode, toggleLaserPointer,
+    openVisualFXPanel, openTransportPanel,
     releaseStuckGrabs, ensureXRRig, refresh, syncState,
     stripOuterCodeFences, applyAIModuleOutput, validateModuleSyntax, stageEditInEditor, openGitHubEditor
   };
