@@ -56,7 +56,7 @@
     birds:       { on: false, color: 'black', count: 18, distance: 34, speed: 1.0, height: 9.0 },
     particles:   { on: false, style: 'petals', count: 220, size: 0.65, curl: 0.90, speed: 0.55 },
     fog:         { on: false, density: 0.42, height: 1.0, style: 'mist' },
-    storm:       { on: false, wind: 1.20, lightning: 0.75, cloth: true, stiffness: 0.88 },
+    storm:       { on: false, wind: 1.20, lightning: 0.75, cloth: false, stiffness: 0.88 },
     butterflies: { on: false, count: 16, radius: 2.8, speed: 0.95 },
     lights:      { on: false, style: 'lantern', intensity: 1.8, range: 9.5, followHand: false },
     godrays:     { on: false, color: 'warm', intensity: 0.85, width: 1.0, spread: 1.0, angle: 0.42 },
@@ -105,13 +105,16 @@
     const c = cv.getContext('2d');
     const g = c.createRadialGradient(40, 130, 12, 135, 128, 175);
     g.addColorStop(0, '#fff7cc'); g.addColorStop(0.28, '#ff7b1c'); g.addColorStop(0.75, '#d93808'); g.addColorStop(1, '#111111');
+    c.beginPath(); c.moveTo(0,110);
+    c.bezierCurveTo(60,0,220,-10,250,45); c.bezierCurveTo(262,100,180,125,120,132);
+    c.bezierCurveTo(235,135,225,250,140,250); c.bezierCurveTo(70,250,20,190,0,150); c.closePath(); c.clip();
     c.fillStyle = g; c.fillRect(0, 0, 256, 256);
     c.strokeStyle = 'rgba(12,12,14,0.88)'; c.lineWidth = 5;
     for (let i = 0; i < 9; i++) {
       c.beginPath(); c.moveTo(10, 128);
       c.quadraticCurveTo(120, 40 + i * 24, 246, 16 + i * 28); c.stroke();
     }
-    c.fillStyle = '#0e0e10'; c.fillRect(212, 0, 44, 256);
+    c.fillStyle = '#0e0e10'; c.lineWidth = 24; c.stroke();
     c.fillStyle = '#ffffff';
     for (let y = 18; y < 245; y += 22) {
       c.beginPath(); c.arc(228, y, 4.5, 0, Math.PI * 2); c.fill();
@@ -464,7 +467,7 @@
       '  float nearFade = smoothstep(0.85, 3.2, vCamD);',
       '  float farFade = 1.0 - smoothstep(14.0, 26.0, vCamD);',
       '  float mie = pow(max(0.0, uSunDir.y * 0.6 + 0.35), 2.0) * 0.25;',
-      '  float a = radial * wisp * nearFade * farFade * uDensity * 0.22;',
+      '  float a = radial * wisp * nearFade * farFade * uDensity * 0.14;',
       '  if(a < 0.002) discard;',
       '  gl_FragColor = vec4(uColor + vec3(1.0, 0.94, 0.82) * mie, a);',
       '}'
@@ -485,7 +488,7 @@
   fogInst.frustumCulled = false; fogInst.visible = false; fogInst.renderOrder = 2;
   fogInst.raycast = () => {}; fogInst.userData.skipRealism = true; root.add(fogInst);
 
-  const FOG_COLORS = { mist: 0xd0dbe8, golden: 0xf6d899, blue: 0x8dc9ec, storm: 0x3b4859 };
+  const FOG_COLORS = { mist: 0xe4e9ee, golden: 0xf6d899, blue: 0x8dc9ec, storm: 0x8994a3 };
   const _fDummy = new THREE.Object3D();
   function updateFog(dt, now) {
     const active = ST.fog.on || ST.storm.on;
@@ -511,7 +514,7 @@
     fogInst.instanceMatrix.needsUpdate = true;
 
     if (!APP.isAR && APP.xrMode !== 'ar') {
-      if (!scene.fog || !(scene.fog instanceof THREE.FogExp2)) scene.fog = new THREE.FogExp2(colHex, dens * 0.032);
+      if (!scene.fog || !(scene.fog instanceof THREE.FogExp2)) scene.fog = new THREE.FogExp2(colHex, dens * 0.055);
       else { scene.fog.color.setHex(colHex); scene.fog.density = dens * 0.032; }
     } else scene.fog = null;
   }
@@ -534,7 +537,47 @@
   const boltPositions = new Float32Array(26 * 2 * 3), boltGeo = new THREE.BufferGeometry();
   boltGeo.setAttribute('position', new THREE.BufferAttribute(boltPositions, 3));
   const boltMat = new THREE.LineBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.95 });
-  const boltLine = new THREE.LineSegments(boltGeo, boltMat); boltLine.frustumCulled = false; boltLine.visible = false; stormGroup.add(boltLine);
+  const boltLine = new THREE.LineSegments(boltGeo, boltMat); boltLine.frustumCulled = false;
+  const glowGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
+  const mkGlow = (o) => new THREE.InstancedMesh(glowGeo, new THREE.MeshBasicMaterial({ color: o < 1 ? 0x7fa8ff : 0xffffff, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 26);
+  const bolts = [[mkGlow(1), 0.035], [mkGlow(0.3), 0.16], [mkGlow(0.1), 0.5]];
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(40, 16, 8), new THREE.MeshBasicMaterial({ color: 0xaac4ff, side: THREE.BackSide, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  const flashAmb = new THREE.AmbientLight(0xcfdcff, 0);
+  for (const [m] of bolts) { m.frustumCulled = false; boltLine.add(m); }
+  stormGroup.add(sky, flashAmb);
+  function glowBolt() {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < 26; i++) {
+      a.fromArray(boltPositions, i * 6); b.fromArray(boltPositions, i * 6 + 3);
+      for (const [m, r] of bolts) {
+        d.position.lerpVectors(a, b, 0.5); d.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
+        const w = i < 16 ? r : r * 0.5; d.scale.set(w, a.distanceTo(b), w); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
+      }
+    }
+    for (const [m] of bolts) m.instanceMatrix.needsUpdate = true;
+  }
+  let rainGain = null;
+  function rainSound(on) {
+    if (!thunderCtx) { if (!on) return; thunderCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    if (thunderCtx.state === 'suspended') thunderCtx.resume();
+    if (!rainGain) {
+      const c = thunderCtx, buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.5 + (Math.random() < 0.002 ? Math.random() - 0.5 : 0);
+      const src = c.createBufferSource(), f = c.createBiquadFilter(); rainGain = c.createGain(); rainGain.gain.value = 0;
+      src.buffer = buf; src.loop = true; f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 0.4;
+      src.connect(f).connect(rainGain).connect(c.destination); src.start();
+    }
+    rainGain.gain.setTargetAtTime(on ? 0.16 : 0, thunderCtx.currentTime, 0.4);
+  }
+  const wetU = { uT: { value: 0 } };
+  const wet = new THREE.Mesh(new THREE.CircleGeometry(5, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: wetU, transparent: true, depthWrite: false,
+    vertexShader: 'varying vec3 w; void main(){ vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }',
+    fragmentShader: `uniform float uT; varying vec3 w;
+    float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
+    void main(){ float r=0.; for(int k=0;k<2;k++){ vec2 q=w.xz*(5.+float(k)*2.3), c=floor(q); float t=fract(uT*1.6+h(c)); float d=length(fract(q)-.5); r+=smoothstep(.05,0.,abs(d-t*.45))*(1.-t); }
+      float fr=pow(1.-abs(normalize(cameraPosition-w).y),3.); float e=1.-smoothstep(3.,5.,length(w.xz-cameraPosition.xz));
+      gl_FragColor=vec4(mix(vec3(.02,.03,.05),vec3(.55,.65,.8),fr)+r*.5, (.3+fr*.4+r*.4)*e); }` }));
+  wet.visible = false; wet.userData.skipRealism = true; wet.raycast = () => {}; root.add(wet); boltLine.visible = false; stormGroup.add(boltLine);
 
   let thunderCtx = null;
   function playSoftThunder() {
@@ -692,7 +735,7 @@
       forkX += (Math.random() - 0.2) * 1.2; forkZ += (Math.random() - 0.5) * 1.2; forkY -= 0.72;
       boltPositions[idx++] = forkX; boltPositions[idx++] = forkY; boltPositions[idx++] = forkZ;
     }
-    boltGeo.attributes.position.needsUpdate = true; boltLine.visible = true;
+    boltGeo.attributes.position.needsUpdate = true; boltLine.visible = true; glowBolt();
     stormFlashLight.position.set(hp.x + Math.cos(ang) * 8, 9, hp.z + Math.sin(ang) * 8);
     boltTimer = 0.26; playSoftThunder();
   }
@@ -721,9 +764,9 @@
     if (nextBoltAt <= 0) { triggerLightning(); nextBoltAt = 2.5 + Math.random() * 4.5; }
     if (boltTimer > 0) {
       boltTimer -= dt; const flicker = (Math.sin(now * 85.0) > 0) ? 1.0 : 0.32;
-      stormFlashLight.intensity = 10.0 * flicker; boltMat.opacity = flicker;
+      stormFlashLight.intensity = 900 * flicker; flashAmb.intensity = 3.5 * flicker; sky.material.opacity = 0.45 * flicker; boltMat.opacity = flicker;
       stormCloudMat.color.setRGB(0.15 + 0.45 * flicker, 0.20 + 0.50 * flicker, 0.26 + 0.60 * flicker);
-      if (boltTimer <= 0) { boltLine.visible = false; stormFlashLight.intensity = 0; stormCloudMat.color.setHex(0x263140); }
+      if (boltTimer <= 0) { boltLine.visible = false; stormFlashLight.intensity = 0; flashAmb.intensity = 0; sky.material.opacity = 0; stormCloudMat.color.setHex(0x263140); }
     }
 
     if (clothStand.visible) {
@@ -798,20 +841,9 @@
   // ====================================================================
   const MAX_BFLY = 60;
   const bflyGeo = new THREE.BufferGeometry();
-  const bfVerts = new Float32Array([
-     0.00, 0.00,  0.032, -0.078, 0.00,  0.056, -0.058, 0.00,  0.005,
-     0.00, 0.00,  0.032, -0.058, 0.00,  0.005,  0.00,  0.00, -0.015,
-     0.00, 0.00,  0.005, -0.056, 0.00, -0.005, -0.044, 0.00, -0.052,
-     0.00, 0.00,  0.005, -0.044, 0.00, -0.052,  0.00,  0.00, -0.036,
-     0.00, 0.00,  0.032,  0.058, 0.00,  0.005,  0.078, 0.00,  0.056,
-     0.00, 0.00,  0.032,  0.00,  0.00, -0.015,  0.058, 0.00,  0.005,
-     0.00, 0.00,  0.005,  0.044, 0.00, -0.052,  0.056, 0.00, -0.005,
-     0.00, 0.00,  0.005,  0.00,  0.00, -0.036,  0.044, 0.00, -0.052
-  ]);
-  const bfUVs = new Float32Array([
-    0,1, 1,1, 0.85,0.5,  0,1, 0.85,0.5, 0,0.4,   0,0.5, 0.85,0.5, 0.78,0,  0,0.5, 0.78,0, 0,0.1,
-    0,1, 0.85,0.5, 1,1,  0,1, 0,0.4, 0.85,0.5,   0,0.5, 0.78,0, 0.85,0.5,  0,0.5, 0,0.1, 0.78,0
-  ]);
+  const Q = (x) => [0,0,.06, x,0,.06, x,0,-.055, 0,0,.06, x,0,-.055, 0,0,-.055];
+  const U = [0,1, 1,1, 1,0, 0,1, 1,0, 0,0];
+  const bfVerts = new Float32Array([...Q(-.08), ...Q(.08)]), bfUVs = new Float32Array([...U, ...U]);
   bflyGeo.setAttribute('position', new THREE.BufferAttribute(bfVerts, 3));
   bflyGeo.setAttribute('uv', new THREE.BufferAttribute(bfUVs, 2));
 
@@ -853,7 +885,7 @@
     fragmentShader: [
       'uniform sampler2D uTex; varying vec2 vUv; varying float vHue;',
       'void main(){',
-      '  vec3 t=texture2D(uTex,vUv).rgb;',
+      '  vec3 t=texture2D(uTex,vUv).rgb; if (texture2D(uTex, vUv).a < 0.4) discard;',
       '  if(vHue>=0.25 && vHue<0.5) t=vec3(t.b*1.2, t.g*1.15, t.r*1.3);',
       '  else if(vHue>=0.5 && vHue<0.75) t=vec3(t.r, t.r*0.92, t.b*0.6);',
       '  else if(vHue>=0.75) t=vec3(t.r*0.85, t.b*1.2, t.r*1.1);',
@@ -1030,7 +1062,10 @@
     cyber:     { color: 0x00f0ff, flicker: 0.04, label: 'Neon Cyber' },
     golden:    { color: 0xffd27d, flicker: 0.00, label: 'Golden Hour' },
     campfire:  { color: 0xff6a1a, flicker: 0.28, label: 'Campfire' },
-    moonlight: { color: 0x9ec5ff, flicker: 0.00, label: 'Moonlight' }
+    moonlight: { color: 0x9ec5ff, flicker: 0.00, label: 'Moonlight' },
+    candle: { color: 0xff8a2a, flicker: 0.35, label: '🕯 Candle' },
+    disco: { color: 0xff00aa, flicker: 0, cycle: 0.25, label: '🪩 Disco' },
+    aurora: { color: 0x44ffbb, flicker: 0.05, cycle: 0.04, label: '🌌 Aurora' }
   };
   const customLightGrp = new THREE.Group(); customLightGrp.userData.skipRealism = true;
   const customPointLight = new THREE.PointLight(0xffb347, 24.0, 9.5, 1.35);
@@ -1070,6 +1105,7 @@
     lightWasOn = true;
     const spec = LIGHT_STYLES[ST.lights.style] || LIGHT_STYLES.lantern;
     customPointLight.color.setHex(spec.color);
+    if (spec.cycle) customPointLight.color.setHSL((now * spec.cycle) % 1, 0.9, 0.6);
     customOrbMat.color.setHex(spec.color).lerp(new THREE.Color(0xffffff), 0.55);
     customInnerHalo.material.color.setHex(spec.color);
     customHalo.material.color.setHex(spec.color);
@@ -1129,12 +1165,14 @@
     m.userData = { baseW: 1.35 + (i % 3) * 0.45, baseH: 5.8 + (i % 2) * 0.9, dx: Math.cos(a) * (2.6 + (i % 3) * 1.1), dz: Math.sin(a) * (2.6 + (i % 3) * 1.1) };
     m.renderOrder = 3; m.raycast = () => {}; godRayGrp.add(m); rayBeams.push(m);
   }
+  let rayAnchor = null;
   function updateGodRays(now) {
+    if (!ST.godrays.on) rayAnchor = null;
     godRayGrp.visible = ST.godrays.on && !ST.storm.on; if (!godRayGrp.visible) return;
     rayUniforms.uTime.value = now;
     rayUniforms.uIntensity.value = ST.godrays.intensity;
     rayUniforms.uColor.value.setHex((RAY_COLORS[ST.godrays.color] || RAY_COLORS.warm).hex);
-    const { hp } = getHeadPose(), fy = getFloorY(hp.x, hp.z);
+    const hp = rayAnchor || (rayAnchor = getHeadPose().hp.clone()), fy = getFloorY(hp.x, hp.z);
     for (const m of rayBeams) {
       m.scale.set(m.userData.baseW * ST.godrays.width, m.userData.baseH, 1);
       m.position.set(hp.x + m.userData.dx * ST.godrays.spread, fy + 2.6, hp.z + m.userData.dz * ST.godrays.spread);
@@ -1147,7 +1185,7 @@
   // 8. REALISTIC RAIN (Velocity-Aligned Refractive Streaks + Micro-Splash)
   // ====================================================================
   const MAX_RAIN = 2500;
-  const rainGeo = new THREE.PlaneGeometry(0.010, 0.34);
+  const rainGeo = new THREE.PlaneGeometry(0.004, 0.42);
   const rainUniforms = { uSlant: { value: 0.30 }, uStorm: { value: 0.0 } };
   const rainMat = new THREE.ShaderMaterial({
     uniforms: rainUniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -1197,6 +1235,9 @@
 
   const _rDummy = new THREE.Object3D();
   function updateRain(dt) {
+    const wetOn = ST.rain.on || ST.storm.on;
+    rainSound(wetOn); wet.visible = wetOn;
+    if (wetOn) { const p = getHeadPose().hp; wet.position.set(p.x, getFloorY(p.x, p.z) + 0.006, p.z); wetU.uT.value = performance.now() * 0.001; }
     const active = ST.rain.on || ST.storm.on;
     rainMesh.visible = active; splashMesh.visible = active && ST.rain.splash > 0.05;
     if (!active) return;
@@ -1252,7 +1293,7 @@
 
   // Splash droplets triggered when hand/controller dips into water
   const MAX_W_DROPS = 48;
-  const wDropGeo = new THREE.SphereGeometry(0.012, 6, 6);
+  const wDropGeo = new THREE.SphereGeometry(0.004, 5, 4).scale(1, 2.5, 1);
   const wDropMat = new THREE.MeshBasicMaterial({ color: 0xe6f4ff, transparent: true, opacity: 0.72 });
   const wDropMesh = new THREE.InstancedMesh(wDropGeo, wDropMat, MAX_W_DROPS);
   wDropMesh.frustumCulled = false; wDropMesh.visible = false; wDropMesh.userData.skipRealism = true; root.add(wDropMesh);
@@ -1294,7 +1335,7 @@
       '    float age = uTime - uRipples[i].z;',
       '    if(age > 0.0 && age < 2.8){',
       '      float dist = length(wp.xz - uRipples[i].xy);',
-      '      wave += sin(dist * 24.0 - age * 10.5) * exp(-dist * 1.9) * exp(-age * 1.35) * 0.016 * uRipples[i].w * edgeAtten;',
+      '      float fr = dist - age * 0.55; wave += sin(fr * 30.0) * exp(-fr * fr * 40.0) * exp(-dist * 0.8) * exp(-age * 1.35) * 0.016 * uRipples[i].w * edgeAtten;',
       '    }',
       '  }',
       '  wp.y += wave; vWPos = wp.xyz;',
@@ -1316,7 +1357,7 @@
       '    float age = uTime - uRipples[i].z;',
       '    if(age > 0.0 && age < 2.8){',
       '      vec2 d = p - uRipples[i].xy; float dist = length(d) + 0.0001;',
-      '      float rg = sin(dist * 24.0 - age * 10.5) * exp(-dist * 1.8) * exp(-age * 1.25) * uRipples[i].w;',
+      '      float fr = dist - age * 0.55; float rg = sin(fr * 30.0) * exp(-fr * fr * 40.0) * exp(-dist * 0.8) * exp(-age * 1.25) * uRipples[i].w;',
       '      dx += (d.x/dist) * rg * 0.28; dz += (d.y/dist) * rg * 0.28;',
       '      foam += max(0.0, rg) * 0.34;',
       '    }',
@@ -1461,7 +1502,7 @@
 
   // Live glowing stroke preview for drawing water lake shape
   const drawPts = [], drawLineGeo = new THREE.BufferGeometry();
-  const drawLine = new THREE.Line(drawLineGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
+  const drawLine = new THREE.Line(drawLineGeo, new THREE.LineBasicMaterial({ color: 0x00ff55, depthTest: false }));
   drawLine.frustumCulled = false; drawLine.visible = false; drawLine.userData.skipRealism = true; root.add(drawLine);
   const drawStartDot = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.055, 20), new THREE.MeshBasicMaterial({ color: 0x00f0b4, side: THREE.DoubleSide }));
   drawStartDot.rotation.x = -Math.PI / 2; drawStartDot.visible = false; drawStartDot.userData.skipRealism = true; root.add(drawStartDot);
@@ -1714,8 +1755,8 @@
       '  float fall = 1.0 - vUv.y;',
       // Gravity acceleration stretches streaks vertically toward bottom
       '  float flowT = uTime * 2.1 * uSpeed;',
-      '  vec2 uv1 = vec2(vUv.x * 8.5, vUv.y * 4.0 + flowT + fall * 0.6);',
-      '  vec2 uv2 = vec2(vUv.x * 18.0 + 0.4, vUv.y * 8.5 + flowT * 1.55);',
+      '  vec2 uv1 = vec2(vUv.x * 26.0, vUv.y * 2.2 + flowT + fall * 0.6);',
+      '  vec2 uv2 = vec2(vUv.x * 60.0 + 0.4, vUv.y * 5.0 + flowT * 1.55);',
       '  float s1 = fbm(uv1), s2 = fbm(uv2);',
       '  float ribbons = s1 * 0.58 + s2 * 0.42;',
       // Aerated whitewater increases as water falls & breaks into spray
@@ -1758,7 +1799,7 @@
     wfMistPos[i * 3 + 2] = 0.35 + (Math.random() - 0.5) * 0.55;
   }
   const wfMistGeo = new THREE.BufferGeometry(); wfMistGeo.setAttribute('position', new THREE.BufferAttribute(wfMistPos, 3));
-  const wfMistMat = new THREE.PointsMaterial({ map: mistTex, color: 0xebf5ff, size: 0.36, transparent: true, opacity: 0.38, depthWrite: false });
+  const wfMistMat = new THREE.PointsMaterial({ map: mistTex, color: 0xebf5ff, size: 0.6, transparent: true, opacity: 0.2, depthWrite: false });
   const wfMist = new THREE.Points(wfMistGeo, wfMistMat);
   wfGrp.add(wfMist);
 
@@ -1781,7 +1822,7 @@
     wfUniforms.uTime.value = now; wfUniforms.uSpeed.value = ST.waterfall.flowSpeed;
     waterUniforms.uTime.value = now;
     wfMist.visible = ST.waterfall.mist > 0.05;
-    wfMistMat.opacity = 0.36 * ST.waterfall.mist;
+    wfMistMat.opacity = 0.2 * ST.waterfall.mist;
     const arr = wfMistGeo.attributes.position.array;
     for (let i = 0; i < wfMistCount; i++) {
       arr[i * 3 + 1] += 0.42 * ST.waterfall.flowSpeed * dt;
@@ -2036,7 +2077,7 @@
     } else if (tab === 'lights') {
       addBtn('l_follow', 294, cy + 16, 240, 44, `Follow Hand: ${cfg.followHand ? 'ON' : 'OFF'}`, cfg.followHand, () => { cfg.followHand = !cfg.followHand; refreshAllUI(); });
       addBtn('l_place', 550, cy + 16, 220, 44, 'Place Orb Here', false, () => { placeLightInFront(); cfg.on = true; refreshAllUI(); });
-      Object.keys(LIGHT_STYLES).forEach((k, i) => addBtn('ls_' + k, 44 + i * 164, cy + 76, 154, 42, LIGHT_STYLES[k].label.split(' ')[1] || k, cfg.style === k, () => { cfg.style = k; cfg.on = true; refreshAllUI(); }));
+      Object.keys(LIGHT_STYLES).forEach((k, i) => addBtn('ls_' + k, 44 + i * (800 / Object.keys(LIGHT_STYLES).length), cy + 76, 800 / Object.keys(LIGHT_STYLES).length - 6, 42, LIGHT_STYLES[k].label.split(' ')[1] || k, cfg.style === k, () => { cfg.style = k; cfg.on = true; refreshAllUI(); }));
       addSlider('l_int', sx, cy + 144, sw, 60, 'Light Intensity', cfg.intensity, 0.2, 4.5, v => `${v.toFixed(2)}`, v => { cfg.intensity = v; });
       addSlider('l_rng', sx, cy + 236, sw, 60, 'Light Range', cfg.range, 3.0, 20.0, v => `${v.toFixed(1)} m`, v => { cfg.range = v; });
     } else if (tab === 'godrays') {
