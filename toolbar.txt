@@ -1,17 +1,16 @@
 
 
 # ======================================================================
-# toolbar.txt — Final Unified Toybox Toolbar (v7.0 WebXR Optimized)
-#   - Zero Right-Lens Blink: Split dirty textures + 0 DOM churn in VR
-#   - Auto-Pinned @pin Quick Strip (Touches & future instructionX.txt)
-#   - Edit Mode pointer-ray selects any pointed model + Delete Selected
-#   - Laser Beam Toggle (keeps pointing reticle dot visible when OFF)
-#   - Multi-Brush 3D Drawing, Verlet Ropes, VR Locomotion & GitHub Editor
+# toolbar.txt — Clean Unified Toybox Toolbar (v7.1 WebXR Optimized)
+#   - Auto-Pinned @pin Quick Bar (Touches & future instructionX.txt)
+#   - Reset Button (restores original transforms/speeds without deleting)
+#   - Streamlined UI: removed IK handles, أدوات tab, Copy Me, and أفلت
+#   - Fixed Touches & Laser toggles + Zero Right-Lens Blink
 # ======================================================================
 
 @ability: toolbar_hud_and_github
 @autorun
-@desc: Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with zero-lag WebXR rendering, auto-pinned instructionX.txt quick bar, Edit Mode pointer selection, Laser toggle, Anim/Audio pickers, direct AR/VR switching, and GitHub .txt editor.
+@desc: Clean Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with auto-pinned instructionX.txt quick bar, Reset button, Edit Mode pointer selection, Laser toggle, Anim/Audio pickers, direct AR/VR switching, and GitHub .txt editor.
 @match: toolbar | vr menu | spatial menu | github editor | edit scripts | open menu | draw tool | القائمة | محرر جيتهب | الشريط
 @code:
 (function () {
@@ -28,7 +27,7 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
   // ====================================================================
-  // 0. SHARED STUDIO STATE (Selection, Modes, Time, Single-AI Brain)
+  // 0. SHARED STUDIO STATE, SNAPSHOTS & RESET-TO-ORIGINAL
   // ====================================================================
   const LITE_SPLAT_OPTS = {
     liteMode: false,
@@ -41,14 +40,62 @@
   const studioState = {
     selectedEntity: null,
     editMode: false,
-    ikMode: false,
     animMode: false,
     lookAtEnabled: true,
-    collisionsEnabled: true,
     timeScope: 'selected',
     globalTimeScale: 1.0,
     aiBrainEntity: null
   };
+
+  function captureOriginalTransform(ent) {
+    if (!ent?.group || ent.meta?._origCaptured) return;
+    ent.meta = ent.meta || {};
+    ent.meta._origCaptured = true;
+    ent.meta._origPos = ent.group.position.clone();
+    ent.meta._origQuat = ent.group.quaternion.clone();
+    ent.meta._origScale = ent.group.scale.clone();
+  }
+  // Snapshot any entities already in scene
+  for (const e of APP.entities || []) captureOriginalTransform(e);
+
+  function resetAllToOriginal() {
+    let count = 0;
+    for (const ent of APP.entities || []) {
+      if (!ent?.group || ent.category === 'world_fx') continue;
+      captureOriginalTransform(ent);
+      if (ent.isHeld && ent.heldBy && typeof ent.heldBy === 'object') {
+        try { APP.releaseEntity?.(ent.heldBy); } catch (_) {}
+      }
+      if (ent.meta?._origPos) ent.group.position.copy(ent.meta._origPos);
+      if (ent.meta?._origQuat) ent.group.quaternion.copy(ent.meta._origQuat);
+      if (ent.meta?._origScale) ent.group.scale.copy(ent.meta._origScale);
+      ent.group.updateMatrixWorld(true);
+      if (ent.physics) {
+        ent.physics.vel?.set(0, 0, 0);
+        ent.physics.angVel?.set(0, 0, 0);
+        if (ent.physics.body) {
+          ent.physics.body.velocity.set(0, 0, 0);
+          ent.physics.body.angularVelocity.set(0, 0, 0);
+        }
+        APP.syncEntityToCannonBody?.(ent, true);
+      }
+      count++;
+    }
+    for (const item of APP.modes?.getSceneItems?.() || []) {
+      item.playing = true;
+      item.timeScale = 1.0;
+    }
+    if (APP.xrRig) {
+      APP.xrRig.position.set(0, 0, 0);
+      APP.xrRig.rotation.set(0, 0, 0);
+      APP.xrRig.updateMatrixWorld(true);
+    }
+    setEditMode(false);
+    setAnimMode(false);
+    APP.modes?.setTimeScale?.(1.0);
+    APP.ui?.toast?.(`🔄 Reset ${count} item(s) to original state!`, 2000);
+    syncState();
+  }
 
   function getSelectedEntity() { return APP.modes?.getSelectedItem?.()?.entity || studioState.selectedEntity; }
   function selectEntity(ent) {
@@ -85,11 +132,22 @@
   }
 
   function setEditMode(v) { APP.modes?.setEditMode?.(v); studioState.editMode = !!APP.modes?.getEditMode?.(); syncState(); }
-  function setIKMode(v) { APP.modes?.setIKMode?.(v); studioState.ikMode = !!APP.modes?.getIKMode?.(); syncState(); }
   function setAnimMode(v) { APP.modes?.setAnimMode?.(v); studioState.animMode = !!APP.modes?.getAnimMode?.(); syncState(); }
   function setLookAtEnabled(v) { studioState.lookAtEnabled = !!v; APP.ik?.setLookAtEnabled?.(studioState.lookAtEnabled); syncState(); }
   function getActiveTimeScale() { return APP.modes?.getActiveTimeScale ? APP.modes.getActiveTimeScale() : 1.0; }
   function setTimeScale(val) { APP.modes?.setTimeScale?.(val); syncState(); }
+
+  function toggleLaserPointer() {
+    const next = !(APP.isLaserVisible ? APP.isLaserVisible() : APP.laserVisible !== false);
+    if (typeof APP.setLaserVisible === 'function') APP.setLaserVisible(next);
+    else APP.laserVisible = next;
+    for (const h of Object.values(APP.hands || {})) {
+      if (h?.rayLine) h.rayLine.visible = next && !!h.active && !h.isHand;
+    }
+    APP.ui?.toast?.(next ? '🔦 Laser: ON' : '🔦 Laser: OFF (Point dot active)', 1500);
+    syncState();
+    return next;
+  }
 
   function deleteSelectedEntity() {
     if (APP.modes?.deleteSelectedTarget?.()) { studioState.selectedEntity = APP.modes?.getSelectedItem?.()?.entity || null; syncState(); return true; }
@@ -198,7 +256,7 @@
   }
 
   // ====================================================================
-  // 1. VR JOYSTICK LOCOMOTION, GRAB PUSH/PULL & STICKY-GRAB GUARD
+  // 1. VR JOYSTICK LOCOMOTION, GRAB PUSH/PULL & RELEASE GUARD
   // ====================================================================
   const rawInputState = new Map(), releasedFrames = new Map();
   const tmpJoyFwd = new V3(), tmpJoyRight = new V3(), tmpJoyDir = new V3();
@@ -693,6 +751,7 @@
             }
           }
           if (st.ent.group?.userData) { delete st.ent.group.userData._handCol; delete st.ent.group.userData._geoLocal; delete st.ent.group.userData._boundsCache; }
+          captureOriginalTransform(st.ent);
           if (!this.strokes.includes(st.ent)) this.strokes.push(st.ent);
         }
       }
@@ -782,22 +841,28 @@
   setTimeout(() => { try { getDrawingGoldTextures(); getDrawingRopeTextures(); getSmokePuffTexture(); } catch (_) {} }, 150);
 
   // ====================================================================
-  // 5. KID-FRIENDLY TOYBOX SECTIONS & PINNED TOOLS DISCOVERY
+  // 5. STREAMLINED SECTIONS & CLEAN PINNED TOOLS FILTER
   // ====================================================================
   const MINI_DEFS = [
     { id: 'draw',    label: '🎨 ارسم',   title: '🎨 الرسم الحر السهل',        accent: '#34d399', fill: '#065f46' },
     { id: 'portals', label: '🌀 بوابات', title: '🌀 البوابات والسبلات',       accent: '#38bdf8', fill: '#0369a1' },
-    { id: 'studio',  label: '🎬 تحرير',  title: '🎬 تحرير المجسمات و IK/Anim', accent: '#f59e0b', fill: '#b45309' },
-    { id: 'optics',  label: '✨ المنظر', title: '✨ الإضاءة والليزر والمنظر', accent: '#a78bfa', fill: '#5b21b6' },
-    { id: 'pins',    label: '⚡ أدوات',  title: '⚡ أدواتي المضافة (@pin)',   accent: '#fbbf24', fill: '#92400e' }
+    { id: 'studio',  label: '🎬 تحرير',  title: '🎬 تحرير المجسمات والحركة',  accent: '#f59e0b', fill: '#b45309' },
+    { id: 'optics',  label: '✨ المنظر', title: '✨ الإضاءة والليزر والمنظر', accent: '#a78bfa', fill: '#5b21b6' }
   ];
-  const UI_STATE = { activeMini: null, pinsPage: 0 };
+  const UI_STATE = { activeMini: null };
 
+  // Filter out unwanted legacy pins (like "copy me" or "ik handles") while keeping Touches & user instructionX pins!
   function getPinnedList() {
-    if (typeof APP.getPinnedAbilities === 'function') return APP.getPinnedAbilities();
-    if (APP.abilities instanceof Map) return Array.from(APP.abilities.values()).filter((a) => a && a.pin);
-    return [];
+    const raw = typeof APP.getPinnedAbilities === 'function'
+      ? APP.getPinnedAbilities()
+      : (APP.abilities instanceof Map ? Array.from(APP.abilities.values()).filter((a) => a && a.pin) : []);
+    return raw.filter((ab) => {
+      const s = `${ab.id || ''} ${ab.pinLabel || ''} ${ab.label || ''}`.toLowerCase();
+      if (/\b(copy\s*me|copy_me|mirror\s*me|ik\s*handle|ik_handle|اقلدك|نسخ حرك)\b/.test(s)) return false;
+      return true;
+    });
   }
+
   function applyLegacyDockState() {
     for (const id of ['inst4-hud', 'inst1-portal-splat-hud', 'wxr-env-picker-btn', 'wxr-realism-toggle-btn']) {
       const el = document.getElementById(id); if (el) el.classList.add('nxr-docked-hidden');
@@ -825,8 +890,8 @@
       '.toy-btn.on{background:#059669;border-color:#6ee7b7;color:#fff;box-shadow:0 4px 14px rgba(16,185,129,0.35);}',
       '.toy-btn.warn{background:#d97706;border-color:#fde68a;color:#fff;}',
       '.toy-btn.bad{background:rgba(190,18,60,0.72);border-color:#fda4af;color:#fff1f2;}',
-      '.toy-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:8px 0;}',
-      '@media(max-width:620px){.toy-tabs{grid-template-columns:repeat(3,minmax(0,1fr));}}',
+      '.toy-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:8px 0;}',
+      '@media(max-width:620px){.toy-tabs{grid-template-columns:repeat(2,minmax(0,1fr));}}',
       '.toy-tab{border-radius:16px;padding:9px 6px;font-size:13.5px;font-weight:800;border:2px solid rgba(255,255,255,0.20);background:rgba(255,255,255,0.08);color:#f1f5f9;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;transition:all .15s;}',
       '.toy-tab:hover{transform:translateY(-2px);background:rgba(255,255,255,0.16);}',
       '.toy-tab.active{color:#0b1322;box-shadow:0 6px 18px rgba(0,0,0,0.32);transform:translateY(-2px);}',
@@ -866,19 +931,15 @@
     let editDragHand = null, editDragDist = 1.5;
     const editDragOffset = new V3(), smoothEditPos = new V3();
     let editTwoHandActive = false, editStartDist = 0.2, editStartScale = 1.0, editStartAngle = 0, editStartRotY = 0;
-    let ikGrabHand = null, ikGrabHandle = null, ikGrabDist = 1.5, ikDirectHand = false;
-    const smoothIkTarget = new V3();
     const animGripUsedStick = { left: false, right: false };
     const prevCtrlState = { left: { trig: false, grip: false }, right: { trig: false, grip: false } };
 
-    // Built-in pointer-ray target picker for Edit Mode
     function pickEditTargetFromRay(origin, dir) {
       if (APP.modes?.findTargetFromRay) {
         const hit = APP.modes.findTargetFromRay(origin, dir, true);
         if (hit) return hit;
       }
-      const items = APP.modes?.getSceneItems?.() || [];
-      const roots = [];
+      const items = APP.modes?.getSceneItems?.() || [], roots = [];
       for (const it of items) if (it?.object?.visible && it.classification !== 'scene') roots.push(it.object);
       for (const ent of APP.entities || []) if (ent?.group?.visible && ent.category !== 'world_fx' && ent.category !== 'scene' && !roots.includes(ent.group)) roots.push(ent.group);
       if (!roots.length) return null;
@@ -924,7 +985,6 @@
       return { grp, mat, hitSphere };
     }
 
-    // Fast native MeshBasicMaterial (eliminates custom shader & double-gamma stall in Quest right eye)
     function makeCanvasSurface(width, height, canvasW, canvasH) {
       const cv = document.createElement('canvas'); cv.width = canvasW; cv.height = canvasH;
       const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
@@ -1019,7 +1079,7 @@
       board.mainZones = [];
       const ctx = mainSurf.ctx, W = MAIN_CW, H = MAIN_CH;
       ctx.clearRect(0, 0, W, H);
-      const borderCol = studioState.editMode ? '#f59e0b' : (studioState.animMode ? '#c084fc' : (studioState.ikMode ? '#38bdf8' : 'rgba(56, 232, 255, 0.85)'));
+      const borderCol = studioState.editMode ? '#f59e0b' : (studioState.animMode ? '#c084fc' : 'rgba(56, 232, 255, 0.85)');
       drawRoundRect(ctx, 6, 6, W - 12, H - 12, 32, 'rgba(5, 22, 38, 0.94)', borderCol, 3.2);
 
       const sel = getSelectedEntity();
@@ -1033,16 +1093,16 @@
       const botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
       const aiHostTxt = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 8)}` : (botOn ? '🤖 أطلس شغّال' : '🤖 أطلس');
       const topBtns = [
-        { id: 'c_mic',  lbl: APP.micActive ? '🎤 المايك شغّال' : '🎤 المايك', act: !!APP.micActive, fn: () => APP.toggleMic?.() },
-        { id: 'c_bot',  lbl: aiHostTxt, act: botOn || !!studioState.aiBrainEntity, fn: () => { if (studioState.aiBrainEntity) assignAIBrainToEntity(null); else APP.bot?.toggle?.(); } },
-        { id: 'c_lang', lbl: APP.lang === 'ar-DZ' ? '🌐 عربي' : '🌐 EN', act: APP.lang === 'ar-DZ', fn: () => APP.setLang?.(APP.lang === 'ar-DZ' ? 'en-US' : 'ar-DZ') },
-        { id: 'c_drop', lbl: '🖐️ أفلت', act: false, fn: () => { releaseStuckGrabs(true); APP.ui?.toast?.('تم إفلات الأشياء!', 1400); } },
-        { id: 'c_clr',  lbl: '🗑️ امسح الكل', warn: true, fn: () => { vrDraw.clearAll(); APP.clearAllEntities?.(); } }
+        { id: 'c_mic',   lbl: APP.micActive ? '🎤 المايك شغّال' : '🎤 المايك', act: !!APP.micActive, fn: () => APP.toggleMic?.() },
+        { id: 'c_bot',   lbl: aiHostTxt, act: botOn || !!studioState.aiBrainEntity, fn: () => { if (studioState.aiBrainEntity) assignAIBrainToEntity(null); else APP.bot?.toggle?.(); } },
+        { id: 'c_lang',  lbl: APP.lang === 'ar-DZ' ? '🌐 عربي' : '🌐 EN', act: APP.lang === 'ar-DZ', fn: () => APP.setLang?.(APP.lang === 'ar-DZ' ? 'en-US' : 'ar-DZ') },
+        { id: 'c_reset', lbl: '🔄 إعادة ضبط', act: false, fill: '#1e3a5f', stroke: '#38bdf8', fn: () => resetAllToOriginal() },
+        { id: 'c_clr',   lbl: '🗑️ امسح الكل', warn: true, fn: () => { vrDraw.clearAll(); APP.clearAllEntities?.(); } }
       ];
       const padX = 20, gap = 10, bw = (W - padX * 2 - gap * 4) / 5;
       topBtns.forEach((btn, idx) => {
         const bx = padX + (4 - idx) * (bw + gap);
-        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, btn.id, bx, 68, bw, 62, btn.lbl, { active: btn.act, warn: btn.warn, fontSize: 19, action: btn.fn });
+        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, btn.id, bx, 68, bw, 62, btn.lbl, { active: btn.act, warn: btn.warn, fill: btn.fill, stroke: btn.stroke, fontSize: 19, action: btn.fn });
       });
 
       const w = typeof APP.instWeight === 'number' ? APP.instWeight : 50;
@@ -1063,7 +1123,7 @@
       MINI_DEFS.forEach((def, idx) => {
         const isOpen = UI_STATE.activeMini === def.id, mx = padX + (MINI_DEFS.length - 1 - idx) * (mw + mGap);
         paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'tab_' + def.id, mx, 200, mw, 86, isOpen ? ('▲ ' + def.label) : def.label, {
-          active: isOpen, activeFill: def.fill, activeStroke: def.accent, fontSize: 21, radius: 22, action: () => toggleMiniToolbar(def.id)
+          active: isOpen, activeFill: def.fill, activeStroke: def.accent, fontSize: 22, radius: 22, action: () => toggleMiniToolbar(def.id)
         });
       });
 
@@ -1073,7 +1133,7 @@
         { id: 'open_assets', lbl: '📦 الأصول', act: false, fn: () => APP.xrUI?.toggleAssets?.() },
         { id: 'open_scene_list', lbl: '📋 المجسمات', act: false, fn: () => openModelSelectorList() },
         { id: 'open_keyboard', lbl: '⌨️ كيبورد', act: false, fn: () => APP.xrUI?.toggleKeyboard?.('command') },
-        ...pins.slice(0, 3).map(ab => ({
+        ...pins.slice(0, 4).map(ab => ({
           id: 'qpin_' + ab.id, lbl: '✨ ' + (ab.pinLabel || ab.label || ab.id), act: true,
           fill: '#92400e', stroke: '#fbbf24',
           fn: () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id)
@@ -1169,14 +1229,14 @@
         const clsLbl = cls === 'character' ? 'شخصية CHAR' : (cls === 'scene' ? 'مشهد SCENE' : (cls === 'object' ? 'مجسم OBJ' : '--'));
         const speed = getActiveTimeScale(), isAIHost = !!(sel && studioState.aiBrainEntity === sel);
 
-        const bw6 = (W - px * 2 - g * 5) / 6;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_list', px + (bw6 + g) * 5, 74, bw6, 60, '📋 القائمة', { active: true, activeFill: '#0c4a6e', fontSize: 16, action: () => openModelSelectorList() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_del_sel', px + (bw6 + g) * 4, 74, bw6, 60, '🗑️ حذف المحدد', { warn: true, fontSize: 15, action: () => deleteSelectedEntity() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw6 + g) * 3, 74, bw6, 60, clsLbl, { active: cls !== 'none', fontSize: 15, action: () => cycleEntityClass(sel) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit', px + (bw6 + g) * 2, 74, bw6, 60, studioState.editMode ? '✏️ Edit ON' : '✏️ Edit', { active: studioState.editMode, activeFill: '#d97706', fontSize: 16, action: () => setEditMode(!studioState.editMode) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ik',   px + (bw6 + g) * 1, 74, bw6, 60, studioState.ikMode ? '🦴 IK ON' : '🦴 IK', { active: studioState.ikMode, activeFill: '#0284c7', fontSize: 17, action: () => setIKMode(!studioState.ikMode) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_anim', px, 74, bw6, 60, studioState.animMode ? '🎞️ Anim ON' : '🎞️ Anim', { active: studioState.animMode, activeFill: '#7e22ce', fontSize: 15, action: () => setAnimMode(!studioState.animMode) });
+        const bw5 = (W - px * 2 - g * 4) / 5;
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_list', px + (bw5 + g) * 4, 74, bw5, 60, '📋 القائمة', { active: true, activeFill: '#0c4a6e', fontSize: 17, action: () => openModelSelectorList() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_del_sel', px + (bw5 + g) * 3, 74, bw5, 60, '🗑️ حذف المحدد', { warn: true, fontSize: 16, action: () => deleteSelectedEntity() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw5 + g) * 2, 74, bw5, 60, clsLbl, { active: cls !== 'none', fontSize: 15, action: () => cycleEntityClass(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit', px + (bw5 + g) * 1, 74, bw5, 60, studioState.editMode ? '✏️ Edit ON' : '✏️ Edit', { active: studioState.editMode, activeFill: '#d97706', fontSize: 17, action: () => setEditMode(!studioState.editMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_anim', px, 74, bw5, 60, studioState.animMode ? '🎞️ Anim ON' : '🎞️ Anim', { active: studioState.animMode, activeFill: '#7e22ce', fontSize: 16, action: () => setAnimMode(!studioState.animMode) });
 
+        const bw6 = (W - px * 2 - g * 5) / 6;
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ai_brain', px + (bw6 + g) * 4, 146, bw6 * 2 + g, 58, isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', { active: isAIHost, activeFill: '#059669', fontSize: 15, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500) });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_look', px + (bw6 + g) * 3, 146, bw6, 58, studioState.lookAtEnabled ? '👀 Look ON' : '👀 Look', { active: studioState.lookAtEnabled, fontSize: 15, action: () => setLookAtEnabled(!studioState.lookAtEnabled) });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_scope', px + (bw6 + g) * 2, 146, bw6, 58, studioState.timeScope === 'all' ? '⏱️ الكل' : '⏱️ المحدد', { active: studioState.timeScope === 'all', fontSize: 15, action: () => { studioState.timeScope = studioState.timeScope === 'all' ? 'selected' : 'all'; APP.modes?.setTimeScope?.(studioState.timeScope); } });
@@ -1189,7 +1249,6 @@
           paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, tid, bx, 216, bw6, 58, tlbl, { active: Math.abs(speed - tval) < 0.05 || (tid === 't_frz' && speed === 0), warn: tid === 't_frz' && speed === 0, fontSize: 16, action: () => setTimeScale(tval) });
         });
 
-        const bw5 = (W - px * 2 - g * 4) / 5;
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_clip_n', px + (bw5 + g) * 4, 286, bw5, 64, '🎞️ حركة تالية', { fontSize: 16, action: () => cycleSelectedClip(1) });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_anim', px + (bw5 + g) * 3, 286, bw5, 64, '+ أضف حركة', { fontSize: 16, action: () => triggerAddAnimForSelected() });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_mp3', px + (bw5 + g) * 2, 286, bw5, 64, '+ صوت MP3', { fontSize: 16, action: () => triggerAddAudioForSelected() });
@@ -1201,31 +1260,16 @@
       } else if (id === 'optics') {
         const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : false, env = vis ? vis.getEnvironment() : 'default';
         const shSrc = vis?.tune?.shadowSource === 'spot' ? 'كشاف' : 'شمس';
-        const animL = !!vis?.tune?.animateLights, laserOn = APP.isLaserVisible ? APP.isLaserVisible() : true;
+        const animL = !!vis?.tune?.animateLights, laserOn = APP.isLaserVisible ? APP.isLaserVisible() : (APP.laserVisible !== false);
         const bw2 = (W - px * 2 - g) / 2, bh = 74;
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_real', px + bw2 + g, 76, bw2, bh, '✨ إضاءة وظلال واقعية: ' + (realOn ? 'ON' : 'OFF'), { active: realOn, fontSize: 20, action: () => vis?.toggleRealism?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_laser', px, 76, bw2, bh, '🔦 الليزر: ' + (laserOn ? 'ON' : 'OFF (نقطة فقط)'), { active: laserOn, fontSize: 20, action: () => APP.setLaserVisible?.(!laserOn) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_laser', px, 76, bw2, bh, '🔦 الليزر: ' + (laserOn ? 'ON' : 'OFF (نقطة فقط)'), { active: laserOn, fontSize: 20, action: () => toggleLaserPointer() });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_shsrc', px + bw2 + g, 162, bw2, bh, '☀️ مصدر الظل: ' + shSrc, { active: realOn, fontSize: 20, action: () => vis?.setShadowSource?.(shSrc === 'شمس' ? 'spot' : 'directional') });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_animl', px, 162, bw2, bh, '💫 تحريك الأضواء: ' + (animL ? 'ON' : 'OFF'), { active: animL, fontSize: 20, action: () => vis?.setAnimateLights?.(!animL) });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_def', px + bw2 + g, 248, bw2, bh, '🌐 غرفتي الحقيقية', { active: env === 'default', fontSize: 20, action: () => vis?.setEnvironment?.('default') });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_mtx', px, 248, bw2, bh, '🟩 عالم الأرقام', { active: env === 'matrix_black', fontSize: 20, action: () => vis?.setEnvironment?.('matrix_black') });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_con', px + bw2 + g, 334, bw2, bh, '⬜ غرفة بيضاء (تدريب)', { active: env === 'training', fontSize: 20, action: () => vis?.setEnvironment?.('training') });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_touches', px, 334, bw2, bh, '✨ اللمسات الأخيرة (Touches)', true, { active: true, activeFill: '#92400e', activeStroke: '#fbbf24', fontSize: 19, action: () => APP.runAbility?.('final_touches_toggle', 'open touches') });
-      } else if (id === 'pins') {
-        const pins = getPinnedList(), perPage = 6, pCount = Math.max(1, Math.ceil(pins.length / perPage));
-        if (UI_STATE.pinsPage >= pCount) UI_STATE.pinsPage = 0;
-        const slice = pins.slice(UI_STATE.pinsPage * perPage, (UI_STATE.pinsPage + 1) * perPage);
-        if (!slice.length) { ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 22px system-ui, sans-serif'; drawText(ctx, 'لا توجد أدوات مضافة (@pin) بعد.', W / 2, 220, 'center'); }
-        else {
-          const bw2 = (W - px * 2 - g) / 2, bh = 82;
-          slice.forEach((ab, idx) => {
-            const c = idx % 2, r = Math.floor(idx / 2), bx = px + (1 - c) * (bw2 + g), by = 78 + r * (bh + 12);
-            paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_pin_' + ab.id, bx, by, bw2, bh, ab.pinLabel || ab.label || ab.id, { fontSize: 20, action: () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id) });
-          });
-        }
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_next', W - 196, 364, 174, 52, 'التالي >', { fontSize: 19, action: () => { UI_STATE.pinsPage = (UI_STATE.pinsPage + 1) % pCount; } });
-        ctx.fillStyle = '#fde68a'; ctx.font = 'bold 20px system-ui, sans-serif'; drawText(ctx, `${UI_STATE.pinsPage + 1} / ${pCount}`, W / 2, 390, 'center');
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_prev', 22, 364, 174, 52, '< السابق', { fontSize: 19, action: () => { UI_STATE.pinsPage = (UI_STATE.pinsPage - 1 + pCount) % pCount; } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_touches', px, 334, bw2, bh, '✨ اللمسات الأخيرة (Touches)', { active: true, activeFill: '#92400e', activeStroke: '#fbbf24', fontSize: 19, action: () => APP.runAbility?.('final_touches_toggle', 'open touches') });
       }
       miniSurf.tex.needsUpdate = true;
     }
@@ -1435,25 +1479,6 @@
         }
       } else { editTwoHandActive = false; editDragHand = null; anchorGroup.visible = false; }
 
-      if (studioState.ikMode && APP.ik && !studioState.editMode && !studioState.animMode) {
-        for (const [hk, hand, trig, grip, prev] of [['left', lHand, lTrig, lGrip, prevCtrlState.left], ['right', rHand, rTrig, rGrip, prevCtrlState.right]]) {
-          if (!hand?.active) { if (ikGrabHand === hk) { APP.ik.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null; } continue; }
-          const wantGrab = (trig || grip) && !menuBlockedHands.has(hk), prevWant = prev.trig || prev.grip;
-          if (wantGrab && !prevWant && !ikGrabHand && typeof APP.ik.findGrabHandle === 'function') {
-            raycaster.set(hand.rayOrigin, hand.rayDir);
-            const hit = APP.ik.findGrabHandle(raycaster.ray, hand.pos);
-            if (hit) { ikGrabHand = hk; ikGrabHandle = hit.handle; ikGrabDist = hit.dist; ikDirectHand = !!hit.directHand; smoothIkTarget.copy(hit.point); APP.ik.beginGrab?.(ikGrabHandle, smoothIkTarget); }
-          }
-          if (!wantGrab && ikGrabHand === hk) { APP.ik.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null; }
-        }
-        if (ikGrabHand && ikGrabHandle) {
-          blockLocomotion = true; const hand = hands[ikGrabHand];
-          if (ikDirectHand) smoothIkTarget.lerp(hand.pos, 1 - Math.exp(-18 * dt));
-          else { const ax = getHandAxes(hand); if (Math.abs(ax.y) > 0) ikGrabDist = clamp(ikGrabDist - ax.y * 2.0 * dt, 0.25, 8.0); tmpHit.copy(hand.rayOrigin).addScaledVector(hand.rayDir, ikGrabDist); smoothIkTarget.lerp(tmpHit, 1 - Math.exp(-16 * dt)); }
-          APP.ik.moveGrab?.(ikGrabHandle, smoothIkTarget, dt);
-        }
-      } else if (ikGrabHand) { APP.ik?.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null; }
-
       if (studioState.animMode) {
         for (const [hk, hand, grip, prev] of [['left', lHand, lGrip, prevCtrlState.left.grip], ['right', rHand, rGrip, prevCtrlState.right.grip]]) {
           if (!hand?.active || hand.isHand) { animGripUsedStick[hk] = false; continue; }
@@ -1469,8 +1494,7 @@
       return blockLocomotion;
     }
 
-    const _rayTargets = [];
-    const _rayKinds = [];
+    const _rayTargets = [], _rayKinds = [];
 
     function updateInteraction(dt, elapsed) {
       const hands = APP.hands || {};
@@ -1650,7 +1674,7 @@
   })();
 
   // ====================================================================
-  // 7. UNIFIED KID-FRIENDLY 2D TOYBOX HUD (WITH AUTO-PIN QUICK STRIP)
+  // 7. UNIFIED KID-FRIENDLY 2D TOYBOX HUD (WITH RESET & AUTO-PIN STRIP)
   // ====================================================================
   let hudContainer = null, miniDockEl = null, mainCardEl = null, cmdInput = null;
 
@@ -1675,7 +1699,7 @@
       '  <button type="button" class="toy-btn" id="tb-mic-btn">🎤 مايك</button>',
       '  <button type="button" class="toy-btn" id="tb-bot-btn">🤖 أطلس</button>',
       '  <button type="button" class="toy-btn" id="tb-vr-btn">🧸 لوحة 3D</button>',
-      '  <button type="button" class="toy-btn" id="tb-drop-btn">🖐️ أفلت</button>',
+      '  <button type="button" class="toy-btn" id="tb-reset-btn">🔄 إعادة ضبط</button>',
       '  <button type="button" class="toy-btn bad" id="tb-clear-btn">🗑️ مسح</button>',
       '</div>',
       '<div class="toy-tabs" id="tb-mini-strip"></div>',
@@ -1695,7 +1719,7 @@
     mainCardEl.querySelector('#tb-mic-btn').addEventListener('click', () => { APP.toggleMic?.(); });
     mainCardEl.querySelector('#tb-bot-btn').addEventListener('click', () => { if (studioState.aiBrainEntity) assignAIBrainToEntity(null); else APP.bot?.toggle?.(); syncState(); });
     mainCardEl.querySelector('#tb-vr-btn').addEventListener('click', () => { vrMenu.toggle(); syncState(); });
-    mainCardEl.querySelector('#tb-drop-btn').addEventListener('click', () => { releaseStuckGrabs(true); APP.ui?.toast?.('تم إفلات الأشياء!', 1400); });
+    mainCardEl.querySelector('#tb-reset-btn').addEventListener('click', () => resetAllToOriginal());
     mainCardEl.querySelector('#tb-clear-btn').addEventListener('click', () => { vrDraw.clearAll(); APP.clearAllEntities?.(); });
     function submitCmd() { const txt = (cmdInput.value || '').trim(); if (!txt) return; cmdInput.value = ''; APP.executeCommand?.(txt, 'text'); }
     mainCardEl.querySelector('#tb-send-btn').addEventListener('click', submitCmd);
@@ -1717,14 +1741,12 @@
         strip.appendChild(tab);
       }
     }
-    // Auto-Pin Quick Strip on 2D HUD so Touches & future @pin tools appear directly!
     const pinStrip = mainCardEl.querySelector('#tb-pin-strip');
     if (pinStrip) {
       const pins = getPinnedList();
       if (!pins.length) { pinStrip.style.display = 'none'; pinStrip.innerHTML = ''; }
       else {
-        pinStrip.style.display = 'flex';
-        pinStrip.innerHTML = '';
+        pinStrip.style.display = 'flex'; pinStrip.innerHTML = '';
         for (const ab of pins) {
           const b = document.createElement('button'); b.type = 'button';
           b.className = 'toy-btn warn'; b.style.padding = '5px 12px'; b.style.fontSize = '12.5px';
@@ -1798,7 +1820,7 @@
         mk2DBtn('✖ أغلق البوابات', false, true, () => i1?.closeAllPortals?.()),
         mk2DBtn('🧍 شخصية سبلات: ' + (curM ? curM.cleanName.slice(0, 9) : 'تلقائي'), false, false, () => i1?.spawnVsplatModel?.(curM?.cleanName || null, LITE_SPLAT_OPTS)),
         mk2DBtn('↻ غيّر المجسم', false, false, () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; }),
-        mk2DBtn('🌍 عالم سبلات: ' + (curS ? curS.cleanName.slice(0, 9) : 'تلقائي'), !!i1?.state?.worldSplat, false, () => i1?.loadSplatWorldScene?.(curS?.cleanName || null, LITE_SPLAT_OPTS)),
+        mk2DBtn('🌍 عالم سبلات: ' + (curS ? curS.cleanName.slice(0, 9) : 'تلقائي'), !!i1?.state?.worldSplat, false, () => i1?.loadSplatWorldScene?.(curScene?.cleanName || curS?.cleanName || null, LITE_SPLAT_OPTS)),
         mk2DBtn('🧹 امسح العالم', false, false, () => i1?.clearSplatWorld?.())
       );
     } else if (id === 'studio') {
@@ -1810,7 +1832,6 @@
         mk2DBtn('التالي >', false, false, () => cycleSelectedEntity(1)),
         mk2DBtn(`التصنيف: ${cls.toUpperCase()}`, cls !== 'none', false, () => cycleEntityClass(sel)),
         mk2DBtn(studioState.editMode ? '✏️ Edit: ON' : '✏️ Edit: OFF', false, false, () => setEditMode(!studioState.editMode), studioState.editMode),
-        mk2DBtn(studioState.ikMode ? '🦴 IK: ON' : '🦴 IK: OFF', studioState.ikMode, false, () => setIKMode(!studioState.ikMode)),
         mk2DBtn(studioState.animMode ? '🎞️ Anim: ON' : '🎞️ Anim: OFF', studioState.animMode, false, () => setAnimMode(!studioState.animMode)),
         mk2DBtn(isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', isAIHost, false, () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500)),
         mk2DBtn(studioState.lookAtEnabled ? '👀 LookAt: ON' : '👀 LookAt: OFF', studioState.lookAtEnabled, false, () => setLookAtEnabled(!studioState.lookAtEnabled)),
@@ -1828,10 +1849,10 @@
       );
     } else if (id === 'optics') {
       const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : false, env = vis ? vis.getEnvironment() : 'default';
-      const shSrc = vis?.tune?.shadowSource === 'spot' ? 'كشاف' : 'شمس', animL = !!vis?.tune?.animateLights, laserOn = APP.isLaserVisible ? APP.isLaserVisible() : true;
+      const shSrc = vis?.tune?.shadowSource === 'spot' ? 'كشاف' : 'شمس', animL = !!vis?.tune?.animateLights, laserOn = APP.isLaserVisible ? APP.isLaserVisible() : (APP.laserVisible !== false);
       grid.append(
         mk2DBtn('✨ إضاءة وظلال: ' + (realOn ? 'ON' : 'OFF'), realOn, false, () => vis?.toggleRealism?.()),
-        mk2DBtn('🔦 الليزر: ' + (laserOn ? 'ON' : 'OFF'), laserOn, false, () => APP.setLaserVisible?.(!laserOn)),
+        mk2DBtn('🔦 الليزر: ' + (laserOn ? 'ON' : 'OFF'), laserOn, false, () => toggleLaserPointer()),
         mk2DBtn('☀️ الظل: ' + shSrc, realOn, false, () => vis?.setShadowSource?.(shSrc === 'شمس' ? 'spot' : 'directional')),
         mk2DBtn('💫 تحريك الأضواء: ' + (animL ? 'ON' : 'OFF'), animL, false, () => vis?.setAnimateLights?.(!animL)),
         mk2DBtn('🌐 غرفتي الحقيقية', env === 'default', false, () => vis?.setEnvironment?.('default')),
@@ -1839,10 +1860,6 @@
         mk2DBtn('⬜ غرفة بيضاء', env === 'training', false, () => vis?.setEnvironment?.('training')),
         mk2DBtn('✨ Touches', true, false, () => APP.runAbility?.('final_touches_toggle', 'open touches'), true)
       );
-    } else if (id === 'pins') {
-      const pins = getPinnedList();
-      if (!pins.length) { const msg = document.createElement('div'); msg.style.cssText = 'font-size:13px;color:#cbd5e1;padding:6px;'; msg.textContent = 'ستظهر هنا أي أداة سريعة (@pin).'; grid.appendChild(msg); }
-      else for (const ab of pins) grid.appendChild(mk2DBtn(ab.pinLabel || ab.label || ab.id, false, false, () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id)));
     }
     card.appendChild(grid); miniDockEl.appendChild(card);
   }
@@ -2053,7 +2070,8 @@
   const unsubs = [
     APP.on?.('modules:loaded', () => { refresh(); applyLegacyDockState(); }),
     APP.on?.('ability:registered', refresh),
-    APP.on?.('entity:created', (ent) => { if (ent) selectEntity(ent); }),
+    APP.on?.('entity:registered', (ent) => { captureOriginalTransform(ent); }),
+    APP.on?.('entity:created', (ent) => { captureOriginalTransform(ent); if (ent) selectEntity(ent); }),
     APP.on?.('mode:changed', syncState), APP.on?.('modes:changed', syncState),
     APP.on?.('instWeight:changed', syncState), APP.on?.('mic:changed', syncState),
     APP.on?.('drawing:gravity_changed', syncState), APP.on?.('bot:state_changed', syncState),
@@ -2074,9 +2092,9 @@
 
   APP.toolbar = {
     vrMenu, vrDraw, studioState, LITE_SPLAT_OPTS,
-    getSelectedEntity, selectEntity, cycleSelectedEntity, deleteSelectedEntity, inferEntityClass, cycleEntityClass,
-    setEditMode, setIKMode, setAnimMode, setLookAtEnabled,
-    getActiveTimeScale, setTimeScale, assignAIBrainToEntity, toggleXRMode,
+    getSelectedEntity, selectEntity, cycleSelectedEntity, deleteSelectedEntity, resetAllToOriginal,
+    inferEntityClass, cycleEntityClass, setEditMode, setAnimMode, setLookAtEnabled,
+    getActiveTimeScale, setTimeScale, assignAIBrainToEntity, toggleXRMode, toggleLaserPointer,
     releaseStuckGrabs, ensureXRRig, refresh, syncState,
     stripOuterCodeFences, applyAIModuleOutput, validateModuleSyntax, stageEditInEditor, openGitHubEditor
   };
@@ -2089,3 +2107,4 @@
   });
 })();
 @end
+
