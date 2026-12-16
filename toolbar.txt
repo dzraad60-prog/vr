@@ -1,16 +1,16 @@
 
 
 # ======================================================================
-# toolbar.txt — Clean Unified Toybox Toolbar (v7.1 WebXR Optimized)
-#   - Auto-Pinned @pin Quick Bar (Touches & future instructionX.txt)
+# toolbar.txt — Clean Unified Toybox Toolbar (v7.2 WebXR Optimized)
+#   - Minimal Clean Layout (No أدوات tab, No أفلت, No Toggle Arms, No IK, No Copy Me)
 #   - Reset Button (restores original transforms/speeds without deleting)
-#   - Streamlined UI: removed IK handles, أدوات tab, Copy Me, and أفلت
-#   - Fixed Touches & Laser toggles + Zero Right-Lens Blink
+#   - Auto-Pinned instruction*.txt Quick Strip (Touches)
+#   - Fixed Touches & Laser Toggle + Pointing Dot + Zero Right-Lens Blink
 # ======================================================================
 
 @ability: toolbar_hud_and_github
 @autorun
-@desc: Clean Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with auto-pinned instructionX.txt quick bar, Reset button, Edit Mode pointer selection, Laser toggle, Anim/Audio pickers, direct AR/VR switching, and GitHub .txt editor.
+@desc: Clean Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with Reset button, Edit Mode pointer selection, Laser toggle, Anim/Audio pickers, direct AR/VR switching, and GitHub .txt editor.
 @match: toolbar | vr menu | spatial menu | github editor | edit scripts | open menu | draw tool | القائمة | محرر جيتهب | الشريط
 @code:
 (function () {
@@ -55,7 +55,6 @@
     ent.meta._origQuat = ent.group.quaternion.clone();
     ent.meta._origScale = ent.group.scale.clone();
   }
-  // Snapshot any entities already in scene
   for (const e of APP.entities || []) captureOriginalTransform(e);
 
   function resetAllToOriginal() {
@@ -137,13 +136,24 @@
   function getActiveTimeScale() { return APP.modes?.getActiveTimeScale ? APP.modes.getActiveTimeScale() : 1.0; }
   function setTimeScale(val) { APP.modes?.setTimeScale?.(val); syncState(); }
 
+  function applyLaserStateToHands() {
+    const laserOn = APP.isLaserVisible ? APP.isLaserVisible() : (APP.laserVisible !== false);
+    for (const h of Object.values(APP.hands || {})) {
+      if (!h) continue;
+      if (h.rayLine) h.rayLine.visible = laserOn && !!h.active && !h.isHand;
+      if (h.xrController) {
+        h.xrController.traverse((c) => {
+          if ((c.isLine || c.userData?.isLaser) && c !== h.hitDot) c.visible = laserOn;
+        });
+      }
+    }
+  }
+
   function toggleLaserPointer() {
-    const next = !(APP.isLaserVisible ? APP.isLaserVisible() : APP.laserVisible !== false);
+    const next = !(APP.isLaserVisible ? APP.isLaserVisible() : (APP.laserVisible !== false));
     if (typeof APP.setLaserVisible === 'function') APP.setLaserVisible(next);
     else APP.laserVisible = next;
-    for (const h of Object.values(APP.hands || {})) {
-      if (h?.rayLine) h.rayLine.visible = next && !!h.active && !h.isHand;
-    }
+    applyLaserStateToHands();
     APP.ui?.toast?.(next ? '🔦 Laser: ON' : '🔦 Laser: OFF (Point dot active)', 1500);
     syncState();
     return next;
@@ -851,14 +861,14 @@
   ];
   const UI_STATE = { activeMini: null };
 
-  // Filter out unwanted legacy pins (like "copy me" or "ik handles") while keeping Touches & user instructionX pins!
   function getPinnedList() {
     const raw = typeof APP.getPinnedAbilities === 'function'
       ? APP.getPinnedAbilities()
       : (APP.abilities instanceof Map ? Array.from(APP.abilities.values()).filter((a) => a && a.pin) : []);
     return raw.filter((ab) => {
+      if (!ab || !ab.file || !ab.file.startsWith('instruction')) return false;
       const s = `${ab.id || ''} ${ab.pinLabel || ''} ${ab.label || ''}`.toLowerCase();
-      if (/\b(copy\s*me|copy_me|mirror\s*me|ik\s*handle|ik_handle|اقلدك|نسخ حرك)\b/.test(s)) return false;
+      if (/\b(copy\s*me|copy_me|mirror|ik|arms|اقلدك|نسخ)\b/.test(s)) return false;
       return true;
     });
   }
@@ -1127,7 +1137,6 @@
         });
       });
 
-      // Bottom Quick Row: Assets, Models, Keyboard + Auto-Pinned Abilities (e.g., Touches!)
       const pins = getPinnedList();
       const quickItems = [
         { id: 'open_assets', lbl: '📦 الأصول', act: false, fn: () => APP.xrUI?.toggleAssets?.() },
@@ -1652,6 +1661,7 @@
       stepJoystickLocomotionAndGrabPush(dt, blockLocomotion);
       releaseStuckGrabs(false);
       vrDraw.update((hk) => menuBlockedHands.has(hk), dt, elapsed);
+      applyLaserStateToHands();
     }
 
     function dispose() {
@@ -1820,7 +1830,7 @@
         mk2DBtn('✖ أغلق البوابات', false, true, () => i1?.closeAllPortals?.()),
         mk2DBtn('🧍 شخصية سبلات: ' + (curM ? curM.cleanName.slice(0, 9) : 'تلقائي'), false, false, () => i1?.spawnVsplatModel?.(curM?.cleanName || null, LITE_SPLAT_OPTS)),
         mk2DBtn('↻ غيّر المجسم', false, false, () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; }),
-        mk2DBtn('🌍 عالم سبلات: ' + (curS ? curS.cleanName.slice(0, 9) : 'تلقائي'), !!i1?.state?.worldSplat, false, () => i1?.loadSplatWorldScene?.(curScene?.cleanName || curS?.cleanName || null, LITE_SPLAT_OPTS)),
+        mk2DBtn('🌍 عالم سبلات: ' + (curS ? curS.cleanName.slice(0, 9) : 'تلقائي'), !!i1?.state?.worldSplat, false, () => i1?.loadSplatWorldScene?.(curS?.cleanName || null, LITE_SPLAT_OPTS)),
         mk2DBtn('🧹 امسح العالم', false, false, () => i1?.clearSplatWorld?.())
       );
     } else if (id === 'studio') {
@@ -2076,9 +2086,9 @@
     APP.on?.('instWeight:changed', syncState), APP.on?.('mic:changed', syncState),
     APP.on?.('drawing:gravity_changed', syncState), APP.on?.('bot:state_changed', syncState),
     APP.on?.('visual:env_changed', syncState), APP.on?.('ai:changed', syncState),
-    APP.on?.('laser:changed', syncState),
+    APP.on?.('laser:changed', () => { applyLaserStateToHands(); syncState(); }),
     APP.on?.('xr:mode_switched', syncState),
-    APP.on?.('xr:start', () => { ensureXRRig(); vrMenu.hide(); })
+    APP.on?.('xr:start', () => { ensureXRRig(); vrMenu.hide(); applyLaserStateToHands(); })
   ].filter(Boolean);
 
   APP._toolbarCleanup = function () {
