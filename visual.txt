@@ -130,7 +130,7 @@
   const SPOT_GLSL = `
     float nxSpot(vec3 p, vec3 from, vec3 aim){ vec3 L=p-from; float d=length(L);
       float c=dot(L/max(d,0.0001), normalize(aim-from+vec3(0.0,-0.0001,0.0)));
-      return smoothstep(0.78,0.95,c)/(1.0+d*d*0.025); }
+      return smoothstep(0.84,0.97,c)/(1.0+d*d*0.025); }
     float nxVis(vec3 p, vec3 from, vec4 o){ if(o.w<=0.0) return 1.0; vec3 s=from-p;
       float t=clamp(dot(o.xyz-p,s)/max(dot(s,s),0.0001),0.0,1.0);
       return mix(0.2,1.0,smoothstep(o.w*0.5,o.w*1.2,length(p+s*t-o.xyz))); }
@@ -148,7 +148,7 @@
   function getSplatModifier() {
     const d = SparkMods?.dyno;
     if (splatModifier || !d) return splatModifier;
-    const u = { on: d.dynoFloat(0), amb: d.dynoFloat(1), cam: d.dynoVec3(camW) }, types = { gsplat: d.Gsplat, on: 'float', amb: 'float', cam: 'vec3' };
+    const u = { on: d.dynoFloat(0), amb: d.dynoFloat(1), cam: d.dynoVec3(camW), rc: d.dynoVec3(fxEnv.uRimCol.value) }, types = { gsplat: d.Gsplat, on: 'float', amb: 'float', cam: 'vec3', rc: 'vec3' };
     for (let i = 0; i < 3; i++) { u['p' + i] = d.dynoVec3(lp[i]); u['a' + i] = d.dynoVec3(la[i]); u['c' + i] = d.dynoVec3(lc[i]); types['p' + i] = types['a' + i] = types['c' + i] = 'vec3'; }
     for (let i = 0; i < 4; i++) { u['o' + i] = d.dynoVec4(occ[i]); types['o' + i] = 'vec4'; }
     splatU = u;
@@ -177,7 +177,7 @@
               sum += ${i['c' + k]} * sp * mix(1.0, 0.25 + 0.95 * nl, flatness) * 3.2;
               add += ${i['c' + k]} * sp * (0.07 + edge * 1.8);
             }`).join('\n')}
-            ${o.gsplat}.rgba.rgb = base * (${i.amb} + sum) + add;
+            ${o.gsplat}.rgba.rgb = base * (${i.amb} + sum) + add + ${i.rc} * edge * 1.1;
           }
         `)
       });
@@ -188,11 +188,12 @@
 
   function attachSplats() {
     const mod = getSplatModifier(); if (!mod) return;
-    scene.traverse((n) => {
-      if (!n.isSplatMesh || litSplats.has(n) || n.isInitialized === false || n.worldModifier) return;
+    for (const n of findSplatMeshes(scene)) {
+      if (litSplats.has(n) || n.isInitialized === false || n.worldModifier) continue;
       try { n.worldModifier = mod; n.updateGenerator(); litSplats.add(n); }
       catch (e) { n.worldModifier = undefined; diag.lastError = 'SplatLight: ' + e.message; }
-    });
+    }
+    diag.litSplats = litSplats.size;
   }
 
   function setPalette(env, tex) {
@@ -507,15 +508,15 @@
       uMinor: { value: new THREE.Color(opts.minorHex) }, uHorizonBg: { value: new THREE.Color(opts.horizonHex) },
       uPulseSpeed: { value: opts.pulseSpeed }, uGridOpacity: { value: opts.gridOpacity },
       uCenterXZ: { value: new THREE.Vector2(0, 0) }, uDetailTex: { value: detailTex },
-      uReveal: { value: 1 }, uSky: fxEnv.uSky, uRimCol: fxEnv.uRimCol, uPtPos: fxEnv.uPtPos, uPtCol: fxEnv.uPtCol
+      uReveal: { value: 1 }, uMirror: { value: 0 }, uSky: fxEnv.uSky, uRimCol: fxEnv.uRimCol, uPtPos: fxEnv.uPtPos, uPtCol: fxEnv.uPtCol
     };
     const mat = new THREE.ShaderMaterial({
-      uniforms, transparent: false, depthWrite: true, toneMapped: true,
+      uniforms, transparent: true, depthWrite: true, toneMapped: true,
       vertexShader: 'varying vec3 vWPos;\nvoid main(){ vec4 wp=modelMatrix*vec4(position,1.0); vWPos=wp.xyz; gl_Position=projectionMatrix*viewMatrix*wp; }',
       fragmentShader: [
         'uniform float uTime, uOpacity, uRealism, uPulseSpeed, uGridOpacity;',
         'uniform vec3 uBase, uMajor, uMinor, uHorizonBg; uniform vec2 uCenterXZ; uniform sampler2D uDetailTex; varying vec3 vWPos;',
-        'uniform float uReveal; uniform vec3 uSky, uRimCol, uPtPos, uPtCol;',
+        'uniform float uMirror; uniform float uReveal; uniform vec3 uSky, uRimCol, uPtPos, uPtCol;',
         'float gridLine(vec2 p,float s,float t){ vec2 g=abs(fract(p*s-0.5)-0.5)/(fwidth(p*s)+0.0001); return 1.0-clamp(min(g.x,g.y)/t,0.0,1.0); }',
         'void main(){',
         '  float distXZ=length(vWPos.xz-uCenterXZ), fade=1.0-smoothstep(24.0,68.0,distXZ); if(uOpacity<0.01) discard;',
@@ -528,7 +529,7 @@
         '  vec3 V=normalize(cameraPosition-vWPos); col+=uSky*pow(1.0-clamp(V.y,0.0,1.0),4.0)*0.22*uRealism*fade;',
         '  vec3 L=uPtPos-vWPos; col+=uPtCol*(uBase*0.6+0.05)/(1.0+dot(L,L)*0.7);',
         '  if(uReveal<0.999){ float R=uReveal*uReveal*48.0; if(distXZ>R) discard; col+=uRimCol*(exp(-(R-distXZ)*1.6)*1.8+exp(-(R-distXZ)*0.3)*gMaj); }',
-        '  gl_FragColor=vec4(col,1.0);',
+        '  float solid=clamp(max(gMaj,distXZ/14.0),0.0,1.0); gl_FragColor=vec4(col, mix(1.0, mix(0.68,1.0,solid), uMirror));',
         '#include <tonemapping_fragment>',
         '#include <colorspace_fragment>',
         '}'
@@ -621,8 +622,8 @@
 
   function dimForColour() {
     if (!dynamicOn || currentEnv === 'training') return;
-    if (coreHemi) coreHemi.intensity *= 0.55;
-    if (coreDir) coreDir.intensity *= 0.5;
+    if (coreHemi) coreHemi.intensity *= 0.45;
+    if (coreDir) coreDir.intensity *= 0.75;
   }
 
   function convertUnlitIfEligible(obj, mat, allowUnlitUpgrade) {
@@ -668,10 +669,11 @@
         vec3 refl=mix(uGround,uSky,smoothstep(-0.35,0.55,R.y));
         outgoingLight+=uRim*(refl*(f*0.7+(1.0-roughnessFactor)*0.07)+uRimCol*f*f*0.8);
         vec3 wp=cameraPosition+inverseTransformDirection(-vViewPosition,viewMatrix)*length(vViewPosition);
-        float edge=pow(1.0-clamp(dot(normal,V),0.0,1.0),2.2);
+        float edge=pow(1.0-clamp(dot(normal,V),0.0,1.0),3.0);
+        outgoingLight+=uRim*uRimCol*(edge*2.4+pow(edge,3.0)*3.0);
         for(int i=0;i<3;i++){ vec3 L=normalize((viewMatrix*vec4(uLP[i],1.0)).xyz+vViewPosition);
           float sp=nxSpot(wp,uLP[i],uLA[i]);
-          outgoingLight+=uLC[i]*(diffuseColor.rgb*max(dot(normal,L),0.0)*sp*3.0+edge*(0.35+sp*4.0)); } }\n`;
+          outgoingLight+=uLC[i]*(diffuseColor.rgb*max(dot(normal,L),0.0)*sp*3.0+edge*sp*3.0); } }\n`;
       if (dissolve) {
         shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vNxr;\nvoid main() {').replace('#include <project_vertex>', '#include <project_vertex>\nvNxr=(modelMatrix*vec4(transformed,1.0)).xyz;');
         head += `uniform float uDissolve,uDissolveMode,uMinY,uMaxY,uTime; varying vec3 vNxr;
@@ -1132,6 +1134,7 @@
     if (realismEnabled) {
       await ensureSparkExtensions();
       fxEnv.uRim.value = 1; lastShadowSig = '';
+      if (renderer) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15; }
       scanAndPatchSceneMaterials();
       syncSplatLightEdits();
     } else {
@@ -1311,7 +1314,7 @@
   const poolGeo = new THREE.PlaneGeometry(30, 30); poolGeo.rotateX(-Math.PI / 2);
   const pools = fxObject(new THREE.Mesh(poolGeo, fxMat({
     vertexShader: 'varying vec3 vW; varying vec2 vU;\nvoid main(){ vU=uv; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-    fragmentShader: 'uniform vec3 uLP[3],uLC[3],uLA[3]; uniform vec4 uOcc[4]; varying vec3 vW; varying vec2 vU;\n' + SPOT_GLSL + '\nvoid main(){ vec3 c=vec3(0.0); for(int i=0;i<3;i++){ float v=1.0; for(int j=0;j<4;j++) v*=nxVis(vW,uLP[i],uOcc[j]); c+=uLC[i]*nxSpot(vW,uLP[i],uLA[i])*v*0.9; } gl_FragColor=vec4(c*(1.0-smoothstep(0.25,0.5,length(vU-0.5))),1.0); }'
+    fragmentShader: 'uniform vec3 uLP[3],uLC[3],uLA[3]; uniform vec4 uOcc[4]; varying vec3 vW; varying vec2 vU;\n' + SPOT_GLSL + '\nvoid main(){ vec3 c=vec3(0.0); for(int i=0;i<3;i++){ float v=1.0; for(int j=0;j<4;j++) v*=nxVis(vW,uLP[i],uOcc[j]); c+=uLC[i]*nxSpot(vW,uLP[i],uLA[i])*v*1.3; } gl_FragColor=vec4(c*(1.0-smoothstep(0.25,0.5,length(vU-0.5))),1.0); }'
   })), -1.5);
 
   // Floating dust that lights up as the lights pass
@@ -1329,10 +1332,11 @@
     anchor.lerp(tmpCamPos, anchorReset ? 1 : 1 - Math.exp(-dt * 0.6)); anchorReset = false;
     for (let i = 0; i < LN; i++) {
       const t = dynamicOn ? now : 0, a = i * 2.094 + t * 0.25;
-      lp[i].set(anchor.x + Math.cos(a) * 2.6, floorY + 3.6, anchor.z + Math.sin(a) * 2.6);
+      lp[i].set(anchor.x + Math.cos(a) * 2.2, floorY + 2.8, anchor.z + Math.sin(a) * 2.2);
       const b = a + Math.PI + Math.sin(t * (0.7 + i * 0.17) + i * 2.0) * 1.6, r = 1.2 + 2.0 * (0.5 + 0.5 * Math.sin(t * (0.9 + i * 0.13) + i));
       la[i].set(anchor.x + Math.cos(b) * r, floorY, anchor.z + Math.sin(b) * r);
-      if (dynamicOn) lc[i].setHSL((0.52 + i / LN + now * 0.03) % 1, 1.0, 0.55);
+      if (dynamicOn && currentEnv === 'matrix_black') lc[i].setHSL(0.36 + i * 0.055 + 0.02 * Math.sin(now * 0.6 + i), 1.0, 0.5);
+      else if (dynamicOn) lc[i].setHSL((0.52 + i / LN + now * 0.03) % 1, 1.0, 0.55);
       else lc[i].setRGB(...STATIC_COLS[i]);
     }
   }
@@ -1357,6 +1361,46 @@
     occ.forEach((o, i) => { const e = list[i]; if (e) o.set(e.c.x, e.c.y, e.c.z, e.r); else o.set(0, 0, 0, 0); });
   }
 
+  // Floor reflections: each mesh is drawn once more, mirrored, with a cheap unlit material.
+  // Skinned meshes share the original skeleton, so the reflection animates with them.
+  const ghosts = new Map(), ghostGroup = new THREE.Group(), mirrorM = new THREE.Matrix4();
+  ghostGroup.userData.skipRealism = true; ghostGroup.matrixAutoUpdate = false; wow.add(ghostGroup);
+  function ghostMaterial(m) {
+    return new THREE.MeshBasicMaterial({ map: m.map || null, color: (m.color ? m.color.clone() : new THREE.Color(0xffffff)).multiplyScalar(0.55), alphaTest: m.alphaTest || (m.transparent ? 0.3 : 0), side: m.side });
+  }
+  function scanGhosts() {
+    const seen = new Set();
+    for (const e of APP.entities || []) {
+      if (!e?.group?.parent || e.isStroke || ['world_fx', 'scene', 'gaussian_splat'].includes(e.category)) continue;
+      e.group.traverse((n) => {
+        if (!n.isMesh || n.isSplatMesh || !n.material || n.userData.skipRealism || ghosts.size >= 40) return;
+        seen.add(n); if (ghosts.has(n)) return;
+        const m = Array.isArray(n.material) ? n.material.map(ghostMaterial) : ghostMaterial(n.material);
+        let g;
+        if (n.isSkinnedMesh) { g = new THREE.SkinnedMesh(n.geometry, m); g.bindMode = 'detached'; g.bind(n.skeleton, n.bindMatrix); }
+        else g = new THREE.Mesh(n.geometry, m);
+        if (n.morphTargetInfluences) g.morphTargetInfluences = n.morphTargetInfluences;
+        g.userData.skipRealism = true; g.raycast = () => {}; g.frustumCulled = false; g.matrixAutoUpdate = false; g.matrixWorldAutoUpdate = false;
+        ghostGroup.add(g); ghosts.set(n, g);
+      });
+    }
+    for (const [n, g] of ghosts) if (!seen.has(n)) dropGhost(n, g);
+    diag.reflections = ghosts.size;
+  }
+  function dropGhost(n, g) { ghostGroup.remove(g); [].concat(g.material).forEach((m) => m.dispose()); ghosts.delete(n); }
+  function updateGhosts(floorY) {
+    const inAR = APP.xrMode === 'ar' || !!APP.isAR;
+    const on = realismEnabled && !inAR && (matrixFloor.visible || trainingFloor.visible);
+    matrixDeck.uniforms.uMirror.value = trainingDeck.uniforms.uMirror.value = on ? 1 : 0;
+    ghostGroup.visible = on; if (!on) return;
+    mirrorM.makeScale(1, -1, 1).setPosition(0, 2 * floorY, 0);
+    for (const [n, g] of ghosts) {
+      let v = true; for (let o = n; o && v; o = o.parent) v = o.visible;
+      g.visible = v; if (!v) continue;
+      g.matrixWorld.multiplyMatrices(mirrorM, n.isSkinnedMesh ? n.bindMatrix : n.matrixWorld);
+    }
+  }
+
   let casterClock = 1, splatScan = 9, splatClock = 0, anchorReset = true;
   function wowUpdate(dt, now, floorY, inXR) {
     frameAvg += (Math.min(0.2, dt || 0.016) - frameAvg) * 0.05;
@@ -1371,7 +1415,8 @@
     if (dynamicOn || realismEnabled) moveLights(dt, now, floorY);
     else lc.forEach((c) => c.setRGB(0, 0, 0));
     if ((casterClock += dt) > 0.1) { casterClock = 0; updateCasters(); }
-    if ((splatScan += dt) > 1.5) { splatScan = 0; attachSplats(); }
+    if ((splatScan += dt) > 1.5) { splatScan = 0; attachSplats(); scanGhosts(); updateDynButton(); }
+    updateGhosts(floorY);
     if (splatU) {
       const on = dynamicOn || realismEnabled ? 1 : 0, changed = splatU.on.value !== on;
       splatU.on.value = on; splatU.amb.value = dynamicOn ? 0.4 : 0.75; camW.copy(tmpCamPos);
@@ -1382,7 +1427,8 @@
 
   function updateDynButton() {
     if (!dynBtn) return;
-    dynBtn.textContent = '✦ Dynamic Lights: ' + (dynamicOn ? 'ON' : 'OFF');
+    dynBtn.textContent = '✦ Dynamic Lights: ' + (dynamicOn ? 'ON' : 'OFF') + ' · splats ' + litSplats.size + (diag.lastError ? ' ⚠' : '');
+    dynBtn.title = diag.lastError || '';
     dynBtn.style.color = dynamicOn ? '#f5d0fe' : '#cbd5e1';
   }
   function setDynamicLights(on) {
@@ -1477,7 +1523,8 @@
 
     if ((realismEnabled || dynamicOn) && now - lastMatScan > 4) { lastMatScan = now; scanAndPatchSceneMaterials(); }
 
-    wowUpdate(delta, now, floorBaseY, inXR);
+    try { wowUpdate(delta, now, floorBaseY, inXR); }
+    catch (e) { if (diag.lastError !== e.message) console.error('[VisualRealism]', e); diag.lastError = e.message; }
 
     stepObjectScaling(delta);
 
@@ -1560,7 +1607,7 @@
     if (typeof unsubXRStart === 'function') unsubXRStart();
     if (typeof unsubXREnd === 'function') unsubXREnd();
     dynBtn?.remove?.(); scene.remove(wow); wow.traverse((n) => { if (!n.isSprite) n.geometry?.dispose?.(); n.material?.dispose?.(); });
-    litSplats.forEach((n) => { n.worldModifier = undefined; n.updateGenerator?.(); n.updateVersion?.(); }); litSplats.clear();
+    litSplats.forEach((n) => { n.worldModifier = undefined; n.updateGenerator?.(); n.updateVersion?.(); }); litSplats.clear(); [...ghosts].forEach(([n, g]) => dropGhost(n, g));
     [...activeAnims].forEach((a) => { a.restore(true); for (const s of a.splats) setSplatFade(s, 1); }); activeAnims.length = 0;
     restoreUnlit(); fxEnv.uRim.value = 0;
     burstPool.forEach((b) => { scene.remove(b.pts, b.ring); b.pts.material.dispose(); b.ring.material.dispose(); }); sparkGeo.dispose(); ringGeo.dispose();
