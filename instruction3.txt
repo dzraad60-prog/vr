@@ -13,7 +13,30 @@
 (function () {
   const APP = window.APP || (window.APP = {});
   const THREE = APP.THREE;
-  if (!THREE || !APP.scene) return;
+  // Autorun can happen before the renderer/scene is ready. Retry through the
+  // registered ability instead of silently abandoning Final Touches forever.
+  if (!THREE || !APP.scene) {
+    if (!APP._finalTouchesInitRetryActive) {
+      APP._finalTouchesInitRetryActive = true;
+      let attempts = 0;
+      const retryInit = () => {
+        const live = window.APP;
+        if (live?.THREE && live?.scene && typeof live.runAbility === 'function') {
+          live._finalTouchesInitRetryActive = false;
+          live.runAbility('final_touches_init', 'initialize final touches');
+          return;
+        }
+        if (++attempts < 40) setTimeout(retryInit, 250);
+        else {
+          live._finalTouchesInitRetryActive = false;
+          console.warn('[FinalTouches] Initialization timed out: APP.THREE/APP.scene/runAbility not ready.');
+        }
+      };
+      setTimeout(retryInit, 250);
+    }
+    return;
+  }
+  APP._finalTouchesInitRetryActive = false;
 
   if (typeof APP._inst3Cleanup === 'function') {
     try { APP._inst3Cleanup(); } catch (e) { console.warn('[FinalTouches] cleanup:', e); }
@@ -324,19 +347,19 @@
   clothStand.add(postL, postR, crossBar, basePlate);
   for (let g = -2; g <= 2; g++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.004, 6, 12), barMat); ring.rotation.y = Math.PI / 2; ring.position.set(g * 0.24, 1.84, 0); clothStand.add(ring); }
 
-  const CW = 18, CH = 13, clothW = 1.04, clothH = 0.82;
-  const clothGeo = new THREE.PlaneGeometry(clothW, clothH, CW - 1, CH - 1);
+  const CLOTH_COLS = 18, CLOTH_ROWS = 13, clothW = 1.04, clothH = 0.82;
+  const clothGeo = new THREE.PlaneGeometry(clothW, clothH, CLOTH_COLS - 1, CLOTH_ROWS - 1);
   const clothMat = new THREE.MeshPhysicalMaterial({ map: clothWeaveTex, roughness: 0.82, metalness: 0.02, sheen: 0.75, sheenRoughness: 0.65, sheenColor: new THREE.Color(0xff9999), side: THREE.DoubleSide });
   const clothMesh = new THREE.Mesh(clothGeo, clothMat); clothMesh.position.set(0, 1.83 - clothH * 0.5, 0); clothStand.add(clothMesh);
 
   const cAttr = clothGeo.attributes.position, cCount = cAttr.count;
   const cCurr = new Float32Array(cCount * 3), cPrev = new Float32Array(cCount * 3), cPinned = new Uint8Array(cCount), cLinks = [];
-  for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
-    const i = y * CW + x, px = (x / (CW - 1) - 0.5) * clothW, py = (0.5 - y / (CH - 1)) * clothH;
+  for (let y = 0; y < CLOTH_ROWS; y++) for (let x = 0; x < CLOTH_COLS; x++) {
+    const i = y * CLOTH_COLS + x, px = (x / (CLOTH_COLS - 1) - 0.5) * clothW, py = (0.5 - y / (CLOTH_ROWS - 1)) * clothH;
     cCurr[i * 3] = px; cCurr[i * 3 + 1] = py; cCurr[i * 3 + 2] = 0; cPrev[i * 3] = px; cPrev[i * 3 + 1] = py; cPrev[i * 3 + 2] = 0; cPinned[i] = (y === 0) ? 1 : 0;
   }
   const addCLink = (a, b) => { const dx = cCurr[a * 3] - cCurr[b * 3], dy = cCurr[a * 3 + 1] - cCurr[b * 3 + 1], dz = cCurr[a * 3 + 2] - cCurr[b * 3 + 2]; cLinks.push({ a, b, rest: Math.hypot(dx, dy, dz) }); };
-  for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) { const i = y * CW + x; if (x < CW - 1) addCLink(i, i + 1); if (y < CH - 1) addCLink(i, i + CW); }
+  for (let y = 0; y < CLOTH_ROWS; y++) for (let x = 0; x < CLOTH_COLS; x++) { const i = y * CLOTH_COLS + x; if (x < CLOTH_COLS - 1) addCLink(i, i + 1); if (y < CLOTH_ROWS - 1) addCLink(i, i + CLOTH_COLS); }
 
   let clothEnt = null;
   function ensureClothPlaced() {
@@ -1051,10 +1074,30 @@
 @code:
 (function () {
   const APP = window.APP;
-  const ft = APP?.finalTouches;
-  if (!ft) { APP?.ui?.toast?.('Final Touches not initialized.'); return { ok: false }; }
-
   const cmd = String(command || '').toLowerCase().trim();
+  const ft = APP?.finalTouches;
+  if (!ft) {
+    // Recover if the autorun ran too early or the module was loaded late.
+    if (typeof APP?.runAbility === 'function') {
+      APP.runAbility('final_touches_init', 'initialize final touches');
+      let attempts = 0;
+      const retryCommand = () => {
+        const live = window.APP;
+        if (live?.finalTouches) {
+          live.runAbility?.('final_touches_toggle', command || 'touches');
+        } else if (++attempts < 40) {
+          setTimeout(retryCommand, 100);
+        } else {
+          live?.ui?.toast?.('Final Touches could not initialize. Check the console for errors.', 2600);
+        }
+      };
+      setTimeout(retryCommand, 100);
+      return { ok: true, pending: true, message: 'Initializing Final Touches…' };
+    }
+    APP?.ui?.toast?.('Final Touches ability is not registered yet.');
+    return { ok: false };
+  }
+
   const wantOff = /\boff\b|disable|stop|hide|remove|close/.test(cmd);
 
   if (!cmd || cmd === 'touches' || cmd === 'final touches' || cmd.includes('open touches') || cmd.includes('close touches')) {

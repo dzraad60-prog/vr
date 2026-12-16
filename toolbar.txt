@@ -16,7 +16,30 @@
 (function () {
   const APP = window.APP || (window.APP = {});
   const THREE = APP.THREE;
-  if (!THREE || !APP.scene) return;
+  // The toolbar module is autorun-loaded too; don't lose it if scene startup
+  // is a little later than module registration.
+  if (!THREE || !APP.scene) {
+    if (!APP._toolbarInitRetryActive) {
+      APP._toolbarInitRetryActive = true;
+      let attempts = 0;
+      const retryToolbar = () => {
+        const live = window.APP;
+        if (live?.THREE && live?.scene && typeof live.runAbility === 'function') {
+          live._toolbarInitRetryActive = false;
+          live.runAbility('toolbar_hud_and_github', 'initialize toolbar');
+          return;
+        }
+        if (++attempts < 40) setTimeout(retryToolbar, 250);
+        else {
+          live._toolbarInitRetryActive = false;
+          console.warn('[Toolbar] Initialization timed out: APP.THREE/APP.scene/runAbility not ready.');
+        }
+      };
+      setTimeout(retryToolbar, 250);
+    }
+    return;
+  }
+  APP._toolbarInitRetryActive = false;
 
   if (typeof APP._toolbarCleanup === 'function') {
     try { APP._toolbarCleanup(); } catch (_) {}
