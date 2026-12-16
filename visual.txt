@@ -1,13 +1,14 @@
 
+
 # ======================================================================
 # visual.txt — Clean Real-Time PBR Lighting, Native Spark Splat Lights,
-#              Natural Dynamic Lights (Campfire/Spot), Edge & Dissolve VFX
+#              Moving Colour Lights, Edge Glow & Dissolve VFX
 # ======================================================================
 
 @ability: visual_world_fx
 @autorun
-@desc: Clean realistic lighting (Spot كشاف), natural dynamic lights (Campfire/Moonlight) for SPZ/vSplat/GLB, soft real-time two-way shadows, and upgraded GPU dissolve/materialize VFX. Main VR starts pure black with dynamic lights OFF until enabled.
-@match: dynamic light | campfire | grain | environment | passthrough | matrix mode | matrix black | training environment | training mode | تدريب | construct mode | construct gray | default room | 360 | glb scene | splat | vsplat | ply | spz | sog | scene | realism | photorealism | smoke | clouds | mist | fog | grain | bleed | glow | light edges | rim light | light rays | light shafts | god rays | shadows | point light | spot light | directional light | animate lights | metallic | roughness | كشاف | الواقعية | بيئة ماتريكس | الغرفة البيضاء | الواقع المعزز
+@desc: Clean realistic lighting (Sun, Point & Spot), native Spark SplatEdit lights, soft real-time shadows, rim light, environment colour reflection, and dissolve/materialize VFX. Moving colour spotlights and Realism + Shadows are ON by default.
+@match: dynamic light | grain | environment | passthrough | matrix mode | matrix black | training environment | training mode | تدريب | construct mode | construct gray | default room | 360 | glb scene | splat | ply | spz | sog | scene | realism | photorealism | smoke | clouds | mist | fog | grain | bleed | glow | light edges | rim light | light rays | light shafts | god rays | shadows | point light | spot light | directional light | animate lights | metallic | roughness | الواقعية | بيئة ماتريكس | الغرفة البيضاء | الواقع المعزز
 @code:
 (async function () {
   const APP = window.APP || (window.APP = {});
@@ -65,13 +66,13 @@
   const TUNE = {
     floorOffset: -0.02,
     edge: 0.0, bleed: 0.0, grain: 0.0, shafts: true, shadows: true, smokeDensity: 0.0,
-    shadowSource: 'spot', // 'spot' (كشاف) — kept as spotlight for fast smooth VR performance
-    animateLights: false, lightHandlesVisible: false,
-    dynamicMood: 'campfire' // 'campfire' | 'sunset' | 'moonlight' | 'cinema'
+    shadowSource: 'directional', // 'directional' | 'spot'
+    animateLights: false, lightHandlesVisible: true
   };
+  let perfLevel = 0;
 
   // ====================================================================
-  // 0. LAZY SPARK EXTENSIONS
+  // 0. LAZY SPARK EXTENSIONS (SplatEdit Lights + SparkShadow Two-Way)
   // ====================================================================
   let SparkMods = null;
   async function ensureSparkExtensions() {
@@ -119,74 +120,36 @@
 
   const detailTex = createSurfaceDetailTexture(), contactShadowTex = createContactShadowTexture();
 
-  // Three whole-scene lights shared by splats, vsplats, GLBs, and floor bounce
+  // Three moving colour lights: one set of uniforms shared by every effect
   const LN = 3;
   const lp = [0, 1, 2].map(() => new THREE.Vector3()), lc = [0, 1, 2].map(() => new THREE.Color(0, 0, 0));
-  const la = [0, 1, 2].map(() => new THREE.Vector3());
-  const occ = [0, 1, 2, 3].map(() => new THREE.Vector4()); // shadow casters: xyz + radius
+  const la = [0, 1, 2].map(() => new THREE.Vector3());          // where each spotlight aims
+  const occ = [0, 1, 2, 3].map(() => new THREE.Vector4());      // shadow casters: xyz + radius
   const camW = new THREE.Vector3();
   let dynamicOn = false;
-
-  // Wide spotlight (كشاف) + gentle whole-room bounce + soft penumbra occlusion shadows
   const SPOT_GLSL = `
-    float nxSpot(vec3 p, vec3 from, vec3 aim){
-      vec3 L = p - from;
-      float d = length(L);
-      vec3 dir = L / max(d, 0.0001);
-      vec3 aimDir = normalize(aim - from + vec3(0.0, -0.0001, 0.0));
-      float c = dot(dir, aimDir);
-      float beam = smoothstep(0.05, 0.86, c);
-      float omni = 0.42;
-      float att = 1.0 / (1.0 + d * d * 0.016);
-      return mix(omni, 1.0, beam) * att;
-    }
-    float nxVis(vec3 p, vec3 from, vec4 o){
-      if(o.w <= 0.001) return 1.0;
-      vec3 s = from - p;
-      float len2 = dot(s, s);
-      if(len2 < 0.0001) return 1.0;
-      float t = clamp(dot(o.xyz - p, s) / len2, 0.0, 1.0);
-      if(t < 0.06 || t > 0.98) return 1.0;
-      float d = length(p + s * t - o.xyz);
-      float pen = o.w * (0.32 + 0.45 * t);
-      return mix(0.08, 1.0, smoothstep(o.w * 0.45, o.w * 0.45 + pen, d));
-    }
+    float nxSpot(vec3 p, vec3 from, vec3 aim){ vec3 L=p-from; float d=length(L);
+      float c=dot(L/max(d,0.0001), normalize(aim-from+vec3(0.0,-0.0001,0.0)));
+      return smoothstep(0.78,0.95,c)/(1.0+d*d*0.025); }
+    float nxVis(vec3 p, vec3 from, vec4 o){ if(o.w<=0.0) return 1.0; vec3 s=from-p;
+      float t=clamp(dot(o.xyz-p,s)/max(dot(s,s),0.0001),0.0,1.0);
+      return mix(0.2,1.0,smoothstep(o.w*0.5,o.w*1.2,length(p+s*t-o.xyz))); }
   `;
 
-  // Shared environment colours
-  const fxEnv = {
-    uSky: { value: new THREE.Color(0x6e8cb8) },
-    uGround: { value: new THREE.Color(0x28201b) },
-    uRimCol: { value: new THREE.Color(0x7ca6d8) },
-    uRim: { value: 0 },
-    uPtPos: { value: new THREE.Vector3() },
-    uPtCol: { value: new THREE.Color(0, 0, 0) },
-    uDyn: { value: 0 },
-    uAmb: { value: 0.65 },
-    uLP: { value: lp }, uLC: { value: lc }, uLA: { value: la }, uOcc: { value: occ }
-  };
+  // Shared environment colours (drive rim light, reflections and floor)
+  const fxEnv = { uSky: { value: new THREE.Color(0x8fb4e8) }, uGround: { value: new THREE.Color(0x4a3a30) }, uRimCol: { value: new THREE.Color(0x9cd0ff) }, uRim: { value: 0 }, uPtPos: { value: new THREE.Vector3() }, uPtCol: { value: new THREE.Color(0, 0, 0) }, uLP: { value: lp }, uLC: { value: lc }, uLA: { value: la } };
   const palTarget = { sky: fxEnv.uSky.value.clone(), ground: fxEnv.uGround.value.clone(), rim: fxEnv.uRimCol.value.clone() };
 
   function disposeSplats(root) { root?.traverse?.((n) => { if (n.isSplatMesh) { litSplats.delete(n); try { n.dispose?.(); } catch (_) {} } }); }
 
-  // ====================================================================
-  // 1b. SPLAT LIGHTING (SPZ / PLY / SOG / VSPLAT) — COLOUR ONLY, FAST
-  // ====================================================================
+  // Splat lighting: a world modifier that changes COLOUR only, so depth sorting is never disturbed
   const litSplats = new Set();
   let splatModifier = null, splatU = null;
-
   function getSplatModifier() {
     const d = SparkMods?.dyno;
     if (splatModifier || !d) return splatModifier;
-    const u = {
-      on: d.dynoFloat(0), amb: d.dynoFloat(0.65), rim: d.dynoFloat(0),
-      cam: d.dynoVec3(camW), rc: d.dynoVec3(fxEnv.uRimCol.value)
-    };
-    const types = { gsplat: d.Gsplat, on: 'float', amb: 'float', rim: 'float', cam: 'vec3', rc: 'vec3' };
-    for (let i = 0; i < 3; i++) {
-      u['p' + i] = d.dynoVec3(lp[i]); u['a' + i] = d.dynoVec3(la[i]); u['c' + i] = d.dynoVec3(lc[i]);
-      types['p' + i] = types['a' + i] = types['c' + i] = 'vec3';
-    }
+    const u = { on: d.dynoFloat(0), amb: d.dynoFloat(1), cam: d.dynoVec3(camW) }, types = { gsplat: d.Gsplat, on: 'float', amb: 'float', cam: 'vec3' };
+    for (let i = 0; i < 3; i++) { u['p' + i] = d.dynoVec3(lp[i]); u['a' + i] = d.dynoVec3(la[i]); u['c' + i] = d.dynoVec3(lc[i]); types['p' + i] = types['a' + i] = types['c' + i] = 'vec3'; }
     for (let i = 0; i < 4; i++) { u['o' + i] = d.dynoVec4(occ[i]); types['o' + i] = 'vec4'; }
     splatU = u;
     splatModifier = d.dynoBlock({ gsplat: d.Gsplat }, { gsplat: d.Gsplat }, ({ gsplat }) => {
@@ -205,19 +168,16 @@
             float lo = min(sc.x, min(sc.y, sc.z)), hi = max(sc.x, max(sc.y, sc.z));
             float mid = sc.x + sc.y + sc.z - lo - hi;
             float flatness = clamp(1.0 - lo / max(mid, 0.000001), 0.0, 1.0);
-            float fres = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.2) * flatness;
-            float hemi = mix(0.86, 1.06, n.y * 0.5 + 0.5);
-            vec3 sum = vec3(0.0), spec = vec3(0.0);
+            float edge = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.0) * flatness;
+            vec3 sum = vec3(0.0), add = vec3(0.0);
             ${[0, 1, 2].map((k) => `{
               float sp = nxSpot(wp, ${i['p' + k]}, ${i['a' + k]});
-              float vis = ${[0, 1, 2, 3].map((j) => `nxVis(wp, ${i['p' + k]}, ${i['o' + j]})`).join(' * ')};
+              sp *= ${[0, 1, 2, 3].map((j) => `nxVis(wp, ${i['p' + k]}, ${i['o' + j]})`).join(' * ')};
               float nl = max(dot(n, normalize(${i['p' + k]} - wp)), 0.0);
-              float shade = mix(0.50 + 0.50 * nl, 0.20 + 0.90 * nl, flatness);
-              sum += ${i['c' + k]} * sp * vis * shade;
-              spec += ${i['c' + k]} * sp * vis * fres * nl * 0.25;
+              sum += ${i['c' + k]} * sp * mix(1.0, 0.25 + 0.95 * nl, flatness) * 3.2;
+              add += ${i['c' + k]} * sp * (0.07 + edge * 1.8);
             }`).join('\n')}
-            vec3 lit = sum / (vec3(1.0) + sum * 0.45);
-            ${o.gsplat}.rgba.rgb = base * hemi * (${i.amb} + lit * 1.15) + spec + ${i.rc} * fres * 0.07 * ${i.rim};
+            ${o.gsplat}.rgba.rgb = base * (${i.amb} + sum) + add;
           }
         `)
       });
@@ -226,109 +186,74 @@
     return splatModifier;
   }
 
-  function isSplatNode(n) {
-    return Boolean(n && ((APP.SplatMesh && n instanceof APP.SplatMesh) || n.isSplatMesh || typeof n.updateGenerator === 'function'));
-  }
-
-  function findSplatMeshes(root) {
-    const out = [];
-    root?.traverse?.((n) => { if (isSplatNode(n)) out.push(n); });
-    return out;
-  }
-
-  function attachSingleSplat(n) {
-    const mod = getSplatModifier(), d = SparkMods?.dyno;
-    if (!mod || !d || !n || litSplats.has(n) || n.isInitialized === false || n.userData._nxrDissolving) return false;
-    try {
-      // Support rigged/animated vsplats that already use worldModifier or worldModifiers!
-      const prevMod = n.worldModifier;
-      n.userData._nxrOrigWorldMod = prevMod;
-      if (prevMod) {
-        n.worldModifier = d.dynoBlock({ gsplat: d.Gsplat }, { gsplat: d.Gsplat }, ({ gsplat }) => {
-          const inner = prevMod.apply({ gsplat }).gsplat;
-          return mod.apply({ gsplat: inner });
-        });
-      } else if (Array.isArray(n.worldModifiers)) {
-        n.userData._nxrOrigWorldMods = [...n.worldModifiers];
-        if (!n.worldModifiers.includes(mod)) n.worldModifiers = [...n.worldModifiers, mod];
-      } else {
-        n.worldModifier = mod;
-      }
-      n.updateGenerator?.();
-      n.updateVersion?.();
-      litSplats.add(n);
-      return true;
-    } catch (e) {
-      if (n.userData._nxrOrigWorldMod !== undefined) n.worldModifier = n.userData._nxrOrigWorldMod;
-      diag.lastError = 'SplatLight: ' + e.message;
-      return false;
-    }
-  }
-
   function attachSplats() {
-    if (!getSplatModifier()) return;
-    for (const n of findSplatMeshes(scene)) attachSingleSplat(n);
-    diag.litSplats = litSplats.size;
+    const mod = getSplatModifier(); if (!mod) return;
+    scene.traverse((n) => {
+      if (!n.isSplatMesh || litSplats.has(n) || n.isInitialized === false || n.worldModifier) return;
+      try { n.worldModifier = mod; n.updateGenerator(); litSplats.add(n); }
+      catch (e) { n.worldModifier = undefined; diag.lastError = 'SplatLight: ' + e.message; }
+    });
   }
 
   function setPalette(env, tex) {
     const set = (a, b, c) => { palTarget.sky.set(a); palTarget.ground.set(b); palTarget.rim.set(c); };
-    if (env === 'matrix_black') set(0x1db876, 0x052414, 0x2de094);
-    else if (env === 'training') set(0xe8eff8, 0xa2b0c2, 0xb8d4f2);
-    else set(0x6e8cb8, 0x28201b, 0x7ca6d8);
+    if (env === 'matrix_black') set(0x2bd98a, 0x06301c, 0x3dffb0);
+    else if (env === 'training') set(0xf2f7ff, 0xaab6c6, 0xbfe0ff);
+    else set(0x8fb4e8, 0x4a3a30, 0x9cd0ff);
     if (tex?.image) try {
       const cv = document.createElement('canvas'); cv.width = 16; cv.height = 8;
       const g = cv.getContext('2d'); g.drawImage(tex.image, 0, 0, 16, 8);
       const avg = (y) => { const px = g.getImageData(0, y, 16, 4).data, a = [0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) a[k] += px[i + k] / (64 * 255); return a; };
       palTarget.sky.setRGB(...avg(0), THREE.SRGBColorSpace); palTarget.ground.setRGB(...avg(4), THREE.SRGBColorSpace);
-      palTarget.rim.copy(palTarget.sky).lerp(new THREE.Color(0xffffff), 0.25);
+      palTarget.rim.copy(palTarget.sky).lerp(new THREE.Color(0xffffff), 0.3);
     } catch (_) {}
   }
 
   // ====================================================================
-  // 2. REAL-TIME LIGHTS (كشاف SPOTLIGHT + NATURAL POINT LIGHT)
+  // 2. REAL-TIME MOVABLE LIGHTS (SUN, POINT, SPOT) + NATIVE SPLAT LIGHTING
   // ====================================================================
   const dynLightGroup = new THREE.Group(); dynLightGroup.name = 'APP_DYNAMIC_LIGHTS_RIG'; dynLightGroup.visible = false; dynLightGroup.userData.skipRealism = true; scene.add(dynLightGroup);
 
-  const dynPointLight = new THREE.PointLight(0xff9b4a, 0.0, 11.0, 1.4);
-  dynPointLight.position.set(0.85, 0.95, -1.05);
+  const dynPointLight = new THREE.PointLight(0xffc988, 1.8, 7.5, 1.8);
+  dynPointLight.position.set(0.85, 1.45, -1.05);
   dynLightGroup.add(dynPointLight);
 
-  const dynSpotLight = new THREE.SpotLight(0xfff0dc, 1.25, 14.0, 0.72, 0.78, 1.35);
-  dynSpotLight.position.set(-0.95, 1.85, -0.55);
+  const dynSpotLight = new THREE.SpotLight(0xe0f2fe, 2.8, 11.0, 0.44, 0.58, 1.6);
+  dynSpotLight.position.set(-1.15, 2.35, -0.75);
   dynSpotLight.target.position.set(0, 0.2, -1.5);
   dynLightGroup.add(dynSpotLight, dynSpotLight.target);
 
   function createLightBulbHandle(name, colorHex, lightRef, initialPos) {
     const grp = new THREE.Group(); grp.position.copy(initialPos); grp.userData.skipRealism = true;
     const coreMat = new THREE.MeshBasicMaterial({ color: colorHex });
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 12), coreMat);
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 12), new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.2, depthWrite: false }));
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 12), coreMat);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 12), new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.22, depthWrite: false }));
     core.userData.skipRealism = true; halo.userData.skipRealism = true;
     grp.add(core, halo);
-    return { grp, coreMat, ent: null, lightRef };
+    const ent = null;
+    return { grp, coreMat, ent, lightRef };
   }
 
-  const pointHandle = createLightBulbHandle('Point Light', 0xff9b4a, dynPointLight, dynPointLight.position);
-  const spotHandle = createLightBulbHandle('Spot Light', 0xfff0dc, dynSpotLight, dynSpotLight.position);
+  const pointHandle = createLightBulbHandle('Point Light', 0xffc988, dynPointLight, dynPointLight.position);
+  const spotHandle = createLightBulbHandle('Spot Light', 0xe0f2fe, dynSpotLight, dynSpotLight.position);
   const dirHandle = createLightBulbHandle('Sun Light', 0xfff5e0, coreDir, new THREE.Vector3(1.8, 2.6, 1.4));
 
-  // Subtle Spotlight volumetric beam (only visible when dynamic lights + shafts are ON)
-  const spotRayUniforms = { uColor: { value: new THREE.Color(0xffb878) }, uOpacity: { value: 0.038 } };
+  // Clean subtle SpotLight cone (no hazy additive fog!)
+  const spotRayUniforms = { uColor: { value: new THREE.Color(0xe0f2fe) }, uOpacity: { value: 0.065 } };
   const spotRayMat = new THREE.ShaderMaterial({
     uniforms: spotRayUniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: 'varying vec2 vUv; varying vec3 vNorm; varying vec3 vView;\nvoid main(){ vUv=uv; vec4 wp=modelMatrix*vec4(position,1.0); vNorm=normalize(mat3(modelMatrix)*normal); vView=normalize(cameraPosition-wp.xyz); gl_Position=projectionMatrix*viewMatrix*wp; }',
     fragmentShader: [
       'uniform vec3 uColor; uniform float uOpacity; varying vec2 vUv; varying vec3 vNorm; varying vec3 vView;',
       'void main(){',
-      '  float edge=pow(abs(dot(normalize(vNorm), normalize(vView))), 2.2);',
-      '  float fadeAlong=pow(vUv.y, 1.8) * (1.0 - smoothstep(0.84, 1.0, vUv.y));',
+      '  float edge=pow(abs(dot(normalize(vNorm), normalize(vView))), 1.8);',
+      '  float fadeAlong=pow(vUv.y, 1.6) * (1.0 - smoothstep(0.88, 1.0, vUv.y));',
       '  float a=edge * fadeAlong * uOpacity; if(a<0.002) discard;',
       '  gl_FragColor=vec4(uColor, a);',
       '}'
     ].join('\n')
   });
-  const spotRayGeo = new THREE.CylinderGeometry(0.02, 1.0, 1.0, 20, 1, true);
+  const spotRayGeo = new THREE.CylinderGeometry(0.02, 1.0, 1.0, 24, 1, true);
   spotRayGeo.translate(0, -0.5, 0); spotRayGeo.rotateX(Math.PI / 2);
   const spotRayMesh = new THREE.Mesh(spotRayGeo, spotRayMat);
   spotRayMesh.userData.skipRealism = true; spotRayMesh.raycast = function () {}; spotRayMesh.renderOrder = 3;
@@ -336,17 +261,18 @@
 
   function setLightHandlesVisible(v) {
     TUNE.lightHandlesVisible = !!v;
-    const show = (realismEnabled || dynamicOn) && TUNE.lightHandlesVisible;
+    const show = realismEnabled && TUNE.lightHandlesVisible;
     pointHandle.grp.visible = show && dynPointLight.intensity > 0.01;
     spotHandle.grp.visible = show && dynSpotLight.intensity > 0.01;
-    dirHandle.grp.visible = false;
+    dirHandle.grp.visible = show;
   }
 
+  // Native SparkJS SplatEdit Dynamic Lights (zero shader recompile, zero shine!)
   let splatLightEdit = null;
   function syncSplatLightEdits() {}
 
   // ====================================================================
-  // 3. FAST SOFT REAL-TIME SHADOWS — كشاف (SPOT) ONLY, NO LAGGY SUN
+  // 3. SOFT REAL-TIME SHADOWS (native, throttled)
   // ====================================================================
   let lastShadowSig = '', shadowFrame = 0;
   const sunDir = new THREE.Vector3().copy(origCoreLights.dirPos).normalize();
@@ -354,45 +280,33 @@
   function configureShadowLight(light, on) {
     if (!light?.shadow) return;
     light.castShadow = on; if (!on) return;
-    const sz = isMobileLike ? 512 : 768;
+    const sz = isMobileLike ? 512 : 1024;
     if (light.shadow.mapSize.width !== sz) { light.shadow.mapSize.set(sz, sz); light.shadow.map?.dispose(); light.shadow.map = null; }
     const cam = light.shadow.camera;
-    if (light.isSpotLight) {
-      cam.near = 0.25;
-      cam.far = Math.max(4, Math.min(12, light.distance));
-      cam.fov = THREE.MathUtils.radToDeg(light.angle * 2);
-    } else {
-      cam.left = -4; cam.right = 4; cam.top = 4; cam.bottom = -4; cam.near = 0.25; cam.far = 16;
-    }
-    light.shadow.bias = -0.0005; light.shadow.normalBias = 0.025; light.shadow.radius = 2.6; light.shadow.intensity = 0.85;
+    if (light.isDirectionalLight) { cam.left = -4; cam.right = 4; cam.top = 4; cam.bottom = -4; cam.near = 0.25; cam.far = 18; }
+    else { cam.near = 0.2; cam.far = Math.max(4, light.distance); }
+    light.shadow.bias = -0.0004; light.shadow.normalBias = 0.02; light.shadow.radius = 3.5; light.shadow.intensity = 0.82;
     cam.updateProjectionMatrix();
   }
 
   function syncShadows(inXR) {
     if (!renderer?.shadowMap) return;
     const on = realismEnabled && TUNE.shadows;
-    if (!on) {
-      if (coreDir) coreDir.castShadow = false;
-      configureShadowLight(dynSpotLight, false);
-      renderer.shadowMap.autoUpdate = true;
-      if (realismEnabled) renderer.shadowMap.enabled = false;
-      return;
-    }
+    if (!on) { renderer.shadowMap.autoUpdate = true; if (realismEnabled) renderer.shadowMap.enabled = false; return; }
     if (!renderer.shadowMap.enabled || lastShadowSig === '') {
       renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-      // Keep shadow source as كشاف (SpotLight) — never laggy directional Sun shadows
-      if (coreDir) coreDir.castShadow = false;
-      configureShadowLight(dynSpotLight, dynSpotLight.intensity > 0.05);
-      lastShadowSig = 'spot_ok';
+      const spot = dynSpotLight.intensity > 0.05 && (!isMobileLike || TUNE.shadowSource === 'spot');
+      configureShadowLight(coreDir, !(isMobileLike && TUNE.shadowSource === 'spot'));
+      configureShadowLight(dynSpotLight, false);
+      lastShadowSig = 'ok';
     }
     renderer.shadowMap.autoUpdate = false;
-    const interval = quality ? 8 : ((inXR || isMobileLike) ? 5 : 3);
-    if (++shadowFrame % interval === 0) renderer.shadowMap.needsUpdate = true;
-    diag.splatShadowsActive = litSplats.size > 0;
+    if (++shadowFrame % (quality ? 8 : (inXR || isMobileLike) ? 3 : 2) === 0) renderer.shadowMap.needsUpdate = true;
+    diag.splatShadowsActive = false;
   }
 
   // ====================================================================
-  // 4. CLEAN NATURAL IBL (ZERO SHINY PLASTIC GLARE, NO OVER-ILLUMINATION)
+  // 4. CLEAN NATURAL IBL (ZERO SHINY PLASTIC GLARE)
   // ====================================================================
   let pmremGen = null, custom360PmremRT = null, capturedGlbPmremRT = null, envCubeRT = null, envCubeCam = null;
   const pmremCache = new Map();
@@ -404,7 +318,7 @@
   const envField = {
     source: 'procedural',
     brightDir: new THREE.Vector3(0.44, 0.82, 0.36).normalize(),
-    brightCol: new THREE.Vector3(1.0, 0.95, 0.90)
+    brightCol: new THREE.Vector3(1.15, 1.10, 1.02)
   };
 
   function buildProceduralEnvPMREM(modeName) {
@@ -415,20 +329,21 @@
       const m = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }), mesh = new THREE.Mesh(geo, m);
       mesh.position.copy(pos); if (rot) mesh.rotation.copy(rot); envScene.add(mesh); disposables.push(geo, m);
     };
+    // Soft, natural light-box values (NO harsh 2.0x specular hotspots!)
     if (modeName === 'matrix_black') {
-      envScene.background = new THREE.Color(0x020805);
-      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x162b20), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
-      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x03180f), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
+      envScene.background = new THREE.Color(0x030b07);
+      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x1f382b), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
+      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x052417), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
     } else if (modeName === 'training') {
-      envScene.background = new THREE.Color(0xd0dae5);
-      addPanel(new THREE.PlaneGeometry(24, 24), new THREE.Color(0xedf2f7), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
-      addPanel(new THREE.PlaneGeometry(24, 24), new THREE.Color(0xadb9c7), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
+      envScene.background = new THREE.Color(0xdce4ed);
+      addPanel(new THREE.PlaneGeometry(24, 24), new THREE.Color(0xf4f7fb), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
+      addPanel(new THREE.PlaneGeometry(24, 24), new THREE.Color(0xb8c4d1), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
     } else {
-      envScene.background = new THREE.Color(0x0c1118);
-      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x303b4a), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
-      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x12161c), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
+      envScene.background = new THREE.Color(0x16202e);
+      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x52647a), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
+      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x1b222c), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
     }
-    const side = modeName === 'matrix_black' ? [0x129a62, 0x085a3e] : modeName === 'training' ? [0xb5d0f2, 0xf2dec2] : [0x3d5c80, 0x8c5b32];
+    const side = modeName === 'matrix_black' ? [0x1dd68a, 0x0b7a55] : modeName === 'training' ? [0xbcd9ff, 0xffe6c4] : [0x2f8fd0, 0xd08a48];
     addPanel(new THREE.PlaneGeometry(5, 9), new THREE.Color(side[0]), new THREE.Vector3(-8, 2, 0), new THREE.Euler(0, Math.PI / 2, 0));
     addPanel(new THREE.PlaneGeometry(5, 9), new THREE.Color(side[1]), new THREE.Vector3(8, 2, 0), new THREE.Euler(0, -Math.PI / 2, 0));
     const rt = pmremGen.fromScene(envScene, 0.08);
@@ -448,7 +363,7 @@
     }
     if (String(envName).startsWith('glb:') && capturedGlbPmremRT) {
       scene.environment = capturedGlbPmremRT.texture;
-      if ('environmentIntensity' in scene) scene.environmentIntensity = 0.28;
+      if ('environmentIntensity' in scene) scene.environmentIntensity = 0.36;
       diag.iblActive = true; diag.iblSource = envName; return;
     }
     if (String(envName).startsWith('360:') && tex360 && pmremGen) {
@@ -457,7 +372,7 @@
         const prevMap = tex360.mapping; tex360.mapping = THREE.EquirectangularReflectionMapping;
         custom360PmremRT = pmremGen.fromEquirectangular(tex360); tex360.mapping = prevMap;
         scene.environment = custom360PmremRT.texture;
-        if ('environmentIntensity' in scene) scene.environmentIntensity = 0.30;
+        if ('environmentIntensity' in scene) scene.environmentIntensity = 0.38;
         diag.iblActive = true; diag.iblSource = envName; return;
       } catch (_) {}
     }
@@ -465,13 +380,13 @@
     const rt = buildProceduralEnvPMREM(key);
     if (rt) {
       scene.environment = rt.texture;
-      if ('environmentIntensity' in scene) scene.environmentIntensity = key === 'matrix_black' ? 0.22 : (key === 'training' ? 0.34 : (dynamicOn ? 0.16 : 0.24));
+      if ('environmentIntensity' in scene) scene.environmentIntensity = key === 'matrix_black' ? 0.28 : (key === 'training' ? 0.42 : 0.35);
       diag.iblActive = true; diag.iblSource = key;
     }
   }
 
   // ====================================================================
-  // 5. SKY DOME (PURE BLACK MAIN VR) & CRISP STAGE FLOORS
+  // 5. SKY DOME & CRISP STAGE FLOORS (NO FOG / NO GLAZED GLARE)
   // ====================================================================
   function createMatrixGlyphAtlas() {
     const size = 512, cells = 8, cell = size / cells;
@@ -524,7 +439,7 @@
       '  return vec4(baseVoid+(fg+bg)*horizMask,1.0);',
       '}',
       'vec4 sampleEnv(float mode,vec3 d,sampler2D tex360){',
-      '  if(mode<0.5){ if(uIsAR>0.5) return vec4(0.0); return vec4(0.0,0.0,0.0,1.0); }',
+      '  if(mode<0.5){ if(uIsAR>0.5) return vec4(0.0); float g=smoothstep(-0.2,0.85,d.y); return vec4(mix(vec3(0.015,0.024,0.040),vec3(0.004,0.008,0.015),g),1.0); }',
       '  if(mode<1.5) return sampleMatrixSky(d,uTime);',
       '  if(mode<2.5){ float g=smoothstep(-0.18,0.75,d.y); return vec4(mix(vec3(0.86,0.89,0.93),vec3(0.97,0.98,1.0),g),1.0); }',
       '  return vec4(texture2D(tex360,vec2(atan(d.z,d.x)/(2.0*PI)+0.5,asin(clamp(d.y,-1.0,1.0))/PI+0.5)).rgb,1.0);',
@@ -559,7 +474,7 @@
   const glbEnvContainer = new THREE.Group(); glbEnvContainer.name = 'APP_GLB_ENV_CONTAINER'; scene.add(glbEnvContainer);
   const splatEnvContainer = new THREE.Group(); splatEnvContainer.name = 'APP_SPLAT_ENV_CONTAINER'; scene.add(splatEnvContainer);
 
-  const arFloor = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.ShadowMaterial({ opacity: 0.42, depthWrite: false }));
+  const arFloor = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.ShadowMaterial({ opacity: 0.40, depthWrite: false }));
   arFloor.rotation.x = -Math.PI / 2; arFloor.receiveShadow = true; arFloor.userData.skipRealism = true; envGroup.add(arFloor);
 
   function getRealFloorY(entX, entZ, maxObjY, floorOnly = false) {
@@ -592,15 +507,15 @@
       uMinor: { value: new THREE.Color(opts.minorHex) }, uHorizonBg: { value: new THREE.Color(opts.horizonHex) },
       uPulseSpeed: { value: opts.pulseSpeed }, uGridOpacity: { value: opts.gridOpacity },
       uCenterXZ: { value: new THREE.Vector2(0, 0) }, uDetailTex: { value: detailTex },
-      uReveal: { value: 1 }, uMirror: { value: 0 }, uSky: fxEnv.uSky, uRimCol: fxEnv.uRimCol, uPtPos: fxEnv.uPtPos, uPtCol: fxEnv.uPtCol
+      uReveal: { value: 1 }, uSky: fxEnv.uSky, uRimCol: fxEnv.uRimCol, uPtPos: fxEnv.uPtPos, uPtCol: fxEnv.uPtCol
     };
     const mat = new THREE.ShaderMaterial({
-      uniforms, transparent: true, depthWrite: true, toneMapped: true,
+      uniforms, transparent: false, depthWrite: true, toneMapped: true,
       vertexShader: 'varying vec3 vWPos;\nvoid main(){ vec4 wp=modelMatrix*vec4(position,1.0); vWPos=wp.xyz; gl_Position=projectionMatrix*viewMatrix*wp; }',
       fragmentShader: [
         'uniform float uTime, uOpacity, uRealism, uPulseSpeed, uGridOpacity;',
         'uniform vec3 uBase, uMajor, uMinor, uHorizonBg; uniform vec2 uCenterXZ; uniform sampler2D uDetailTex; varying vec3 vWPos;',
-        'uniform float uMirror; uniform float uReveal; uniform vec3 uSky, uRimCol, uPtPos, uPtCol;',
+        'uniform float uReveal; uniform vec3 uSky, uRimCol, uPtPos, uPtCol;',
         'float gridLine(vec2 p,float s,float t){ vec2 g=abs(fract(p*s-0.5)-0.5)/(fwidth(p*s)+0.0001); return 1.0-clamp(min(g.x,g.y)/t,0.0,1.0); }',
         'void main(){',
         '  float distXZ=length(vWPos.xz-uCenterXZ), fade=1.0-smoothstep(24.0,68.0,distXZ); if(uOpacity<0.01) discard;',
@@ -610,10 +525,10 @@
         '  vec3 col=uBase*(0.94+0.12*det.g*uRealism);',
         '  col=mix(col,uMinor,gMin*0.40*uGridOpacity);',
         '  col=mix(uHorizonBg,mix(col,uMajor*(0.85+pulse*0.7),gMaj*0.85*uGridOpacity),fade*uOpacity);',
-        '  vec3 V=normalize(cameraPosition-vWPos); col+=uSky*pow(1.0-clamp(V.y,0.0,1.0),4.0)*0.16*uRealism*fade;',
+        '  vec3 V=normalize(cameraPosition-vWPos); col+=uSky*pow(1.0-clamp(V.y,0.0,1.0),4.0)*0.22*uRealism*fade;',
         '  vec3 L=uPtPos-vWPos; col+=uPtCol*(uBase*0.6+0.05)/(1.0+dot(L,L)*0.7);',
         '  if(uReveal<0.999){ float R=uReveal*uReveal*48.0; if(distXZ>R) discard; col+=uRimCol*(exp(-(R-distXZ)*1.6)*1.8+exp(-(R-distXZ)*0.3)*gMaj); }',
-        '  float solid=clamp(max(gMaj,distXZ/14.0),0.0,1.0); gl_FragColor=vec4(col, mix(1.0, mix(0.68,1.0,solid), uMirror));',
+        '  gl_FragColor=vec4(col,1.0);',
         '#include <tonemapping_fragment>',
         '#include <colorspace_fragment>',
         '}'
@@ -634,7 +549,7 @@
   const trainingFloor = new THREE.Mesh(new THREE.CircleGeometry(95, 48), trainingDeck.mat);
   trainingFloor.rotation.x = -Math.PI / 2; trainingFloor.position.y = TUNE.floorOffset - 0.003; trainingFloor.visible = false; trainingFloor.renderOrder = -2; trainingFloor.userData.skipRealism = true; envGroup.add(trainingFloor);
 
-  const deckShadowMat = new THREE.ShadowMaterial({ opacity: 0.45, depthWrite: false });
+  const deckShadowMat = new THREE.ShadowMaterial({ opacity: 0.42, depthWrite: false });
   const deckShadowFloor = new THREE.Mesh(new THREE.CircleGeometry(16, 36), deckShadowMat);
   deckShadowFloor.rotation.x = -Math.PI / 2; deckShadowFloor.position.y = TUNE.floorOffset; deckShadowFloor.receiveShadow = true; deckShadowFloor.renderOrder = -1; deckShadowFloor.userData.skipRealism = true; envGroup.add(deckShadowFloor);
 
@@ -645,13 +560,11 @@
     const m = new THREE.Mesh(contactShadowGeo, new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.42, depthWrite: false }));
     m.renderOrder = -1; m.visible = false; m.userData.skipRealism = true; contactShadowGroup.add(m); contactShadowPool[idx] = m; return m;
   }
-  const tmpBox = new THREE.Box3(), tmpSize = new THREE.Vector3(), tmpSpotDir = new THREE.Vector3();
+  const tmpBox = new THREE.Box3(), tmpSize = new THREE.Vector3();
   function updateContactShadows() {
-    const show = realismEnabled && !String(currentEnv).startsWith('360:') && (matrixFloor.visible || trainingFloor.visible || arFloor.visible);
+    const show = realismEnabled && !String(currentEnv).startsWith('360:') && (matrixFloor.visible || trainingFloor.visible || arFloor.visible || currentEnv === 'default');
     if (!show || !APP.entities) { for (let i = 0; i < contactShadowPool.length; i++) contactShadowPool[i].visible = false; diag.contactShadowsActive = 0; return; }
-    const lDir = dynSpotLight.intensity > 0.05
-      ? tmpSpotDir.subVectors(dynSpotLight.position, dynSpotLight.target.position).normalize()
-      : (coreDir ? coreDir.position.clone().normalize() : envField.brightDir);
+    const lDir = coreDir ? coreDir.position.clone().normalize() : envField.brightDir;
     const bx = lDir.x / Math.max(0.35, lDir.y), bz = lDir.z / Math.max(0.35, lDir.y);
     let used = 0;
     for (let i = 0; i < APP.entities.length && used < 20; i++) {
@@ -677,7 +590,7 @@
   }
 
   // ====================================================================
-  // 6. CLEAN GLB + VSPLAT MATERIAL PATCHING (SAFE CLONE, NO DOUBLE-INJECT)
+  // 6. CLEAN GLB PBR PATCHING (PRESERVES ORIGINAL ROUGHNESS, NO SHINE!)
   // ====================================================================
   const matrixAtmoGroup = new THREE.Group(); matrixAtmoGroup.name = 'APP_MATRIX_ATMOSPHERE'; matrixAtmoGroup.visible = false; scene.add(matrixAtmoGroup);
   const moteCount = 65, motePos = new Float32Array(moteCount * 3), motePhase = new Float32Array(moteCount);
@@ -692,38 +605,24 @@
   const motePts = new THREE.Points(moteGeo, moteMat); motePts.frustumCulled = false; motePts.renderOrder = 4; motePts.userData.skipRealism = true; matrixAtmoGroup.add(motePts);
 
   function syncLightingForEnv() {
-    const lightsActive = realismEnabled || dynamicOn;
-    dynLightGroup.visible = lightsActive;
+    dynLightGroup.visible = false;
     setLightHandlesVisible(TUNE.lightHandlesVisible);
-
-    if (!realismEnabled && !dynamicOn) {
+    if (!realismEnabled) {
       if (coreHemi) { coreHemi.color.setHex(origCoreLights.hemiColor); coreHemi.groundColor.setHex(origCoreLights.hemiGround); coreHemi.intensity = origCoreLights.hemiIntensity; }
       if (coreDir) { coreDir.color.setHex(origCoreLights.dirColor); coreDir.intensity = origCoreLights.dirIntensity; coreDir.position.copy(origCoreLights.dirPos); coreDir.castShadow = false; }
       if (renderer && renderer.shadowMap && origRendererState) { renderer.shadowMap.enabled = origRendererState.shadowEnabled; renderer.shadowMap.type = origRendererState.shadowType; }
-      dynPointLight.intensity = 0; dynSpotLight.intensity = 0;
+      dimForColour();
       return;
     }
-
-    // Balanced natural intensities — never over-illuminated!
-    if (coreHemi) coreHemi.intensity = currentEnv === 'matrix_black' ? 0.22 : currentEnv === 'training' ? 0.42 : 0.24;
-    if (coreDir) { coreDir.color.setHex(0xfff0dc); coreDir.intensity = currentEnv === 'training' ? 0.95 : 0.65; coreDir.castShadow = false; }
-
-    if (!dynamicOn) {
-      dynPointLight.intensity = 0;
-      dynSpotLight.color.setHex(0xfff1de);
-      dynSpotLight.intensity = currentEnv === 'training' ? 1.15 : 1.35;
-    } else {
-      dimForColour();
-      dynPointLight.intensity = 1.35;
-      dynSpotLight.intensity = 1.45;
-    }
-    lastShadowSig = '';
+    if (coreHemi) coreHemi.intensity = currentEnv === 'matrix_black' ? 0.34 : currentEnv === 'training' ? 0.55 : 0.42;
+    if (coreDir) { coreDir.color.setHex(0xfff0dc); coreDir.intensity = currentEnv === 'training' ? 1.6 : 2.1; }
+    dimForColour();
   }
 
   function dimForColour() {
     if (!dynamicOn || currentEnv === 'training') return;
-    if (coreHemi) coreHemi.intensity *= 0.42;
-    if (coreDir) coreDir.intensity *= 0.35;
+    if (coreHemi) coreHemi.intensity *= 0.55;
+    if (coreDir) coreDir.intensity *= 0.5;
   }
 
   function convertUnlitIfEligible(obj, mat, allowUnlitUpgrade) {
@@ -733,7 +632,7 @@
       name: mat.name || 'converted_unlit', color: mat.color ? mat.color.clone() : new THREE.Color(0xffffff),
       map: mat.map || null, alphaMap: mat.alphaMap || null, alphaTest: mat.alphaTest || 0,
       transparent: Boolean(mat.transparent), opacity: typeof mat.opacity === 'number' ? mat.opacity : 1.0,
-      side: mat.side !== undefined ? mat.side : THREE.FrontSide, vertexColors: Boolean(mat.vertexColors), roughness: 0.74, metalness: 0.04
+      side: mat.side !== undefined ? mat.side : THREE.FrontSide, vertexColors: Boolean(mat.vertexColors), roughness: 0.72, metalness: 0.04
     });
     upgraded.userData = Object.assign({}, mat.userData || {}); delete upgraded.userData.proMatrixUniforms;
     diag.convertedUnlitCount++; return upgraded;
@@ -742,7 +641,7 @@
   function isProtectedHierarchy(obj) {
     let cur = obj;
     while (cur) {
-      if (cur === envGroup || cur === matrixAtmoGroup || cur === genGroup || cur === contactShadowGroup || cur === splatEnvContainer || cur === dynLightGroup || cur === wow) return true;
+      if (cur === envGroup || cur === matrixAtmoGroup || cur === genGroup || cur === contactShadowGroup || cur === splatEnvContainer || cur === dynLightGroup) return true;
       if (cur.userData && cur.userData.skipRealism) return true;
       if ((APP.SplatMesh && cur instanceof APP.SplatMesh) || (APP.SparkRenderer && cur instanceof APP.SparkRenderer) || cur.isSplatMesh || cur.isSparkRenderer) return true;
       cur = cur.parent;
@@ -750,173 +649,66 @@
     return false;
   }
 
-  const fxMats = new WeakMap(), unlitOrig = new Map(), vsplatShaderTargets = new Map();
+  const fxMats = new WeakMap(), unlitOrig = new Map();
 
-  // Single-pass safe GLB material patch (prevents double-injection when cloning for dissolve!)
+  // One patch for both rim light/reflection and (optionally) the dissolve
   function patchFx(mat, dissolve) {
     if (!mat || !(mat.isMeshStandardMaterial || mat.isMeshBasicMaterial || mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) return null;
-    const had = fxMats.get(mat);
-    if (had && (!dissolve || had._hasDissolve)) return had;
-
-    // Recover original onBeforeCompile if this material was cloned from an already-patched material
-    const curCompile = mat.onBeforeCompile;
-    const prev = (curCompile && curCompile._nxrIsFx) ? curCompile._nxrPrev : curCompile;
-    const prevKey = (curCompile && curCompile._nxrIsFx) ? curCompile._nxrPrevKey : mat.customProgramCacheKey();
-
+    const had = fxMats.get(mat); if (had) return had;
     const std = !!mat.isMeshStandardMaterial;
-    const isLit = std || !!mat.isMeshLambertMaterial || !!mat.isMeshPhongMaterial;
-    const uniforms = { uDissolve: { value: 0 }, uDissolveMode: { value: 0 }, uMinY: { value: 0 }, uMaxY: { value: 1 }, uTime: { value: 0 }, _hasDissolve: !!dissolve };
-
-    mat.customProgramCacheKey = () => prevKey + '|nxr_fx2_' + (dissolve ? 'd' : 'r') + (std ? 's' : (isLit ? 'l' : 'b'));
-
-    const fn = function (shader, r) {
+    const uniforms = { uDissolve: { value: 0 }, uDissolveMode: { value: 0 }, uMinY: { value: 0 }, uMaxY: { value: 1 }, uTime: { value: 0 } };
+    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => key + '|nxr_fx_' + (dissolve ? 'd' : 'r') + (std ? 's' : 'b');
+    mat.onBeforeCompile = function (shader, r) {
       prev?.call(mat, shader, r);
       Object.assign(shader.uniforms, uniforms, fxEnv);
-
-      // Always pass world position from vertex shader (works identically across mono & XR stereo!)
-      shader.vertexShader = shader.vertexShader
-        .replace(/void\s+main\s*\(\s*\)\s*\{/, 'varying vec3 vNxrWPos;\nvoid main() {')
-        .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_INSTANCING\n  vNxrWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\n  vNxrWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
-
-      let head = `
-        uniform vec3 uSky, uGround, uRimCol;
-        uniform float uRim, uDyn, uAmb;
-        uniform vec3 uLP[3], uLC[3], uLA[3];
-        uniform vec4 uOcc[4];
-        varying vec3 vNxrWPos;
-        ${SPOT_GLSL}
-      `;
-      let body = '';
-
-      if (isLit) {
-        const specCoef = std ? '(1.0 - roughnessFactor) * 0.04' : '0.02';
-        body += `{
-          vec3 V = normalize(vViewPosition);
-          float fres = pow(1.0 - clamp(dot(normal, V), 0.0, 1.0), 3.2);
-          vec3 R = inverseTransformDirection(reflect(-V, normal), viewMatrix);
-          vec3 refl = mix(uGround, uSky, smoothstep(-0.35, 0.55, R.y));
-          outgoingLight += uRim * (refl * (fres * 0.22 + ${specCoef}) + uRimCol * fres * fres * 0.14);
-          vec3 dynSum = vec3(0.0);
-          for (int i = 0; i < 3; i++) {
-            float wt = (i == 1) ? 0.90 : 0.35;
-            vec3 L = normalize((viewMatrix * vec4(uLP[i], 1.0)).xyz + vViewPosition);
-            float sp = nxSpot(vNxrWPos, uLP[i], uLA[i]);
-            float vis = nxVis(vNxrWPos, uLP[i], uOcc[0]) * nxVis(vNxrWPos, uLP[i], uOcc[1]) * nxVis(vNxrWPos, uLP[i], uOcc[2]) * nxVis(vNxrWPos, uLP[i], uOcc[3]);
-            float nl = max(dot(normal, L), 0.0);
-            dynSum += uLC[i] * sp * vis * (0.25 + 0.85 * nl) * wt;
-          }
-          vec3 comp = dynSum / (vec3(1.0) + dynSum * 0.55);
-          outgoingLight += diffuseColor.rgb * comp * 0.85;
-        }\n`;
-      } else {
-        // Basic / unlit material (if keepBasic): still gets subtle whole-scene tint + shadows
-        body += `{
-          vec3 dynSum = vec3(0.0);
-          for (int i = 0; i < 3; i++) {
-            float sp = nxSpot(vNxrWPos, uLP[i], uLA[i]);
-            float vis = nxVis(vNxrWPos, uLP[i], uOcc[0]) * nxVis(vNxrWPos, uLP[i], uOcc[1]) * nxVis(vNxrWPos, uLP[i], uOcc[2]) * nxVis(vNxrWPos, uLP[i], uOcc[3]);
-            dynSum += uLC[i] * sp * vis;
-          }
-          vec3 comp = dynSum / (vec3(1.0) + dynSum * 0.50);
-          outgoingLight *= (uAmb + comp * 0.80);
-        }\n`;
-      }
-
+      let head = 'uniform vec3 uSky, uGround, uRimCol; uniform float uRim;\nuniform vec3 uLP[3], uLC[3], uLA[3];\n' + SPOT_GLSL, body = '';
+      if (std) body += `{ vec3 V=normalize(vViewPosition); float f=pow(1.0-clamp(dot(normal,V),0.0,1.0),3.0);
+        vec3 R=inverseTransformDirection(reflect(-V,normal),viewMatrix);
+        vec3 refl=mix(uGround,uSky,smoothstep(-0.35,0.55,R.y));
+        outgoingLight+=uRim*(refl*(f*0.7+(1.0-roughnessFactor)*0.07)+uRimCol*f*f*0.8);
+        vec3 wp=cameraPosition+inverseTransformDirection(-vViewPosition,viewMatrix)*length(vViewPosition);
+        float edge=pow(1.0-clamp(dot(normal,V),0.0,1.0),2.2);
+        for(int i=0;i<3;i++){ vec3 L=normalize((viewMatrix*vec4(uLP[i],1.0)).xyz+vViewPosition);
+          float sp=nxSpot(wp,uLP[i],uLA[i]);
+          outgoingLight+=uLC[i]*(diffuseColor.rgb*max(dot(normal,L),0.0)*sp*3.0+edge*(0.35+sp*4.0)); } }\n`;
       if (dissolve) {
-        head += `
-          uniform float uDissolve, uDissolveMode, uMinY, uMaxY, uTime;
-          float nxH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-          float nxN(vec3 p){
-            vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-            return mix(
-              mix(mix(nxH(i), nxH(i + vec3(1,0,0)), f.x), mix(nxH(i + vec3(0,1,0)), nxH(i + vec3(1,1,0)), f.x), f.y),
-              mix(mix(nxH(i + vec3(0,0,1)), nxH(i + vec3(1,0,1)), f.x), mix(nxH(i + vec3(0,1,1)), nxH(i + vec3(1,1,1)), f.x), f.y),
-              f.z
-            );
-          }
-          float nxLattice(vec3 p){
-            vec3 f = abs(fract(p * 14.0) - 0.5);
-            float m = max(max(f.x, f.y), f.z);
-            return smoothstep(0.36, 0.48, m);
-          }
-        `;
+        shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vNxr;\nvoid main() {').replace('#include <project_vertex>', '#include <project_vertex>\nvNxr=(modelMatrix*vec4(transformed,1.0)).xyz;');
+        head += `uniform float uDissolve,uDissolveMode,uMinY,uMaxY,uTime; varying vec3 vNxr;
+          float nxH(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
+          float nxN(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(mix(nxH(i),nxH(i+vec3(1,0,0)),f.x),mix(nxH(i+vec3(0,1,0)),nxH(i+vec3(1,1,0)),f.x),f.y),mix(mix(nxH(i+vec3(0,0,1)),nxH(i+vec3(1,0,1)),f.x),mix(nxH(i+vec3(0,1,1)),nxH(i+vec3(1,1,1)),f.x),f.y),f.z); }\n`;
         shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-          float nxD = 10.0;
-          if (uDissolve > 0.001) {
-            bool dis = uDissolveMode > 0.5;
-            float h = clamp((vNxrWPos.y - uMinY) / max(0.04, uMaxY - uMinY), 0.0, 1.0);
-            float n = 0.52 * nxN(vNxrWPos * 6.5 + vec3(0.0, uTime * 0.15, 0.0))
-                    + 0.30 * nxN(vNxrWPos * 18.0 - uTime * 0.35)
-                    + 0.18 * nxN(vNxrWPos * 42.0);
-            float sweep = (dis ? 1.0 - h : h) * 0.58 + n * 0.42;
-            float thr = (dis ? uDissolve : 1.0 - uDissolve) * 1.28 - 0.14;
-            nxD = dis ? (sweep - thr) : (thr - sweep);
-            if (nxD < 0.0) discard;
+          float nxD=10.0;
+          if(uDissolve>0.001){
+            bool dis=uDissolveMode>0.5;
+            float h=clamp((vNxr.y-uMinY)/max(0.04,uMaxY-uMinY),0.0,1.0);
+            float n=0.55*nxN(vNxr*7.0)+0.3*nxN(vNxr*19.0+uTime*0.4)+0.15*nxN(vNxr*47.0);
+            float f=(dis?1.0-h:h)*0.6+n*0.4;
+            float e=(dis?uDissolve:1.0-uDissolve)*1.25-0.12;
+            nxD=dis?f-e:e-f;
+            if(nxD<0.0) discard;
           }`);
-        body += `if (nxD < 0.42) {
-          bool dis = uDissolveMode > 0.5;
-          float lat = nxLattice(vNxrWPos + vec3(0.0, uTime * 0.12, 0.0));
-          float scan = smoothstep(0.75, 1.0, sin(vNxrWPos.y * 140.0 - uTime * 7.0));
-          float zone = 1.0 - smoothstep(0.0, 0.26, nxD);
-          outgoingLight *= mix(0.25, 1.0, smoothstep(0.02, 0.16, nxD));
-          vec3 colPrime = dis ? vec3(1.0, 0.42, 0.08) : vec3(0.05, 0.95, 0.78);
-          vec3 colRim   = dis ? vec3(0.85, 0.22, 0.95) : vec3(0.18, 0.65, 1.0);
-          vec3 plasma = colPrime * (exp(-nxD * 18.0) * 1.9 + scan * zone * 0.85)
-                      + colRim * lat * zone * 1.65
-                      + vec3(2.8, 2.9, 3.2) * exp(-nxD * 85.0);
-          outgoingLight += plasma;
-        }\n`;
+        body += `if(nxD<1.0){
+          outgoingLight*=mix(0.15,1.0,smoothstep(0.02,0.16,nxD));
+          float line=smoothstep(0.85,1.0,sin(vNxr.y*180.0-uTime*6.0))*(1.0-smoothstep(0.0,0.22,nxD));
+          outgoingLight+=vec3(0.05,0.9,0.75)*(exp(-nxD*24.0)*2.2+line*0.8)+vec3(3.0)*exp(-nxD*110.0); }\n`;
       }
-
       shader.fragmentShader = head + shader.fragmentShader.replace('#include <opaque_fragment>', body + '#include <opaque_fragment>');
     };
-
-    fn._nxrIsFx = true; fn._nxrPrev = prev; fn._nxrPrevKey = prevKey;
-    mat.onBeforeCompile = fn;
-    fxMats.set(mat, uniforms);
-    mat.needsUpdate = true;
-    diag.patchedMaterialsCount++;
-    return uniforms;
-  }
-
-  // Safe tinting for custom ShaderMaterial vsplat renderers (e.g. standalone non-Spark vsplat)
-  function patchCustomVsplatShader(obj, mat) {
-    if (!mat || !mat.isShaderMaterial || mat.userData._nxrVsplatPatched) return;
-    const frag = mat.fragmentShader || '';
-    if (!frag || mat.userData.skipRealism) return;
-    const outMatch = frag.match(/\bout\s+vec4\s+(\w+)\s*;/);
-    const outVar = outMatch ? outMatch[1] : (frag.includes('gl_FragColor') ? 'gl_FragColor' : (frag.includes('pc_fragColor') ? 'pc_fragColor' : null));
-    if (!outVar) return;
-    mat.userData._nxrVsplatPatched = true;
-    if (!mat.uniforms) mat.uniforms = {};
-    const uTint = mat.uniforms.uNxrTint || (mat.uniforms.uNxrTint = { value: new THREE.Color(1, 1, 1) });
-    const lastBrace = frag.lastIndexOf('}');
-    if (lastBrace > 0) {
-      mat.fragmentShader = 'uniform vec3 uNxrTint;\n' + frag.slice(0, lastBrace) + `\n  ${outVar}.rgb *= uNxrTint;\n` + frag.slice(lastBrace);
-      mat.needsUpdate = true;
-      vsplatShaderTargets.set(obj, uTint);
-    }
+    fxMats.set(mat, uniforms); mat.needsUpdate = true; return uniforms;
   }
 
   function patchHierarchyMaterials(root, entHint) {
-    if (!(realismEnabled || dynamicOn) || !root) return;
+    if (!(realismEnabled || dynamicOn) || !root || entHint?.category === 'gaussian_splat') return;
     const isMedia = Boolean(entHint && (entHint.category === 'asset_image' || entHint.category === 'asset_video' || entHint.isStroke || entHint.category === 'world_fx'));
-    const isSplatEnt = Boolean(entHint && String(entHint.category || '').toLowerCase().includes('splat'));
     root.traverse((obj) => {
-      if (isSplatNode(obj)) { attachSingleSplat(obj); return; }
-      if (!(obj.isMesh || obj.isPoints) || !obj.material || isMedia || isProtectedHierarchy(obj) || APP.pokeTargets?.has(obj)) return;
+      if (!obj.isMesh || !obj.material || isMedia || isProtectedHierarchy(obj) || APP.pokeTargets?.has(obj)) return;
       if (disClones.get(obj)?.clone === obj.material) return;
-      if (obj.isMesh && realismEnabled) { obj.castShadow = entHint?.category !== 'env_glb'; obj.receiveShadow = true; }
+      if (realismEnabled) { obj.castShadow = entHint?.category !== 'env_glb'; obj.receiveShadow = true; }
       const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const next = list.map((m) => {
-        if (m.isShaderMaterial && (isSplatEnt || (obj.name || '').toLowerCase().includes('splat') || (m.fragmentShader || '').toLowerCase().includes('splat'))) {
-          patchCustomVsplatShader(obj, m);
-          return m;
-        }
-        return convertUnlitIfEligible(obj, m, realismEnabled && obj.isMesh && !obj.userData?.keepBasic);
-      });
+      const next = list.map((m) => convertUnlitIfEligible(obj, m, realismEnabled && !obj.userData?.keepBasic));
       if (next.some((m, i) => m !== list[i])) { unlitOrig.set(obj, obj.material); obj.material = Array.isArray(obj.material) ? next : next[0]; }
-      next.forEach((m) => { if (!m.isShaderMaterial) patchFx(m, false); });
+      next.forEach((m) => patchFx(m, false));
     });
   }
 
@@ -925,13 +717,6 @@
   function scanAndPatchSceneMaterials() {
     for (const ent of APP.entities || []) if (ent?.group) patchHierarchyMaterials(ent.group, ent);
     patchHierarchyMaterials(glbEnvContainer, { category: 'env_glb' });
-    patchHierarchyMaterials(splatEnvContainer, { category: 'env_splat' });
-    // Also catch any imported vsplat/GLB added directly to scene outside APP.entities
-    for (const ch of scene.children) {
-      if (!isProtectedHierarchy(ch) && !APP.entities?.some((e) => e.group === ch)) {
-        patchHierarchyMaterials(ch, null);
-      }
-    }
   }
 
   // ====================================================================
@@ -957,7 +742,7 @@
   async function loadGaussianOrPLY(nameOrUrl) {
     let url = String(nameOrUrl || '').trim(); const low = url.toLowerCase();
     if (!/^(https?:|blob:|data:|\.\/)/i.test(url)) {
-      const resolved = await resolveAssetUrl(url, ['spz', 'sog', 'ply', 'splat', 'ksplat', 'zip', 'vsplat'], APP.importedSplats);
+      const resolved = await resolveAssetUrl(url, ['spz', 'sog', 'ply', 'splat', 'ksplat', 'zip'], APP.importedSplats);
       if (!resolved) return { ok: false, error: `Splat/PLY "${nameOrUrl}" not found.` };
       url = resolved;
     }
@@ -989,10 +774,10 @@
     grp.position.copy(opts.position || (APP.getSpawnPosition ? APP.getSpawnPosition(1.35, true) : new THREE.Vector3(0, 0, -1.35)));
     if (APP.registerEntity) {
       const ent = APP.registerEntity(grp, { name: String(nameOrUrl).split('/').pop(), category: res.isSplat ? 'gaussian_splat' : 'asset_ply', grabbable: true, physics: { gravity: false, enabled: false } });
-      patchHierarchyMaterials(grp, ent);
+      if (!res.isSplat) patchHierarchyMaterials(grp, ent);
       APP.emit?.('entity:created', ent); return { ok: true, entity: ent };
     }
-    scene.add(grp); attachSplats(); materializeObject(grp); return { ok: true, group: grp };
+    scene.add(grp); materializeObject(grp); return { ok: true, group: grp };
   }
 
   // ====================================================================
@@ -1053,7 +838,7 @@
       ch.parent.remove(ch); cancelAnims(ch);
       if (immediate) { dropEnvObject(ch); continue; }
       scene.add(ch); retiring.add(ch);
-      dissolveObject(ch, { duration: 4.5, removeOnDone: false, onComplete: () => dropEnvObject(ch) });
+      dissolveObject(ch, { duration: 5, removeOnDone: false, onComplete: () => dropEnvObject(ch) });
       ch.userData.skipRealism = true;
     }
     currentGLBEnvName = ''; diag.activeGLBEnv = ''; currentSplatEnvName = ''; diag.activeSplatEnv = '';
@@ -1085,7 +870,7 @@
   function getEnvironmentBgColor() {
     if (currentEnv === 'matrix_black') return new THREE.Color(0x010603);
     if (currentEnv === 'training') return new THREE.Color(0xe6ecf2);
-    return new THREE.Color(0x000000); // Pure black main VR!
+    return APP.defaultStudioBg || new THREE.Color(0x05080d);
   }
 
   function syncFloorVisibility(progress, animateStage = false) {
@@ -1109,7 +894,7 @@
     deckShadowMat.opacity = (showMatrix ? 0.48 : 0.28) * progress;
 
     matrixAtmoGroup.visible = showMatrix && realismEnabled; moteUniforms.uOpacity.value = progress;
-    spotRayMesh.visible = dynamicOn && realismEnabled && TUNE.shafts && dynSpotLight.intensity > 0.05;
+    spotRayMesh.visible = realismEnabled && TUNE.shafts && dynSpotLight.intensity > 0.05;
     scene.fog = null;
     syncLightingForEnv();
   }
@@ -1121,6 +906,7 @@
     const nextMode = envNameToShaderMode(nextEnv); skyUniforms.uModeB.value = nextMode;
     if (tex360) skyUniforms.uTex360B.value = tex360; else if (nextMode !== 3) skyUniforms.uTex360B.value = emptyTex;
 
+    // Color-match the portal seam to the target environment
     if (nextEnv === 'matrix_black') { skyUniforms.uEdgeColA.value.setHex(0x00ff9d); skyUniforms.uEdgeColB.value.setHex(0x34d399); }
     else if (nextEnv === 'training') { skyUniforms.uEdgeColA.value.setHex(0xe2e8f0); skyUniforms.uEdgeColB.value.setHex(0x38bdf8); }
     else { skyUniforms.uEdgeColA.value.setHex(0x00f0b4); skyUniforms.uEdgeColB.value.setHex(0x38bdf8); }
@@ -1131,8 +917,9 @@
     envTransition.active = true; envTransition.age = 0; envTransition.fromEnv = currentEnv; envTransition.toEnv = nextEnv;
     currentEnv = nextEnv; APP.activeEnv = currentEnv;
 
+    // Spawn slow horizon dispersion particles around user for cool environment transition VFX
     const hp = APP.headPos || new THREE.Vector3(0, 1.4, 0);
-    spawnOpticalFilaments(new THREE.Vector3(hp.x, Math.max(0.9, hp.y - 0.2), hp.z), new THREE.Vector3(5, 2.6, 5), false, 5.5);
+    spawnOpticalFilaments(new THREE.Vector3(hp.x, Math.max(0.9, hp.y - 0.2), hp.z), new THREE.Vector3(5, 2.6, 5), false, 6.5);
 
     applyEnvironmentIBL(currentEnv, tex360 || null); syncFloorVisibility(0.05, true);
     APP.emit?.('visual:env_changed', currentEnv); APP.toolbar?.syncState?.(); updateEnvPickerUI();
@@ -1186,7 +973,7 @@
       const box = new THREE.Box3().setFromObject(root);
       if (!box.isEmpty()) { const size = new THREE.Vector3(), center = new THREE.Vector3(); box.getSize(size); box.getCenter(center); const maxDim = Math.max(size.x, size.y, size.z) || 1; if (maxDim < 4.5) root.scale.multiplyScalar(14.0 / maxDim); root.updateMatrixWorld(true); const box2 = new THREE.Box3().setFromObject(root); box2.getCenter(center); root.position.x -= center.x; root.position.z -= center.z; root.position.y -= box2.min.y; }
       glbEnvContainer.add(root); patchHierarchyMaterials(glbEnvContainer, { category: 'env_glb' });
-      materializeObject(root, { duration: 4.5 });
+      materializeObject(root, { duration: 5 });
       currentGLBEnvName = String(nameOrUrl); beginEnvironmentTransition('glb:' + currentGLBEnvName, null); diag.activeGLBEnv = currentGLBEnvName;
       syncFloorVisibility(1.0); captureGLBEnvironmentIBL(glbEnvContainer);
       APP.emit?.('visual:env_changed', currentEnv); APP.toolbar?.syncState?.(); updateEnvPickerUI(); APP.ui?.setStatus?.('Ready', 'ok');
@@ -1205,9 +992,8 @@
     const box = new THREE.Box3().setFromObject(grp);
     if (!box.isEmpty()) { const size = new THREE.Vector3(), center = new THREE.Vector3(); box.getSize(size); box.getCenter(center); const maxDim = Math.max(size.x, size.y, size.z) || 1; if (maxDim < 4.5) grp.scale.multiplyScalar(7.0 / maxDim); else grp.scale.multiplyScalar(0.5); grp.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(grp); b2.getCenter(center); grp.position.x -= center.x; grp.position.z -= center.z; grp.position.y -= b2.min.y; }
     splatEnvContainer.add(grp);
-    patchHierarchyMaterials(splatEnvContainer, { category: 'env_splat' });
-    attachSplats();
-    materializeObject(grp, { duration: 4.5 });
+    if (!res.isSplat) patchHierarchyMaterials(splatEnvContainer, { category: 'env_glb' });
+    materializeObject(grp, { duration: 5 });
     currentSplatEnvName = String(nameOrUrl); beginEnvironmentTransition('splat:' + currentSplatEnvName, null); diag.activeSplatEnv = currentSplatEnvName;
     applyEnvironmentIBL('default', null); syncFloorVisibility(1.0);
     APP.emit?.('visual:env_changed', currentEnv); APP.toolbar?.syncState?.(); updateEnvPickerUI();
@@ -1225,7 +1011,7 @@
     else if (clean.includes('construct') || clean.includes('training') || clean.includes('تدريب') || clean.includes('gray') || clean.includes('white')) target = 'training';
     else if (clean === 'default' || clean === 'passthrough') target = 'default';
     if (!target) {
-      const splatUrl = await resolveAssetUrl(clean, ['spz', 'sog', 'ply', 'splat', 'vsplat'], APP.importedSplats); if (splatUrl) return await setSplatEnvironment(clean);
+      const splatUrl = await resolveAssetUrl(clean, ['spz', 'sog', 'ply', 'splat'], APP.importedSplats); if (splatUrl) return await setSplatEnvironment(clean);
       const glbUrl = await resolveAssetUrl(clean, ['glb', 'gltf'], APP.importedGLBs); if (glbUrl) return await setGLBEnvironment(clean);
       const vidUrl = await resolveAssetUrl(clean, ['mp4', 'webm', 'mov'], APP.importedVideos); if (vidUrl) return await set360VideoEnvironment(vidUrl);
       const imgUrl = await resolveAssetUrl(clean, ['jpg', 'jpeg', 'png', 'webp'], APP.importedImages); if (imgUrl) return await set360Environment(clean);
@@ -1346,13 +1132,10 @@
     if (realismEnabled) {
       await ensureSparkExtensions();
       fxEnv.uRim.value = 1; lastShadowSig = '';
-      if (renderer) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0; }
       scanAndPatchSceneMaterials();
-      attachSplats();
       syncSplatLightEdits();
     } else {
-      fxEnv.uRim.value = 0; fxEnv.uPtCol.value.setRGB(0, 0, 0);
-      if (!dynamicOn) restoreUnlit();
+      fxEnv.uRim.value = 0; fxEnv.uPtCol.value.setRGB(0, 0, 0); restoreUnlit();
       if (renderer?.shadowMap) renderer.shadowMap.autoUpdate = true;
       configureShadowLight(dynSpotLight, false);
       if (splatLightEdit) splatLightEdit.visible = false;
@@ -1373,7 +1156,7 @@
   function setSmokeClouds(enabled) { smokeEnabled = Boolean(enabled); return smokeEnabled; }
 
   // ====================================================================
-  // 11. UPGRADED CINEMATIC DISSOLVE & MATERIALIZE VFX (GLB + SPLAT/VSPLAT)
+  // 11. SLOW CINEMATIC DISSOLVE & MATERIALIZE VFX (GLB + SPLAT + ENV)
   // ====================================================================
   const genGroup = new THREE.Group(); genGroup.name = 'APP_AI_GEN_HOLOGRAM'; genGroup.visible = false; scene.add(genGroup);
   const genOuterMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 1), new THREE.MeshBasicMaterial({ color: 0x00f0b4, wireframe: true, transparent: true, opacity: 0.42 }));
@@ -1406,27 +1189,23 @@
     for (const s of findSplatMeshes(obj)) try { const b = s.getBoundingBox(true); if (b && !b.isEmpty()) box.union(b.clone().applyMatrix4(s.matrixWorld)); } catch (_) {}
     return box;
   }
+  function findSplatMeshes(root) { const out = []; root?.traverse((n) => { if ((APP.SplatMesh && n instanceof APP.SplatMesh) || n.isSplatMesh) out.push(n); }); return out; }
 
-  // Upgraded vortex particle burst + dual glowing scan rings
-  const sparkCount = isMobileLike ? 200 : 480, sparkGeo = new THREE.BufferGeometry(), seeds = new Float32Array(sparkCount * 4);
+  const sparkCount = isMobileLike ? 140 : 340, sparkGeo = new THREE.BufferGeometry(), seeds = new Float32Array(sparkCount * 4);
   for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(sparkCount * 3), 3)); sparkGeo.setAttribute('seed', new THREE.BufferAttribute(seeds, 4));
-  const ringGeo = new THREE.RingGeometry(0.86, 1.0, 56); ringGeo.rotateX(Math.PI / 2);
-  const ringRimGeo = new THREE.TorusGeometry(0.93, 0.008, 6, 56); ringRimGeo.rotateX(Math.PI / 2);
+  const ringGeo = new THREE.TorusGeometry(1, 0.008, 6, 64); ringGeo.rotateX(Math.PI / 2);
 
   function makeBurst() {
-    const u = { uMin: { value: new THREE.Vector3() }, uExt: { value: new THREE.Vector3() }, uP: { value: 0 }, uDis: { value: 0 }, uPx: { value: 18 * Math.min(2, window.devicePixelRatio || 1) } };
+    const u = { uMin: { value: new THREE.Vector3() }, uExt: { value: new THREE.Vector3() }, uP: { value: 0 }, uDis: { value: 0 }, uPx: { value: 16 * Math.min(2, window.devicePixelRatio || 1) } };
     const pts = new THREE.Points(sparkGeo, new THREE.ShaderMaterial({
       uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: 'attribute vec4 seed; uniform vec3 uMin,uExt; uniform float uP,uDis,uPx; varying float vA,vS,vD;\nvoid main(){ float rel=(uDis>0.5?1.0-seed.y:seed.y)*0.65; float a=clamp((uP-rel)/0.35,0.0,1.0); float k=uDis>0.5?a:1.0-a; vec3 p=uMin+seed.xyz*uExt; float an=seed.w*6.283+k*(6.5+seed.x*3.0); p+=vec3(cos(an),0.0,sin(an))*k*(0.08+0.34*seed.w); p.y+=k*k*(0.28+seed.w*0.85); vA=sin(a*3.14159); vS=seed.w; vD=uDis; vec4 mv=viewMatrix*vec4(p,1.0); gl_PointSize=clamp(uPx*(0.35+seed.w*0.85)/max(0.3,-mv.z),1.5,12.0); gl_Position=projectionMatrix*mv; }',
-      fragmentShader: 'varying float vA,vS,vD;\nvoid main(){ float d=length(gl_PointCoord-0.5)*2.0; if(d>1.0||vA<0.01) discard; float c=pow(1.0-d,2.4); vec3 cMat=mix(vec3(0.08,0.65,1.0),vec3(0.08,1.0,0.72),vS); vec3 cDis=mix(vec3(1.0,0.35,0.06),vec3(0.95,0.75,0.18),vS); vec3 col=mix(cMat,cDis,step(0.5,vD))+c*c*0.8; gl_FragColor=vec4(col,c*vA); }'
+      vertexShader: 'attribute vec4 seed; uniform vec3 uMin,uExt; uniform float uP,uDis,uPx; varying float vA,vS;\nvoid main(){ float rel=(uDis>0.5?1.0-seed.y:seed.y)*0.6; float a=clamp((uP-rel)/0.4,0.0,1.0); float k=uDis>0.5?a:1.0-a; vec3 p=uMin+seed.xyz*uExt; float an=seed.w*6.283+k*5.0; p+=vec3(cos(an),0.0,sin(an))*k*(0.08+0.3*seed.w); p.y+=k*k*(0.25+seed.w*0.8); vA=sin(a*3.14159); vS=seed.w; vec4 mv=viewMatrix*vec4(p,1.0); gl_PointSize=clamp(uPx*(0.35+seed.w)/max(0.3,-mv.z),1.0,11.0); gl_Position=projectionMatrix*mv; }',
+      fragmentShader: 'varying float vA,vS;\nvoid main(){ float d=length(gl_PointCoord-0.5)*2.0; if(d>1.0||vA<0.01) discard; float c=pow(1.0-d,2.5); vec3 col=mix(vec3(0.1,0.6,1.0),vec3(0.1,1.0,0.7),vS)+c*c; gl_FragColor=vec4(col,c*vA); }'
     }));
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x5efce8, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    const ringRim = new THREE.Mesh(ringRimGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
-    ring.add(ringRim);
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x5efce8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     for (const o of [pts, ring]) { o.frustumCulled = false; o.userData.skipRealism = true; o.raycast = () => {}; o.visible = false; scene.add(o); }
-    return { pts, ring, ringRim, u, busy: false };
+    return { pts, ring, u, busy: false };
   }
 
   function spawnOpticalFilaments(center, size, isDissolve, duration, withRing) {
@@ -1434,79 +1213,14 @@
     if (!b) { if (burstPool.length >= 6) return; b = makeBurst(); burstPool.push(b); }
     b.busy = true; b.u.uExt.value.set(Math.max(0.2, size.x), Math.max(0.2, size.y), Math.max(0.2, size.z)); b.u.uMin.value.copy(b.u.uExt.value).multiplyScalar(-0.5).add(center);
     b.u.uDis.value = isDissolve ? 1 : 0; b.u.uP.value = 0; b.pts.visible = true; b.ring.visible = !!withRing;
-    b.ring.material.color.setHex(isDissolve ? 0xff7b29 : 0x3ef8d8);
-    b.ringRim.material.color.setHex(isDissolve ? 0xffcf70 : 0xa5f3fc);
-    b.ring.position.copy(center); b.ring.scale.setScalar(Math.max(0.18, Math.max(size.x, size.z) * 0.62));
+    b.ring.position.copy(center); b.ring.scale.setScalar(Math.max(0.16, Math.max(size.x, size.z) * 0.65));
     activeBursts.push({ b, age: 0, duration, center: center.clone(), h: size.y, isDissolve });
-  }
-
-  // GPU Splat Dissolve / Materialize Dyno Block
-  function attachSplatDissolve(s, dis, minY, maxY, center) {
-    const d = SparkMods?.dyno;
-    if (!d || s.isInitialized === false) return null;
-    try {
-      if (!litSplats.has(s)) attachSingleSplat(s);
-      const baseMod = s.worldModifier;
-      s.userData._nxrDissolving = true;
-      const u = { p: d.dynoFloat(0), dis: d.dynoFloat(dis ? 1 : 0), minY: d.dynoFloat(minY), maxY: d.dynoFloat(maxY), ctr: d.dynoVec3(center.clone()) };
-      const disMod = d.dynoBlock({ gsplat: d.Gsplat }, { gsplat: d.Gsplat }, ({ gsplat }) => {
-        const mod = new d.Dyno({
-          inTypes: { gsplat: d.Gsplat, p: 'float', dis: 'float', minY: 'float', maxY: 'float', ctr: 'vec3' },
-          outTypes: { gsplat: d.Gsplat },
-          statements: ({ inputs: i, outputs: o }) => d.unindentLines(`
-            ${o.gsplat} = ${i.gsplat};
-            vec3 wp = ${i.gsplat}.center;
-            float h = clamp((wp.y - ${i.minY}) / max(0.05, ${i.maxY} - ${i.minY}), 0.0, 1.0);
-            float rnd = fract(sin(dot(wp * 13.7, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-            float ang = atan(wp.z - ${i.ctr}.z, wp.x - ${i.ctr}.x);
-            float wave = (${i.dis} > 0.5 ? 1.0 - h : h) * 0.60 + sin(ang * 3.0 + h * 6.0) * 0.06 + rnd * 0.34;
-            float thr = (${i.dis} > 0.5 ? ${i.p} : 1.0 - ${i.p}) * 1.28 - 0.14;
-            float df = ${i.dis} > 0.5 ? (wave - thr) : (thr - wave);
-            if (df <= 0.0) {
-              ${o.gsplat}.rgba.a = 0.0;
-              ${o.gsplat}.scales = vec3(0.0);
-            } else if (df < 0.24) {
-              float e = 1.0 - df / 0.24;
-              float e2 = e * e;
-              vec3 toC = wp - ${i.ctr};
-              vec3 tang = normalize(vec3(-toC.z, 0.25, toC.x) + vec3(0.0001));
-              ${o.gsplat}.center = wp + tang * (e2 * 0.14) + vec3(0.0, e2 * 0.16, 0.0);
-              ${o.gsplat}.scales *= mix(1.0, 0.22, e2);
-              vec3 edgeCol = ${i.dis} > 0.5 ? vec3(1.85, 0.65, 0.15) : vec3(0.12, 1.55, 1.30);
-              ${o.gsplat}.rgba.rgb = mix(${o.gsplat}.rgba.rgb, edgeCol, e2 * 0.90);
-            }
-          `)
-        });
-        return { gsplat: mod.apply(Object.assign({ gsplat }, u)).gsplat };
-      });
-      s.worldModifier = baseMod
-        ? d.dynoBlock({ gsplat: d.Gsplat }, { gsplat: d.Gsplat }, ({ gsplat }) => disMod.apply(baseMod.apply({ gsplat })))
-        : disMod;
-      s.updateGenerator?.();
-      s.updateVersion?.();
-      return { splat: s, baseMod, u };
-    } catch (_) {
-      s.userData._nxrDissolving = false;
-      return null;
-    }
-  }
-
-  function restoreSplatDissolve(sd) {
-    if (!sd?.splat) return;
-    try {
-      sd.splat.worldModifier = sd.baseMod;
-      sd.splat.userData._nxrDissolving = false;
-      sd.splat.updateGenerator?.();
-      sd.splat.updateVersion?.();
-    } catch (_) {}
   }
 
   function applyAnim(a, t, now) {
     for (const u of a.uniforms) { u.uDissolve.value = a.dis ? t : 1 - t; u.uTime.value = now; }
-    for (const sd of a.splatDis) { sd.u.p.value = t; }
     if (a.frame++ % 2 && t < 1) return;
-    for (const sd of a.splatDis) sd.splat.updateVersion?.();
-    for (const s of a.splatFallback) setSplatFade(s, a.dis ? 1 - t : t);
+    for (const s of a.splats) setSplatFade(s, a.dis ? 1 - t : t);
   }
 
   function setSplatFade(s, k) {
@@ -1515,20 +1229,13 @@
   }
 
   function cancelAnims(obj) {
-    for (let i = activeAnims.length - 1; i >= 0; i--) {
-      if (activeAnims[i].obj === obj) {
-        const a = activeAnims.splice(i, 1)[0];
-        a.restore(false);
-        for (const sd of a.splatDis) restoreSplatDissolve(sd);
-        for (const s of a.splatFallback) setSplatFade(s, 1);
-      }
-    }
+    for (let i = activeAnims.length - 1; i >= 0; i--) if (activeAnims[i].obj === obj) { const a = activeAnims.splice(i, 1)[0]; a.restore(false); for (const s of a.splats) setSplatFade(s, 1); }
   }
 
   function prepareMeshes(obj, dis, minY, maxY) {
     const uniforms = [], nodes = [];
     obj.traverse((node) => {
-      if (!node.isMesh || !node.material || isSplatNode(node) || node.isSparkRenderer) return;
+      if (!node.isMesh || !node.material || node.isSplatMesh || node.isSparkRenderer) return;
       let c = disClones.get(node);
       if (!c || (node.material !== c.clone && node.material !== c.orig)) {
         const orig = node.material, list = Array.isArray(orig) ? orig : [orig];
@@ -1538,7 +1245,7 @@
       node.material = c.clone; node.castShadow = false; nodes.push(node);
       for (const m of [].concat(c.clone)) { const u = fxMats.get(m); if (u) { u.uMinY.value = minY; u.uMaxY.value = maxY; u.uDissolveMode.value = dis ? 1 : 0; uniforms.push(u); } }
     });
-    const restore = (restoreMat) => { if (restoreMat) for (const n of nodes) { const c = disClones.get(n); if (c) { n.material = c.orig; n.castShadow = c.cast; } } };
+    const restore = (restoreMat) => { if (restoreMat) for (const n of nodes) { const c = disClones.get(n); n.material = c.orig; n.castShadow = c.cast; } };
     return { uniforms, restore };
   }
 
@@ -1546,28 +1253,22 @@
     cancelAnims(obj);
     const box = worldBox(obj, new THREE.Box3()), center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     if (box.isEmpty()) { obj.getWorldPosition(center); size.set(1, 1, 1); }
-    const minY = center.y - size.y / 2, maxY = center.y + size.y / 2;
-    const splats = findSplatMeshes(obj), splatDis = [], splatFallback = [];
-    for (const s of splats) {
-      if (s.userData.nxrOpacity === undefined) s.userData.nxrOpacity = s.opacity ?? 1;
-      const sd = attachSplatDissolve(s, dis, minY, maxY, center);
-      if (sd) splatDis.push(sd);
-      else splatFallback.push(s);
-    }
-    const m = prepareMeshes(obj, dis, minY, maxY);
-    const a = { obj, dis, duration, age: 0, frame: 0, splats, splatDis, splatFallback, uniforms: m.uniforms, restore: m.restore, onComplete };
+    const splats = findSplatMeshes(obj);
+    for (const s of splats) if (s.userData.nxrOpacity === undefined) s.userData.nxrOpacity = s.opacity ?? 1;
+    const m = prepareMeshes(obj, dis, center.y - size.y / 2, center.y + size.y / 2);
+    const a = { obj, dis, duration, age: 0, frame: 0, splats, uniforms: m.uniforms, restore: m.restore, onComplete };
     applyAnim(a, 0, performance.now() * 0.001); activeAnims.push(a);
     spawnOpticalFilaments(center, size, dis, duration, true);
   }
 
   function materializeObject(obj, opts = {}) {
-    if (obj) runVFX(obj, false, Math.max(3.2, opts.duration || 0), opts.onComplete);
+    if (obj) runVFX(obj, false, Math.max(3.4, opts.duration || 0), opts.onComplete);
   }
   function dissolveObject(obj, opts = {}) {
     if (!obj) return;
-    runVFX(obj, true, Math.max(3.6, opts.duration || 0), () => {
+    runVFX(obj, true, Math.max(3.8, opts.duration || 0), () => {
       if (opts.removeOnDone !== false) {
-        obj.traverse((n) => { const c = disClones.get(n); if (c) n.material = c.orig; });
+        for (const a of [obj]) a.traverse((n) => { const c = disClones.get(n); if (c) n.material = c.orig; });
         obj.parent?.remove(obj); disposeSplats(obj); APP.disposeObject3D?.(obj);
       }
       opts.onComplete?.();
@@ -1588,291 +1289,114 @@
   function dissolveAndRemove(rootObj, onComplete) { dissolveObject(rootObj, { removeOnDone: false, onComplete }); }
 
   // ====================================================================
-  // 11b. NATURAL WHOLE-SCENE LIGHTING, OCCLUDER SHADOWS & FLOOR REFLECTIONS
+  // 11b. WOW LAYER: whole-scene moving lights, glow, dust, grain (never edits splats)
   // ====================================================================
   let grainOn = true, quality = 0, slowTime = 0, frameAvg = 0.016, dynBtn = null;
   const wow = new THREE.Group(); wow.name = 'APP_WOW_LAYER'; wow.userData.skipRealism = true; scene.add(wow);
   const wowU = { uLP: { value: lp }, uLC: { value: lc }, uLA: { value: la }, uOcc: { value: occ }, uT: { value: 0 }, uGrain: { value: 0 }, uWash: { value: 0 }, uEdge: { value: 1 } };
-  const anchor = new THREE.Vector3();
+  const anchor = new THREE.Vector3(), heading = new THREE.Vector3(0, 0, -1), flatDir = new THREE.Vector3();
   function fxObject(obj, order) { obj.frustumCulled = false; obj.renderOrder = order; obj.visible = false; obj.userData.skipRealism = true; obj.raycast = () => {}; wow.add(obj); return obj; }
   const fxMat = (o) => new THREE.ShaderMaterial(Object.assign({ uniforms: wowU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }, o));
 
-  // Subtle desktop-only film grain (skipped in VR headsets for crispness & speed)
+  // One full-screen pass: coloured light wash, glowing frame edges, vignette, grain
   const screen = fxObject(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fxMat({
     depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: 'varying vec2 vP;\nvoid main(){ vP=position.xy; gl_Position=vec4(position.xy,0.0,1.0); }',
     fragmentShader: `uniform float uT,uGrain; varying vec2 vP;
       void main(){ float n=fract(sin(dot(gl_FragCoord.xy+fract(uT)*91.7,vec2(12.9898,78.233)))*43758.5453)-0.5;
-        gl_FragColor=vec4(vec3(max(n,0.0)*uGrain), smoothstep(0.6,2.0,dot(vP,vP))*0.15+max(-n,0.0)*uGrain); }`
+        gl_FragColor=vec4(vec3(max(n,0.0)*uGrain), smoothstep(0.6,2.0,dot(vP,vP))*0.2+max(-n,0.0)*uGrain); }`
   })), 10000);
 
-  // Warm-cool light pools on ground with occluder shadows (only visible when dynamicOn is true)
+  // Light pools sweeping across the ground
   const poolGeo = new THREE.PlaneGeometry(30, 30); poolGeo.rotateX(-Math.PI / 2);
   const pools = fxObject(new THREE.Mesh(poolGeo, fxMat({
     vertexShader: 'varying vec3 vW; varying vec2 vU;\nvoid main(){ vU=uv; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-    fragmentShader: 'uniform vec3 uLP[3],uLC[3],uLA[3]; uniform vec4 uOcc[4]; varying vec3 vW; varying vec2 vU;\n' + SPOT_GLSL + '\nvoid main(){ vec3 c=vec3(0.0); for(int i=0;i<3;i++){ float v=1.0; for(int j=0;j<4;j++) v*=nxVis(vW,uLP[i],uOcc[j]); c+=uLC[i]*nxSpot(vW,uLP[i],uLA[i])*v*0.55; } gl_FragColor=vec4(c*(1.0-smoothstep(0.22,0.5,length(vU-0.5))),1.0); }'
+    fragmentShader: 'uniform vec3 uLP[3],uLC[3],uLA[3]; uniform vec4 uOcc[4]; varying vec3 vW; varying vec2 vU;\n' + SPOT_GLSL + '\nvoid main(){ vec3 c=vec3(0.0); for(int i=0;i<3;i++){ float v=1.0; for(int j=0;j<4;j++) v*=nxVis(vW,uLP[i],uOcc[j]); c+=uLC[i]*nxSpot(vW,uLP[i],uLA[i])*v*0.9; } gl_FragColor=vec4(c*(1.0-smoothstep(0.25,0.5,length(vU-0.5))),1.0); }'
   })), -1.5);
 
-  // Subtle floating dust/embers lit by dynamic lights
-  const dustCount = isMobileLike ? 130 : 320, dustPos = new Float32Array(dustCount * 3);
-  for (let i = 0; i < dustCount; i++) dustPos.set([(Math.random() - 0.5) * 14, Math.random() * 2.4, (Math.random() - 0.5) * 10], i * 3);
+  // Floating dust that lights up as the lights pass
+  const dustCount = isMobileLike ? 160 : 450, dustPos = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) dustPos.set([(Math.random() - 0.5) * 16, Math.random() * 3.0, (Math.random() - 0.5) * 10], i * 3);
   const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
   const dust = fxObject(new THREE.Points(dustGeo, fxMat({
-    vertexShader: 'uniform vec3 uLP[3],uLC[3],uLA[3]; uniform float uT; varying vec3 vC;\n' + SPOT_GLSL + '\nvoid main(){ vec3 p=position; p.x+=0.18*sin(uT*0.35+position.z*1.7); p.y+=0.12*sin(uT*0.5+position.x*2.1); p.z+=0.18*cos(uT*0.3+position.y*1.9); vec4 w=modelMatrix*vec4(p,1.0); vC=vec3(0.0); for(int i=0;i<3;i++){ vC+=uLC[i]*nxSpot(w.xyz,uLP[i],uLA[i])*0.85; } vec4 mv=viewMatrix*w; gl_PointSize=clamp(15.0/max(0.4,-mv.z),1.0,5.5); gl_Position=projectionMatrix*mv; }',
-    fragmentShader: 'varying vec3 vC;\nvoid main(){ float d=length(gl_PointCoord-0.5)*2.0; if(d>1.0) discard; float a=pow(1.0-d,2.2); gl_FragColor=vec4(vC*a,1.0); }'
+    vertexShader: 'uniform vec3 uLP[3],uLC[3],uLA[3]; uniform float uT; varying vec3 vC;\n' + SPOT_GLSL + '\nvoid main(){ vec3 p=position; p+=0.2*sin(uT*0.3+position.zxy*2.0); vec4 w=modelMatrix*vec4(p,1.0); vC=vec3(0.0); for(int i=0;i<3;i++){ vC+=uLC[i]*nxSpot(w.xyz,uLP[i],uLA[i])*2.0; } vec4 mv=viewMatrix*w; gl_PointSize=clamp(18.0/max(0.4,-mv.z),1.0,6.0); gl_Position=projectionMatrix*mv; }',
+    fragmentShader: 'varying vec3 vC;\nvoid main(){ float d=length(gl_PointCoord-0.5)*2.0; if(d>1.0) discard; gl_FragColor=vec4(vC*(1.0-d),1.0); }'
   })), 5);
 
-  // Ceiling-safe natural whole-scene lights (Campfire / Moonlight / Sunset / Studio)
-  const STATIC_COLS = [[0.52, 0.48, 0.42], [0.28, 0.30, 0.34], [0.22, 0.28, 0.36]];
+  // Sweeping spotlights. The sources are never drawn: you only see what they light.
+  const STATIC_COLS = [[0.75, 0.62, 0.48], [0.42, 0.45, 0.5], [0.3, 0.42, 0.62]];
   function moveLights(dt, now, floorY) {
-    anchor.lerp(tmpCamPos, anchorReset ? 1 : 1 - Math.exp(-dt * 0.65)); anchorReset = false;
-    const ceilingSafeY = Math.max(floorY + 0.55, Math.min(tmpCamPos.y + 0.38, floorY + 1.92));
-    const hearthY = Math.max(floorY + 0.38, Math.min(tmpCamPos.y - 0.35, floorY + 0.85));
-
-    if (!dynamicOn) {
-      // Clean static natural studio key + soft fill + subtle cool back-rim (never over-bright)
-      lp[0].set(anchor.x + 1.25, ceilingSafeY, anchor.z - 0.65);
-      la[0].set(anchor.x, floorY + 0.45, anchor.z - 1.45);
-      lp[1].set(anchor.x - 1.45, ceilingSafeY - 0.25, anchor.z - 0.95);
-      la[1].set(anchor.x, floorY + 0.4, anchor.z - 1.2);
-      lp[2].set(anchor.x + 0.15, ceilingSafeY + 0.08, anchor.z + 1.15);
-      la[2].set(anchor.x, floorY + 0.5, anchor.z - 1.35);
-      for (let i = 0; i < LN; i++) lc[i].setRGB(...STATIC_COLS[i]);
-      return;
+    anchor.lerp(tmpCamPos, anchorReset ? 1 : 1 - Math.exp(-dt * 0.6)); anchorReset = false;
+    for (let i = 0; i < LN; i++) {
+      const t = dynamicOn ? now : 0, a = i * 2.094 + t * 0.25;
+      lp[i].set(anchor.x + Math.cos(a) * 2.6, floorY + 3.6, anchor.z + Math.sin(a) * 2.6);
+      const b = a + Math.PI + Math.sin(t * (0.7 + i * 0.17) + i * 2.0) * 1.6, r = 1.2 + 2.0 * (0.5 + 0.5 * Math.sin(t * (0.9 + i * 0.13) + i));
+      la[i].set(anchor.x + Math.cos(b) * r, floorY, anchor.z + Math.sin(b) * r);
+      if (dynamicOn) lc[i].setHSL((0.52 + i / LN + now * 0.03) % 1, 1.0, 0.55);
+      else lc[i].setRGB(...STATIC_COLS[i]);
     }
-
-    const mood = TUNE.dynamicMood || 'campfire';
-    if (mood === 'campfire') {
-      // Light 0: Flickering warm campfire hearth inside the room
-      const flk0 = 0.86 + 0.14 * Math.sin(now * 6.8) + 0.09 * Math.sin(now * 13.7 + 1.1) + 0.08 * Math.sin(now * 2.9);
-      const jx = Math.sin(now * 4.3) * 0.035, jz = Math.cos(now * 3.7) * 0.035;
-      lp[0].set(anchor.x + 0.85 + jx, hearthY, anchor.z - 1.15 + jz);
-      la[0].set(anchor.x - 0.45 + Math.sin(now * 0.45) * 0.65, floorY + 0.55, anchor.z - 1.55);
-
-      // Light 1: Warm ember bounce / sweeping room glow
-      const flk1 = 0.82 + 0.18 * Math.sin(now * 4.1 + 2.0) + 0.07 * Math.sin(now * 9.3);
-      const a1 = now * 0.22 + 2.1;
-      lp[1].set(anchor.x + Math.cos(a1) * 1.45, ceilingSafeY - 0.25, anchor.z + Math.sin(a1) * 1.45);
-      la[1].set(anchor.x - Math.cos(a1) * 1.6, floorY + 0.35, anchor.z - Math.sin(a1) * 1.6);
-
-      // Light 2: Cool natural twilight / moonlight contrast (كشاف sweeps gently)
-      const a2 = now * 0.18 - 0.9;
-      lp[2].set(anchor.x + Math.cos(a2) * 1.65, ceilingSafeY, anchor.z + Math.sin(a2) * 1.65);
-      la[2].set(anchor.x + Math.cos(a2 + 2.6) * 1.3, floorY + 0.25, anchor.z + Math.sin(a2 + 2.6) * 1.3);
-
-      if (currentEnv === 'matrix_black') {
-        lc[0].setHSL(0.42 + 0.015 * Math.sin(now * 2.2), 0.72, 0.42 * flk0);
-        lc[1].setHSL(0.47, 0.60, 0.28 * flk1);
-        lc[2].setHSL(0.54, 0.45, 0.30);
-      } else {
-        lc[0].setHSL(0.068 + 0.012 * Math.sin(now * 5.2), 0.86, 0.50 * flk0);
-        lc[1].setHSL(0.042 + 0.008 * Math.sin(now * 3.1), 0.82, 0.36 * flk1);
-        lc[2].setHSL(0.60, 0.42, 0.36);
-      }
-    } else {
-      // Sunset / Moonlight / Cinema natural presets
-      for (let i = 0; i < LN; i++) {
-        const a = i * 2.094 + now * 0.20;
-        lp[i].set(anchor.x + Math.cos(a) * 1.55, i === 0 ? hearthY + 0.35 : ceilingSafeY, anchor.z + Math.sin(a) * 1.55);
-        const b = a + Math.PI + Math.sin(now * (0.45 + i * 0.12) + i * 1.8) * 1.1;
-        la[i].set(anchor.x + Math.cos(b) * 1.5, floorY + 0.35, anchor.z + Math.sin(b) * 1.5);
-      }
-      if (mood === 'sunset') {
-        lc[0].setHSL(0.075, 0.80, 0.48); lc[1].setHSL(0.03, 0.72, 0.36); lc[2].setHSL(0.65, 0.40, 0.32);
-      } else if (mood === 'moonlight') {
-        lc[0].setHSL(0.58, 0.46, 0.46); lc[1].setHSL(0.54, 0.38, 0.32); lc[2].setHSL(0.08, 0.55, 0.26);
-      } else {
-        lc[0].setHSL(0.09, 0.65, 0.46); lc[1].setHSL(0.53, 0.48, 0.36); lc[2].setHSL(0.60, 0.35, 0.28);
-      }
-    }
-
-    // Sync real Three.js lights (كشاف SpotLight + PointLight) with Lights 0 & 2 for GLB consistency + shadows
-    if (!pointHandle.ent?.isHeld) pointHandle.grp.position.copy(lp[0]);
-    dynPointLight.position.copy(pointHandle.grp.position);
-    dynPointLight.color.copy(lc[0]).multiplyScalar(1.35);
-    dynPointLight.intensity = 1.15;
-
-    if (!spotHandle.ent?.isHeld) spotHandle.grp.position.copy(lp[2]);
-    dynSpotLight.position.copy(spotHandle.grp.position);
-    dynSpotLight.target.position.copy(la[2]);
-    dynSpotLight.target.updateMatrixWorld();
-    dynSpotLight.color.copy(lc[2]).lerp(lc[0], 0.25).multiplyScalar(1.35);
-    dynSpotLight.intensity = 1.45;
   }
 
-  // Objects that cast soft analytical shadows onto splats, GLBs, and floor pools
+  // Objects that block the spotlights (up to 4 nearest)
   const casterInfo = new WeakMap(), casterBox = new THREE.Box3();
   function updateCasters() {
     const list = [];
     for (const e of APP.entities || []) {
-      if (!e?.group?.visible || !e.group.parent || e.isStroke || ['world_fx', 'scene', 'asset_image', 'asset_video'].includes(e.category)) continue;
+      if (!e?.group?.visible || !e.group.parent || e.isStroke || ['world_fx', 'scene', 'gaussian_splat', 'asset_image', 'asset_video'].includes(e.category)) continue;
       let info = casterInfo.get(e.group);
       if (!info) {
         worldBox(e.group, casterBox); if (casterBox.isEmpty()) continue;
         const size = casterBox.getSize(new THREE.Vector3()), k = e.group.scale.x || 1;
-        const rad = Math.max(size.x, size.y, size.z) * 0.44 / k;
-        if (rad * k > 3.5) continue; // skip huge environment/room splats so a room never shadows itself
-        info = { off: casterBox.getCenter(new THREE.Vector3()).sub(e.group.position).divideScalar(k), r: rad };
+        info = { off: casterBox.getCenter(new THREE.Vector3()).sub(e.group.position).divideScalar(k), r: Math.max(size.x, size.y, size.z) * 0.45 / k };
         casterInfo.set(e.group, info);
       }
-      const k = e.group.scale.x || 1;
-      if (info.r * k > 3.5) continue;
-      const c = info.off.clone().multiplyScalar(k).add(e.group.position);
+      const k = e.group.scale.x, c = info.off.clone().multiplyScalar(k).add(e.group.position);
       list.push({ c, r: info.r * k, d: c.distanceToSquared(anchor) });
     }
     list.sort((a, b) => a.d - b.d);
     occ.forEach((o, i) => { const e = list[i]; if (e) o.set(e.c.x, e.c.y, e.c.z, e.r); else o.set(0, 0, 0, 0); });
   }
 
-  // Floor reflections for Matrix & Training environments
-  const ghosts = new Map(), ghostGroup = new THREE.Group(), mirrorM = new THREE.Matrix4();
-  ghostGroup.userData.skipRealism = true; ghostGroup.matrixAutoUpdate = false; wow.add(ghostGroup);
-  function ghostMaterial(m) {
-    return new THREE.MeshBasicMaterial({ map: m.map || null, color: (m.color ? m.color.clone() : new THREE.Color(0xffffff)).multiplyScalar(0.55), alphaTest: m.alphaTest || (m.transparent ? 0.3 : 0), side: m.side });
-  }
-  function scanGhosts() {
-    const seen = new Set();
-    for (const e of APP.entities || []) {
-      if (!e?.group?.parent || e.isStroke || ['world_fx', 'scene', 'gaussian_splat'].includes(e.category)) continue;
-      e.group.traverse((n) => {
-        if (!n.isMesh || isSplatNode(n) || !n.material || n.userData.skipRealism || ghosts.size >= 40) return;
-        seen.add(n); if (ghosts.has(n)) return;
-        const m = Array.isArray(n.material) ? n.material.map(ghostMaterial) : ghostMaterial(n.material);
-        let g;
-        if (n.isSkinnedMesh) { g = new THREE.SkinnedMesh(n.geometry, m); g.bindMode = 'detached'; g.bind(n.skeleton, n.bindMatrix); }
-        else g = new THREE.Mesh(n.geometry, m);
-        if (n.morphTargetInfluences) g.morphTargetInfluences = n.morphTargetInfluences;
-        g.userData.skipRealism = true; g.raycast = () => {}; g.frustumCulled = false; g.matrixAutoUpdate = false; g.matrixWorldAutoUpdate = false;
-        ghostGroup.add(g); ghosts.set(n, g);
-      });
-    }
-    for (const [n, g] of ghosts) if (!seen.has(n)) dropGhost(n, g);
-    diag.reflections = ghosts.size;
-  }
-  function dropGhost(n, g) { ghostGroup.remove(g); [].concat(g.material).forEach((m) => m.dispose()); ghosts.delete(n); }
-  function updateGhosts(floorY) {
-    const inAR = APP.xrMode === 'ar' || !!APP.isAR;
-    const on = realismEnabled && !inAR && (matrixFloor.visible || trainingFloor.visible);
-    matrixDeck.uniforms.uMirror.value = trainingDeck.uniforms.uMirror.value = on ? 1 : 0;
-    ghostGroup.visible = on; if (!on) return;
-    mirrorM.makeScale(1, -1, 1).setPosition(0, 2 * floorY, 0);
-    for (const [n, g] of ghosts) {
-      let v = true; for (let o = n; o && v; o = o.parent) v = o.visible;
-      g.visible = v; if (!v) continue;
-      g.matrixWorld.multiplyMatrices(mirrorM, n.isSkinnedMesh ? n.bindMatrix : n.matrixWorld);
-    }
-  }
-
-  // CPU tint evaluation for custom ShaderMaterial vsplat renderers
-  const tmpVPos = new THREE.Vector3(), tmpVL = new THREE.Vector3(), tmpVAim = new THREE.Vector3(), tmpVS = new THREE.Vector3();
-  function updateVsplatShaderTints() {
-    if (!vsplatShaderTargets.size) return;
-    const amb = dynamicOn ? 0.28 : (realismEnabled ? 0.66 : 1.0);
-    const active = dynamicOn || realismEnabled;
-    for (const [obj, uTint] of vsplatShaderTargets) {
-      if (!obj.parent) { vsplatShaderTargets.delete(obj); continue; }
-      if (!active) { uTint.value.setRGB(1, 1, 1); continue; }
-      obj.getWorldPosition(tmpVPos);
-      let r = 0, g = 0, b = 0;
-      for (let i = 0; i < LN; i++) {
-        tmpVL.subVectors(tmpVPos, lp[i]);
-        const d = tmpVL.length(), att = 1 / (1 + d * d * 0.016);
-        tmpVAim.subVectors(la[i], lp[i]).normalize();
-        const c = tmpVL.divideScalar(Math.max(d, 0.0001)).dot(tmpVAim);
-        const beam = THREE.MathUtils.smoothstep(c, 0.05, 0.86);
-        const sp = THREE.MathUtils.lerp(0.42, 1.0, beam) * att;
-        let vis = 1.0;
-        for (let j = 0; j < 4; j++) {
-          const o = occ[j]; if (o.w <= 0.001) continue;
-          tmpVS.subVectors(lp[i], tmpVPos);
-          const len2 = tmpVS.lengthSq(); if (len2 < 0.0001) continue;
-          const t = THREE.MathUtils.clamp(((o.x - tmpVPos.x) * tmpVS.x + (o.y - tmpVPos.y) * tmpVS.y + (o.z - tmpVPos.z) * tmpVS.z) / len2, 0, 1);
-          if (t < 0.06 || t > 0.98) continue;
-          const px = tmpVPos.x + tmpVS.x * t - o.x, py = tmpVPos.y + tmpVS.y * t - o.y, pz = tmpVPos.z + tmpVS.z * t - o.z;
-          const dist = Math.hypot(px, py, pz), pen = o.w * (0.32 + 0.45 * t);
-          vis *= THREE.MathUtils.lerp(0.12, 1.0, THREE.MathUtils.smoothstep(dist, o.w * 0.45, o.w * 0.45 + pen));
-        }
-        r += lc[i].r * sp * vis; g += lc[i].g * sp * vis; b += lc[i].b * sp * vis;
-      }
-      uTint.value.setRGB(
-        amb + (r / (1 + r * 0.45)) * 1.15,
-        amb + (g / (1 + g * 0.45)) * 1.15,
-        amb + (b / (1 + b * 0.45)) * 1.15
-      );
-    }
-  }
-
   let casterClock = 1, splatScan = 9, splatClock = 0, anchorReset = true;
   function wowUpdate(dt, now, floorY, inXR) {
     frameAvg += (Math.min(0.2, dt || 0.016) - frameAvg) * 0.05;
-    slowTime = frameAvg > (inXR ? 0.022 : 0.038) ? slowTime + dt : 0;
-    if (slowTime > 3) quality = 1;
-
+    slowTime = frameAvg > (inXR ? 0.02 : 0.036) ? slowTime + dt : 0;
+    if (slowTime > 3) quality = 1; // latches, so effects never flicker on and off
     wowU.uT.value = now; wowU.uWash.value = dynamicOn ? 1 : 0;
-    wowU.uGrain.value = (!inXR && realismEnabled && grainOn && !quality) ? 0.045 : 0;
+    wowU.uGrain.value = realismEnabled && grainOn && !quality ? 0.075 : 0;
     wowU.uEdge.value = inXR ? 0 : 1;
-    screen.visible = !inXR && realismEnabled && grainOn && !quality;
-
-    pools.visible = dynamicOn && !/^(360|splat):/.test(String(currentEnv));
-    pools.position.set(anchor.x, floorY + 0.004, anchor.z);
-    dust.visible = dynamicOn && !quality;
-    dust.position.set(anchor.x, floorY, anchor.z);
-
+    screen.visible = realismEnabled && grainOn && !quality;
+    pools.visible = dynamicOn && !/^(360|splat):/.test(String(currentEnv)); pools.position.set(anchor.x, floorY + 0.004, anchor.z);
+    dust.visible = dynamicOn && !quality; dust.position.set(anchor.x, floorY, anchor.z);
     if (dynamicOn || realismEnabled) moveLights(dt, now, floorY);
     else lc.forEach((c) => c.setRGB(0, 0, 0));
-
-    fxEnv.uDyn.value = dynamicOn ? 1 : 0;
-    fxEnv.uAmb.value = dynamicOn ? 0.28 : (realismEnabled ? 0.66 : 1.0);
-    fxEnv.uPtPos.value.copy(lp[0]);
-    fxEnv.uPtCol.value.copy(dynamicOn ? lc[0] : new THREE.Color(0, 0, 0));
-
-    if ((casterClock += dt) > 0.12) { casterClock = 0; updateCasters(); }
-    if ((splatScan += dt) > 0.9) { splatScan = 0; attachSplats(); scanGhosts(); updateDynButton(); }
-    updateGhosts(floorY);
-    updateVsplatShaderTints();
-
+    if ((casterClock += dt) > 0.1) { casterClock = 0; updateCasters(); }
+    if ((splatScan += dt) > 1.5) { splatScan = 0; attachSplats(); }
     if (splatU) {
-      const on = (dynamicOn || realismEnabled) ? 1 : 0;
-      const changed = splatU.on.value !== on || Math.abs(splatU.amb.value - (dynamicOn ? 0.26 : 0.62)) > 0.01;
-      splatU.on.value = on;
-      splatU.amb.value = dynamicOn ? 0.26 : 0.62;
-      splatU.rim.value = realismEnabled ? 1 : 0;
-      camW.copy(tmpCamPos);
-      const step = !dynamicOn ? 0.35 : (frameAvg > 0.028 || quality ? 0.065 : 0.036);
-      if ((splatClock += dt) >= step || changed) {
-        splatClock = 0;
-        for (const n of litSplats) {
-          if (!n.parent) { litSplats.delete(n); continue; }
-          if (n.visible && !n.userData._nxrDissolving) n.updateVersion?.();
-        }
-      }
+      const on = dynamicOn || realismEnabled ? 1 : 0, changed = splatU.on.value !== on;
+      splatU.on.value = on; splatU.amb.value = dynamicOn ? 0.4 : 0.75; camW.copy(tmpCamPos);
+      const step = !dynamicOn ? 0.25 : frameAvg > 0.028 ? 0.066 : 0.033;
+      if ((splatClock += dt) >= step || changed) { splatClock = 0; for (const n of litSplats) n.updateVersion?.(); }
     }
   }
 
   function updateDynButton() {
     if (!dynBtn) return;
-    dynBtn.textContent = '✦ Dynamic Lights: ' + (dynamicOn ? 'ON (' + TUNE.dynamicMood + ')' : 'OFF') + ' · splats ' + litSplats.size + (diag.lastError ? ' ⚠' : '');
-    dynBtn.title = diag.lastError || '';
-    dynBtn.style.color = dynamicOn ? '#fde68a' : '#cbd5e1';
-    dynBtn.style.borderColor = dynamicOn ? 'rgba(245, 158, 11, 0.7)' : 'rgba(148, 163, 184, 0.45)';
+    dynBtn.textContent = '✦ Dynamic Lights: ' + (dynamicOn ? 'ON' : 'OFF');
+    dynBtn.style.color = dynamicOn ? '#f5d0fe' : '#cbd5e1';
   }
   function setDynamicLights(on) {
     dynamicOn = !!on; quality = 0; slowTime = 0; anchorReset = true; splatScan = 9;
-    if (dynamicOn) { scanAndPatchSceneMaterials(); attachSplats(); }
+    if (dynamicOn) scanAndPatchSceneMaterials();
     if (coreHemi && !realismEnabled) coreHemi.intensity = origCoreLights.hemiIntensity;
-    syncFloorVisibility(envTransition.active ? skyUniforms.uProgress.value : 1.0);
+    syncLightingForEnv();
     updateDynButton(); return dynamicOn;
-  }
-  function setDynamicMood(mood) {
-    const m = String(mood || 'campfire').toLowerCase().trim();
-    if (['campfire', 'sunset', 'moonlight', 'cinema'].includes(m)) TUNE.dynamicMood = m;
-    updateDynButton(); return TUNE.dynamicMood;
   }
 
   // ====================================================================
-  // 12. PER-FRAME UPDATE (CLEAN LIGHTS, كشاف SPOT SHADOWS, VFX)
+  // 12. PER-FRAME UPDATE (CLEAN LIGHTS, TWO-WAY SHADOWS, VFX)
   // ====================================================================
-  let lastMatScan = 0, lastShadowDisc = 0;
+  let lastMatScan = 0, lastLightSync = 0, lastPaint = 0, lastShadowDisc = 0;
   const tmpCamPos = new THREE.Vector3(), tmpCamPosB = new THREE.Vector3(), tmpCamDir = new THREE.Vector3();
 
   function getActiveCameraInfo(cam) {
@@ -1918,44 +1442,42 @@
     const activeCam = (inXR ? renderer.xr.getCamera() : null) || APP.camera || scene.getObjectByProperty('isCamera', true);
     getActiveCameraInfo(activeCam);
 
-    try { wowUpdate(delta, now, floorBaseY, inXR); }
-    catch (e) { if (diag.lastError !== e.message) console.error('[VisualRealism]', e); diag.lastError = e.message; }
+    if (realismEnabled) {
+      if (TUNE.animateLights) {
+        if (!pointHandle.ent?.isHeld) pointHandle.grp.position.set(Math.cos(now * 0.75) * 1.35, 1.32 + Math.sin(now * 1.3) * 0.22, -1.2 + Math.sin(now * 0.75) * 1.1);
+        if (!spotHandle.ent?.isHeld) spotHandle.grp.position.set(Math.sin(now * 0.5) * 1.45, 2.25, -0.75 + Math.cos(now * 0.5) * 0.65);
+      }
 
-    if (realismEnabled || dynamicOn) {
-      if (!dynamicOn) {
-        // Position static كشاف (SpotLight) safely inside room ceiling height, aiming forward-down
-        const f = APP.headPos || tmpCamPos;
-        const d = APP.headFwd || tmpCamDir;
-        const spotY = Math.max(floorY + 0.85, Math.min(f.y + 0.45, floorY + 2.0));
-        if (!spotHandle.ent?.isHeld) {
-          spotHandle.grp.position.set(f.x - 0.85, spotY, f.z + 0.45);
-        }
-        dynSpotLight.position.copy(spotHandle.grp.position);
-        dynSpotLight.target.position.set(f.x + d.x * 1.4, floorY + 0.15, f.z + d.z * 1.4);
-        dynSpotLight.target.updateMatrixWorld();
-        dynPointLight.position.copy(pointHandle.grp.position);
+      dynPointLight.position.copy(pointHandle.grp.position);
+      dynSpotLight.position.copy(spotHandle.grp.position);
+      if (coreDir) {
+        if (dirHandle.ent?.isHeld) sunDir.copy(dirHandle.grp.position).normalize();
+        else dirHandle.grp.position.copy(sunDir).multiplyScalar(2.6);
       }
 
       if (spotRayMesh.visible) {
-        const dist = Math.max(0.4, Math.min(dynSpotLight.distance * 0.65, dynSpotLight.position.distanceTo(dynSpotLight.target.position) + 1.0));
+        const dist = Math.max(0.4, Math.min(dynSpotLight.distance * 0.75, dynSpotLight.position.distanceTo(dynSpotLight.target.position) + 1.2));
         const rad = Math.tan(dynSpotLight.angle) * dist;
         spotRayMesh.position.copy(dynSpotLight.position);
         spotRayMesh.lookAt(dynSpotLight.target.position);
         spotRayMesh.scale.set(rad, rad, dist);
         spotRayUniforms.uColor.value.copy(dynSpotLight.color);
-        spotRayUniforms.uOpacity.value = Math.min(0.045, dynSpotLight.intensity * 0.018);
+        spotRayUniforms.uOpacity.value = Math.min(0.08, dynSpotLight.intensity * 0.02);
       }
 
+      if (nowMs - lastLightSync > 50) { lastLightSync = nowMs; syncSplatLightEdits(); }
       if (coreDir) {
         const f = APP.headPos || tmpCamPos, fx = Math.round(f.x * 4) / 4, fz = Math.round(f.z * 4) / 4;
         coreDir.target.position.set(fx, floorY, fz); coreDir.position.copy(sunDir).multiplyScalar(6).add(coreDir.target.position); coreDir.target.updateMatrixWorld();
       }
       syncShadows(inXR);
 
-      if (nowMs - lastShadowDisc > 40) { lastShadowDisc = nowMs; updateContactShadows(); }
+      if (nowMs - lastShadowDisc > 33) { lastShadowDisc = nowMs; updateContactShadows(); }
     }
 
-    if ((realismEnabled || dynamicOn) && now - lastMatScan > 3.5) { lastMatScan = now; scanAndPatchSceneMaterials(); }
+    if ((realismEnabled || dynamicOn) && now - lastMatScan > 4) { lastMatScan = now; scanAndPatchSceneMaterials(); }
+
+    wowUpdate(delta, now, floorBaseY, inXR);
 
     stepObjectScaling(delta);
 
@@ -1969,9 +1491,12 @@
       genPtsGeo.attributes.position.needsUpdate = true; genLight.intensity = 1.4 + Math.sin(now * 6.0) * 0.4;
     }
 
+    // Environment colours ease over slowly, together with the transition
     const ease = 1 - Math.exp(-delta * 0.55), c = fxEnv.uSky.value;
+    const gap = Math.abs(c.r - palTarget.sky.r) + Math.abs(c.g - palTarget.sky.g) + Math.abs(c.b - palTarget.sky.b);
     c.lerp(palTarget.sky, ease); fxEnv.uGround.value.lerp(palTarget.ground, ease); fxEnv.uRimCol.value.lerp(palTarget.rim, ease);
     if (realismEnabled && coreHemi) { coreHemi.color.copy(c).lerp(white, 0.45); coreHemi.groundColor.copy(fxEnv.uGround.value); }
+    
 
     if (envTransition.active) {
       envTransition.age += delta; const t = Math.min(1, envTransition.age / envTransition.duration);
@@ -1989,32 +1514,21 @@
         const old = skyUniforms.uTex360A.value;
         if (old !== emptyTex && old !== skyUniforms.uTex360B.value) old.dispose();
         skyUniforms.uTex360A.value = emptyTex;
+        
       }
     }
 
     for (let i = activeAnims.length - 1; i >= 0; i--) {
       const a = activeAnims[i]; a.age += delta;
-      if (a.splats.length && frameAvg > 0.055 && a.age > 0.7) a.age = a.duration;
+      if (a.splats.length && frameAvg > 0.05 && a.age > 0.6) a.age = a.duration;
       const raw = Math.min(1, a.age / a.duration);
       applyAnim(a, raw * raw * (3 - 2 * raw), now);
-      if (raw >= 1) {
-        activeAnims.splice(i, 1);
-        if (!a.dis) {
-          a.restore(true);
-          for (const sd of a.splatDis) restoreSplatDissolve(sd);
-        }
-        try { a.onComplete?.(); } catch (_) {}
-      }
+      if (raw >= 1) { activeAnims.splice(i, 1); if (!a.dis) a.restore(true); try { a.onComplete?.(); } catch (_) {} }
     }
 
     for (let i = activeBursts.length - 1; i >= 0; i--) {
       const s = activeBursts[i]; s.age += delta; const t = Math.min(1, s.age / s.duration);
-      s.b.u.uP.value = t;
-      s.b.ring.position.y = s.center.y + s.h * (s.isDissolve ? 0.5 - t : t - 0.5);
-      s.b.ring.rotation.y += delta * 2.4;
-      const op = Math.sin(t * Math.PI);
-      s.b.ring.material.opacity = op * 0.72;
-      s.b.ringRim.material.opacity = op * 0.9;
+      s.b.u.uP.value = t; s.b.ring.position.y = s.center.y + s.h * (s.isDissolve ? 0.5 - t : t - 0.5); s.b.ring.material.opacity = Math.sin(t * Math.PI);
       if (t >= 1) { s.b.pts.visible = false; s.b.ring.visible = false; s.b.busy = false; activeBursts.splice(i, 1); }
     }
   }
@@ -2022,12 +1536,12 @@
   function onObjectSpawned(ent) {
     if (!ent || !ent.group || ent.category === 'world_fx' || ent.isStroke) return;
     patchHierarchyMaterials(ent.group, ent);
-    attachSplats();
     if (ent.meta) { ent.meta._matPatched = true; ent.meta._shadowFootprint = null; }
     if (!ent.group.userData._nxrMaterialized) {
       ent.group.userData._nxrMaterialized = true;
       materializeObject(ent.group);
     }
+    
     lastShadowSig = '';
     if (realismEnabled) updateContactShadows();
   }
@@ -2046,17 +1560,10 @@
     if (typeof unsubXRStart === 'function') unsubXRStart();
     if (typeof unsubXREnd === 'function') unsubXREnd();
     dynBtn?.remove?.(); scene.remove(wow); wow.traverse((n) => { if (!n.isSprite) n.geometry?.dispose?.(); n.material?.dispose?.(); });
-    [...activeAnims].forEach((a) => { a.restore(true); for (const sd of a.splatDis) restoreSplatDissolve(sd); for (const s of a.splatFallback) setSplatFade(s, 1); }); activeAnims.length = 0;
-    litSplats.forEach((n) => {
-      if (n.userData._nxrOrigWorldMod !== undefined) n.worldModifier = n.userData._nxrOrigWorldMod;
-      else if (n.userData._nxrOrigWorldMods) n.worldModifiers = n.userData._nxrOrigWorldMods;
-      else n.worldModifier = undefined;
-      n.updateGenerator?.(); n.updateVersion?.();
-    });
-    litSplats.clear(); vsplatShaderTargets.clear(); [...ghosts].forEach(([n, g]) => dropGhost(n, g));
+    litSplats.forEach((n) => { n.worldModifier = undefined; n.updateGenerator?.(); n.updateVersion?.(); }); litSplats.clear();
+    [...activeAnims].forEach((a) => { a.restore(true); for (const s of a.splats) setSplatFade(s, 1); }); activeAnims.length = 0;
     restoreUnlit(); fxEnv.uRim.value = 0;
-    burstPool.forEach((b) => { scene.remove(b.pts, b.ring); b.pts.material.dispose(); b.ring.material.dispose(); b.ringRim.material.dispose(); });
-    sparkGeo.dispose(); ringGeo.dispose(); ringRimGeo.dispose();
+    burstPool.forEach((b) => { scene.remove(b.pts, b.ring); b.pts.material.dispose(); b.ring.material.dispose(); }); sparkGeo.dispose(); ringGeo.dispose();
     if (renderer?.shadowMap) renderer.shadowMap.autoUpdate = true;
     if (splatLightEdit?.parent) splatLightEdit.parent.remove(splatLightEdit);
     [realismBtn, envBtn, envMenu].forEach((el) => { if (el?.parentNode) el.parentNode.removeChild(el); });
@@ -2093,7 +1600,7 @@
       if (opts.color !== undefined) { dynPointLight.color.set(opts.color); pointHandle.coreMat.color.set(opts.color); }
       if (typeof opts.intensity === 'number') dynPointLight.intensity = opts.intensity;
       if (typeof opts.distance === 'number') dynPointLight.distance = opts.distance;
-      if (typeof opts.enabled === 'boolean') dynPointLight.intensity = opts.enabled ? Math.max(1.2, dynPointLight.intensity) : 0;
+      if (typeof opts.enabled === 'boolean') dynPointLight.intensity = opts.enabled ? Math.max(1.6, dynPointLight.intensity) : 0;
     } else if (t === 'spot') {
       if (opts.position) spotHandle.grp.position.copy(opts.position);
       if (opts.target) dynSpotLight.target.position.copy(opts.target);
@@ -2101,7 +1608,7 @@
       if (typeof opts.intensity === 'number') dynSpotLight.intensity = opts.intensity;
       if (typeof opts.angle === 'number') dynSpotLight.angle = THREE.MathUtils.clamp(opts.angle, 0.1, 1.3);
       if (typeof opts.distance === 'number') dynSpotLight.distance = opts.distance;
-      if (typeof opts.enabled === 'boolean') dynSpotLight.intensity = opts.enabled ? Math.max(1.4, dynSpotLight.intensity) : 0;
+      if (typeof opts.enabled === 'boolean') dynSpotLight.intensity = opts.enabled ? Math.max(2.4, dynSpotLight.intensity) : 0;
     } else if (t === 'directional' || t === 'sun') {
       if (coreDir) {
         if (opts.position) { coreDir.position.copy(opts.position); sunDir.copy(opts.position).normalize(); dirHandle.grp.position.copy(opts.position).normalize().multiplyScalar(2.6); }
@@ -2123,14 +1630,13 @@
     getEnvironment: () => currentEnv, getEnvironmentBgColor,
     onXRModeChange: () => { syncFloorVisibility(1.0); updateRealismButtonUI(); },
     setPostProcessingEnabled: () => {},
-    setDynamicLights, isDynamicLightsEnabled: () => dynamicOn, setDynamicMood,
-    setRealism, toggleRealism, isRealismEnabled: () => realismEnabled,
+    setDynamicLights, isDynamicLightsEnabled: () => dynamicOn, setRealism, toggleRealism, isRealismEnabled: () => realismEnabled,
     setSmokeClouds, isSmokeCloudsEnabled: () => smokeEnabled,
     isShadowsEnabled: () => TUNE.shadows, isGrainEnabled: () => grainOn, isEdgeLightEnabled: () => false,
     getEdgeLightStrength: () => 0.0, getGrainStrength: () => 0.0, getShadowStrength: () => (TUNE.shadows ? 0.72 : 0.0),
-    setSplatPBR, setLight, setShadowSource: () => { TUNE.shadowSource = 'spot'; lastShadowSig = ''; },
+    setSplatPBR, setLight, setShadowSource: (src) => { TUNE.shadowSource = (src === 'spot') ? 'spot' : 'directional'; lastShadowSig = ''; },
     setAnimateLights: (v) => { TUNE.animateLights = !!v; }, setLightHandlesVisible,
-    tune: TUNE, refreshMaterials: () => { scanAndPatchSceneMaterials(); attachSplats(); },
+    tune: TUNE, refreshMaterials: () => { scanAndPatchSceneMaterials(); },
     getDiagnostics: () => Object.assign({}, diag),
     getLightField: () => ({ source: envField.source, brightDir: envField.brightDir.toArray(), brightCol: envField.brightCol.toArray() }),
     applyDissolveShader, dissolveAndRemove, materializeObject, dissolveObject, startGenerationFX, stopGenerationFX, update
@@ -2140,27 +1646,23 @@
   document.getElementById('wxr-dyn-btn')?.remove?.();
   if (document.body) {
     dynBtn = document.createElement('button'); dynBtn.id = 'wxr-dyn-btn'; dynBtn.type = 'button';
-    Object.assign(dynBtn.style, { position: 'fixed', bottom: '96px', right: '16px', zIndex: '9999', padding: '7px 12px', borderRadius: '999px', border: '1px solid rgba(148,163,184,0.45)', background: 'rgba(15,23,42,0.82)', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
+    Object.assign(dynBtn.style, { position: 'fixed', bottom: '96px', right: '16px', zIndex: '9999', padding: '7px 12px', borderRadius: '999px', border: '1px solid rgba(217,70,239,0.6)', background: 'rgba(20,10,30,0.82)', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
     dynBtn.addEventListener('click', (e) => { e.stopPropagation(); setDynamicLights(!dynamicOn); });
     document.body.appendChild(dynBtn); updateDynButton();
     if (envMenu) envMenu.style.bottom = '134px';
   }
   await ensureSparkExtensions();
   await setRealism(true);
-  setDynamicLights(false); // Start all black in main VR with dynamic lights OFF until enabled!
+  setDynamicLights(true);
   diag.initialized = true;
 
   APP.registerAbilityHandler?.('visual_world_fx', async function (text) {
     const low = String(text || '').toLowerCase();
     const wantOff = /\boff\b|disable|remove|hide|stop/.test(low);
     if (low.includes('grain')) { grainOn = !wantOff; return { ok: true, message: 'Grain: ' + (grainOn ? 'ON' : 'OFF') }; }
-    if (low.includes('campfire') || low.includes('sunset') || low.includes('moonlight') || low.includes('cinema')) {
-      const m = low.includes('sunset') ? 'sunset' : (low.includes('moonlight') ? 'moonlight' : (low.includes('cinema') ? 'cinema' : 'campfire'));
-      setDynamicMood(m); setDynamicLights(true);
-      return { ok: true, message: 'Dynamic Lights ON (' + m + ')' };
-    }
-    if (low.includes('dynamic light') || low.includes('animate light') || low.includes('move light')) return { ok: true, message: 'Dynamic Lights: ' + (setDynamicLights(!wantOff) ? 'ON (' + TUNE.dynamicMood + ')' : 'OFF') };
-    if (low.includes('spot shadow') || low.includes('كشاف')) { TUNE.shadowSource = 'spot'; lastShadowSig = ''; return { ok: true, message: 'Shadow Source: Spot Light (كشاف)' }; }
+    if (low.includes('dynamic light') || low.includes('animate light') || low.includes('move light')) return { ok: true, message: 'Dynamic Lights: ' + (setDynamicLights(!wantOff) ? 'ON' : 'OFF') };
+    if (low.includes('spot shadow')) { TUNE.shadowSource = 'spot'; lastShadowSig = ''; return { ok: true, message: 'Shadow Source: Spot Light' }; }
+    if (low.includes('sun shadow') || low.includes('directional shadow')) { TUNE.shadowSource = 'directional'; lastShadowSig = ''; return { ok: true, message: 'Shadow Source: Directional Light' }; }
     if (low.includes('shadow')) { TUNE.shadows = !wantOff; lastShadowSig = ''; return { ok: true, message: 'Real Shadows: ' + (TUNE.shadows ? 'ON' : 'OFF') }; }
     if (low.includes('shaft') || low.includes('god ray') || low.includes('light ray')) { TUNE.shafts = !wantOff; syncFloorVisibility(envTransition.active ? skyUniforms.uProgress.value : 1.0); return { ok: true, message: 'Spot Beam: ' + (TUNE.shafts ? 'ON' : 'OFF') }; }
     if (low.includes('realism') || low.includes('photorealism') || low.includes('الواقعية')) {
@@ -2180,3 +1682,4 @@
   });
 })();
 @end
+
