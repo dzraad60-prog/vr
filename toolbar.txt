@@ -1,17 +1,17 @@
 
 
 # ======================================================================
-# toolbar.txt — Final Unified Kid-Friendly Toybox Toolbar (v6.2)
-#   - Comfortable 0.92m distance (never stuck to face, zero hover shake)
-#   - Edit Mode pointer-ray selects any pointed model + Delete Selected btn
-#   - Model List + Add Anim (.fbx/.glb) & Audio (.mp3/.wav) inside VR
-#   - Direct In-Session AR <-> VR Switching (Button B + HUD Toggle)
-#   - Multi-Brush 3D Drawing, Verlet Ropes, VR Locomotion, & GitHub Editor
+# toolbar.txt — Final Unified Toybox Toolbar (v7.0 WebXR Optimized)
+#   - Zero Right-Lens Blink: Split dirty textures + 0 DOM churn in VR
+#   - Auto-Pinned @pin Quick Strip (Touches & future instructionX.txt)
+#   - Edit Mode pointer-ray selects any pointed model + Delete Selected
+#   - Laser Beam Toggle (keeps pointing reticle dot visible when OFF)
+#   - Multi-Brush 3D Drawing, Verlet Ropes, VR Locomotion & GitHub Editor
 # ======================================================================
 
 @ability: toolbar_hud_and_github
 @autorun
-@desc: Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with comfortable non-shaky placement, Edit Mode pointer selection, Delete Selected button, Model List, Anim/Audio pickers in VR, direct AR/VR switching, and GitHub .txt editor.
+@desc: Unified Toybox Main Toolbar & Pop-out Mini-Toolbar with zero-lag WebXR rendering, auto-pinned instructionX.txt quick bar, Edit Mode pointer selection, Laser toggle, Anim/Audio pickers, direct AR/VR switching, and GitHub .txt editor.
 @match: toolbar | vr menu | spatial menu | github editor | edit scripts | open menu | draw tool | القائمة | محرر جيتهب | الشريط
 @code:
 (function () {
@@ -34,7 +34,7 @@
     liteMode: false,
     maxSplats: 400000,
     halfPrecision: false,
-    sortThrottleMs: 32,
+    sortThrottleMs: 24,
     alphaCutoff: 0.01
   };
 
@@ -47,8 +47,7 @@
     collisionsEnabled: true,
     timeScope: 'selected',
     globalTimeScale: 1.0,
-    aiBrainEntity: null,
-    aiBrainBackupBotEnabled: true
+    aiBrainEntity: null
   };
 
   function getSelectedEntity() { return APP.modes?.getSelectedItem?.()?.entity || studioState.selectedEntity; }
@@ -65,8 +64,7 @@
     if (!ent) return 'none';
     if (ent.sceneItem?.classification) return ent.sceneItem.classification;
     if (ent.meta?.userClass) return ent.meta.userClass;
-    const cat = String(ent.category || '').toLowerCase();
-    const nm = String(ent.name || '').toLowerCase();
+    const cat = String(ent.category || '').toLowerCase(), nm = String(ent.name || '').toLowerCase();
     if (cat === 'character' || ent.ik || ent.meta?.isCharacter || /\b(char|avatar|human|person|bot|robot|npc)\b/.test(nm)) return 'character';
     if (cat === 'scene' || cat === 'world_fx' || cat === 'splat_scene' || ent.meta?.isScene) return 'scene';
     return 'object';
@@ -74,90 +72,45 @@
 
   function cycleEntityClass(ent = getSelectedEntity()) {
     if (!ent) return 'none';
+    const order = ['object', 'character', 'scene'], cur = inferEntityClass(ent), next = order[(order.indexOf(cur) + 1) % order.length];
     if (ent.sceneItem && APP.modes?.setItemClassification) {
-      const order = ['object', 'character', 'scene'];
-      const cur = inferEntityClass(ent);
-      const next = order[(order.indexOf(cur) + 1) % order.length];
       APP.modes.setItemClassification(ent.sceneItem, next);
       APP.ui?.toast?.(`التصنيف: ${next.toUpperCase()}`, 1600);
-      syncState();
-      return next;
+      syncState(); return next;
     }
-    const order = ['object', 'character', 'scene'];
-    const cur = inferEntityClass(ent);
-    const next = order[(order.indexOf(cur) + 1) % order.length];
-    ent.meta = ent.meta || {};
-    ent.meta.userClass = next;
-    if (next === 'scene') {
-      ent.meta.isStatic = true;
-      ent.meta.defaultGravity = false;
-      if (ent.physics) ent.physics.gravity = false;
-    } else if (next === 'character') {
-      ent.meta.isCharacter = true;
-    }
-    APP.ui?.toast?.(`التصنيف: ${next.toUpperCase()}`, 1600);
-    syncState();
-    return next;
+    ent.meta = ent.meta || {}; ent.meta.userClass = next;
+    if (next === 'scene') { ent.meta.isStatic = true; ent.meta.defaultGravity = false; if (ent.physics) ent.physics.gravity = false; }
+    else if (next === 'character') ent.meta.isCharacter = true;
+    APP.ui?.toast?.(`التصنيف: ${next.toUpperCase()}`, 1600); syncState(); return next;
   }
 
   function setEditMode(v) { APP.modes?.setEditMode?.(v); studioState.editMode = !!APP.modes?.getEditMode?.(); syncState(); }
   function setIKMode(v) { APP.modes?.setIKMode?.(v); studioState.ikMode = !!APP.modes?.getIKMode?.(); syncState(); }
   function setAnimMode(v) { APP.modes?.setAnimMode?.(v); studioState.animMode = !!APP.modes?.getAnimMode?.(); syncState(); }
-
-  function setLookAtEnabled(v) {
-    studioState.lookAtEnabled = !!v;
-    APP.ik?.setLookAtEnabled?.(studioState.lookAtEnabled);
-    syncState();
-  }
-
+  function setLookAtEnabled(v) { studioState.lookAtEnabled = !!v; APP.ik?.setLookAtEnabled?.(studioState.lookAtEnabled); syncState(); }
   function getActiveTimeScale() { return APP.modes?.getActiveTimeScale ? APP.modes.getActiveTimeScale() : 1.0; }
   function setTimeScale(val) { APP.modes?.setTimeScale?.(val); syncState(); }
 
   function deleteSelectedEntity() {
-    if (APP.modes?.deleteSelectedTarget?.()) {
-      studioState.selectedEntity = APP.modes?.getSelectedItem?.()?.entity || null;
-      syncState();
-      return true;
-    }
+    if (APP.modes?.deleteSelectedTarget?.()) { studioState.selectedEntity = APP.modes?.getSelectedItem?.()?.entity || null; syncState(); return true; }
     const sel = getSelectedEntity();
-    if (sel) {
-      APP.removeEntity?.(sel, false);
-      studioState.selectedEntity = null;
-      APP.ui?.toast?.(`🗑️ تم حذف ${sel.name}`, 1600);
-      syncState();
-      return true;
-    }
-    APP.ui?.toast?.('لا يوجد مجسم محدد لحذفه.', 1500);
-    return false;
+    if (sel) { APP.removeEntity?.(sel, true); studioState.selectedEntity = null; APP.ui?.toast?.(`🗑️ تم حذف ${sel.name}`, 1600); syncState(); return true; }
+    APP.ui?.toast?.('لا يوجد مجسم محدد لحذفه.', 1500); return false;
   }
 
   function cycleSelectedClip(dir = 1) {
-    const sel = getSelectedEntity();
-    const sItem = sel?.sceneItem;
+    const sel = getSelectedEntity(), sItem = sel?.sceneItem;
     if (sItem && sItem.clips?.length) {
       const nextIdx = ((sItem.activeClipIdx || 0) + dir + sItem.clips.length) % sItem.clips.length;
       const selEl = document.getElementById('clipSelect');
-      if (selEl) {
-        selEl.value = String(nextIdx);
-        selEl.dispatchEvent(new Event('change'));
-      }
-      syncState();
-      return;
+      if (selEl) { selEl.value = String(nextIdx); selEl.dispatchEvent(new Event('change')); }
+      syncState(); return;
     }
     const clips = sel?.meta?.clips || sel?.clips;
-    if (!sel || !Array.isArray(clips) || !clips.length) {
-      APP.ui?.toast?.('لا توجد حركات لهذا المجسم.', 1500);
-      return;
-    }
-    const cur = sel.meta.activeClipIdx || 0;
-    const next = (cur + dir + clips.length) % clips.length;
+    if (!sel || !Array.isArray(clips) || !clips.length) { APP.ui?.toast?.('لا توجد حركات لهذا المجسم.', 1500); return; }
+    const cur = sel.meta.activeClipIdx || 0, next = (cur + dir + clips.length) % clips.length;
     sel.meta.activeClipIdx = next;
-    if (sel.meta.mixer) {
-      sel.meta.mixer.stopAllAction();
-      const action = sel.meta.mixer.clipAction(clips[next]);
-      action.reset().play();
-      action.timeScale = getActiveTimeScale();
-    }
+    if (sel.meta.mixer) { sel.meta.mixer.stopAllAction(); const action = sel.meta.mixer.clipAction(clips[next]); action.reset().play(); action.timeScale = getActiveTimeScale(); }
     syncState();
   }
 
@@ -167,18 +120,10 @@
     ent.group.position.set(pos.x, Math.max(APP.getFloorYAt ? APP.getFloorYAt(pos.x, pos.z) : 0, pos.y), pos.z);
     APP.syncEntityToCannonBody?.(ent, true);
   }
-
-  function flipSelectedOrScene(ent = getSelectedEntity()) {
-    if (!ent?.group) return;
-    ent.group.rotation.y += Math.PI;
-    APP.syncEntityToCannonBody?.(ent, true);
-  }
+  function flipSelectedOrScene(ent = getSelectedEntity()) { if (!ent?.group) return; ent.group.rotation.y += Math.PI; APP.syncEntityToCannonBody?.(ent, true); }
 
   function openModelSelectorList() {
-    if (APP.xrMode !== 'none' && APP.xrUI?.openSceneList) {
-      APP.xrUI.openSceneList();
-      return;
-    }
+    if (APP.xrMode !== 'none' && APP.xrUI?.openSceneList) { APP.xrUI.openSceneList(); return; }
     const panel = document.getElementById('scenePanel');
     if (panel && panel.classList.contains('collapsed')) panel.classList.remove('collapsed');
     else APP.xrUI?.openSceneList?.();
@@ -186,46 +131,27 @@
 
   function ensureHiddenFileInput(id, accept, onFile) {
     let inp = document.getElementById(id);
-    if (!inp) {
-      inp = document.createElement('input');
-      inp.id = id;
-      inp.type = 'file';
-      inp.accept = accept;
-      inp.style.display = 'none';
-      document.body.appendChild(inp);
-    }
-    inp.onchange = (e) => {
-      const f = e.target.files?.[0];
-      e.target.value = '';
-      if (f) onFile(f);
-    };
+    if (!inp) { inp = document.createElement('input'); inp.id = id; inp.type = 'file'; inp.accept = accept; inp.style.display = 'none'; document.body.appendChild(inp); }
+    inp.onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); };
     inp.click();
   }
 
   function triggerAddAnimForSelected() {
     const sel = getSelectedEntity();
     if (!sel) return APP.ui?.toast?.('اختر مجسماً من القائمة أولاً.', 1600);
-    if (APP.xrMode !== 'none' && APP.xrUI?.openAnims) {
-      APP.xrUI.openAnims();
-      return;
-    }
+    if (APP.xrMode !== 'none' && APP.xrUI?.openAnims) { APP.xrUI.openAnims(); return; }
     ensureHiddenFileInput('tb-hidden-anim-inp', '.fbx,.glb,.gltf', async (file) => {
-      if (sel.sceneItem && APP.applyAnimationToItem) {
-        await APP.applyAnimationToItem(file, file.name, sel.sceneItem);
-      } else {
+      if (sel.sceneItem && APP.applyAnimationToItem) await APP.applyAnimationToItem(file, file.name, sel.sceneItem);
+      else {
         const url = URL.createObjectURL(file);
         APP.gltfLoader?.load(url, (gltf) => {
-          URL.revokeObjectURL(url);
-          const clips = gltf.animations || [];
+          URL.revokeObjectURL(url); const clips = gltf.animations || [];
           if (!clips.length) return APP.ui?.toast?.('الملف لا يحتوي على حركات.', 2000);
-          sel.meta = sel.meta || {};
-          sel.meta.clips = [...(sel.meta.clips || []), ...clips];
+          sel.meta = sel.meta || {}; sel.meta.clips = [...(sel.meta.clips || []), ...clips];
           if (!sel.meta.mixer) sel.meta.mixer = new THREE.AnimationMixer(sel.group);
           sel.meta.activeClipIdx = sel.meta.clips.length - clips.length;
-          const act = sel.meta.mixer.clipAction(sel.meta.clips[sel.meta.activeClipIdx]);
-          act.reset().play();
-          APP.ui?.toast?.(`تمت إضافة ${clips.length} حركة إلى ${sel.name}`, 2200);
-          syncState();
+          sel.meta.mixer.clipAction(sel.meta.clips[sel.meta.activeClipIdx]).reset().play();
+          APP.ui?.toast?.(`تمت إضافة ${clips.length} حركة إلى ${sel.name}`, 2200); syncState();
         });
       }
     });
@@ -234,43 +160,25 @@
   function triggerAddAudioForSelected() {
     const sel = getSelectedEntity();
     if (!sel) return APP.ui?.toast?.('اختر مجسماً من القائمة أولاً.', 1600);
-    if (APP.xrMode !== 'none' && APP.xrUI?.openAudios) {
-      APP.xrUI.openAudios();
-      return;
-    }
+    if (APP.xrMode !== 'none' && APP.xrUI?.openAudios) { APP.xrUI.openAudios(); return; }
     ensureHiddenFileInput('tb-hidden-audio-inp', '.mp3,.wav,.ogg,.m4a,audio/*', async (file) => {
-      if (sel.sceneItem && APP.bindAudioToItem) {
-        await APP.bindAudioToItem(file, file.name, sel.sceneItem);
-      } else {
+      if (sel.sceneItem && APP.bindAudioToItem) await APP.bindAudioToItem(file, file.name, sel.sceneItem);
+      else {
         const url = URL.createObjectURL(file);
-        if (sel.meta?.audio?.el) {
-          try { sel.meta.audio.el.pause(); URL.revokeObjectURL(sel.meta.audio.url); } catch (_) {}
-        }
-        const el = new Audio(url);
-        el.loop = true;
-        sel.meta = sel.meta || {};
-        sel.meta.audio = { el, url, name: file.name, playing: false };
+        if (sel.meta?.audio?.el) { try { sel.meta.audio.el.pause(); URL.revokeObjectURL(sel.meta.audio.url); } catch (_) {} }
+        const el = new Audio(url); el.loop = true;
+        sel.meta = sel.meta || {}; sel.meta.audio = { el, url, name: file.name, playing: false };
         el.play().then(() => { sel.meta.audio.playing = true; syncState(); }).catch(() => {});
-        APP.ui?.toast?.(`تم ربط الصوت ${file.name} بالمجسم`, 2000);
-        syncState();
+        APP.ui?.toast?.(`تم ربط الصوت ${file.name} بالمجسم`, 2000); syncState();
       }
     });
   }
 
   function toggleSelectedAudio() {
     const sel = getSelectedEntity();
-    if (sel?.sceneItem) {
-      const playBtn = document.getElementById('playAudioBtn');
-      if (playBtn && playBtn.style.display !== 'none') {
-        playBtn.click();
-        syncState();
-        return;
-      }
-    }
-    const aud = sel?.meta?.audio;
-    if (!aud?.el) return APP.ui?.toast?.('لا يوجد ملف صوت مرتبط.', 1500);
-    if (aud.el.paused) { aud.el.play().catch(() => {}); aud.playing = true; }
-    else { aud.el.pause(); aud.playing = false; }
+    if (sel?.sceneItem) { const playBtn = document.getElementById('playAudioBtn'); if (playBtn && playBtn.style.display !== 'none') { playBtn.click(); syncState(); return; } }
+    const aud = sel?.meta?.audio; if (!aud?.el) return APP.ui?.toast?.('لا يوجد ملف صوت مرتبط.', 1500);
+    if (aud.el.paused) { aud.el.play().catch(() => {}); aud.playing = true; } else { aud.el.pause(); aud.playing = false; }
     syncState();
   }
 
@@ -284,79 +192,45 @@
   }
 
   async function toggleXRMode(reason = 'toolbar') {
-    if (typeof APP.toggleXRMode === 'function') {
-      await APP.toggleXRMode(reason);
-      return;
-    }
-    const nextMode = APP.isAR ? 'vr' : 'ar';
-    const btn = document.getElementById(nextMode === 'ar' ? 'btn-enter-ar' : 'btn-enter-vr');
+    if (typeof APP.toggleXRMode === 'function') { await APP.toggleXRMode(reason); return; }
+    const nextMode = APP.isAR ? 'vr' : 'ar', btn = document.getElementById(nextMode === 'ar' ? 'btn-enter-ar' : 'btn-enter-vr');
     if (btn) btn.click();
   }
 
   // ====================================================================
   // 1. VR JOYSTICK LOCOMOTION, GRAB PUSH/PULL & STICKY-GRAB GUARD
   // ====================================================================
-  const rawInputState = new Map();
-  const releasedFrames = new Map();
-  const tmpJoyFwd = new V3();
-  const tmpJoyRight = new V3();
-  const tmpJoyDir = new V3();
+  const rawInputState = new Map(), releasedFrames = new Map();
+  const tmpJoyFwd = new V3(), tmpJoyRight = new V3(), tmpJoyDir = new V3();
 
   function ensureXRRig() {
-    if (APP.xrRig && APP.xrRig.parent === APP.scene) {
-      syncXRDevicesToRig(APP.xrRig);
-      return APP.xrRig;
-    }
-    const cam = APP.camera;
-    if (!cam) return null;
-    if (cam.parent && cam.parent !== APP.scene) {
-      APP.xrRig = cam.parent;
-      syncXRDevicesToRig(APP.xrRig);
-      return APP.xrRig;
-    }
-    const rig = new THREE.Group();
-    rig.name = 'NXR_XR_LOCOMOTION_RIG';
-    APP.scene.add(rig);
-    rig.add(cam);
-    APP.xrRig = rig;
-    syncXRDevicesToRig(rig);
-    return rig;
+    if (APP.xrRig && APP.xrRig.parent === APP.scene) { syncXRDevicesToRig(APP.xrRig); return APP.xrRig; }
+    const cam = APP.camera; if (!cam) return null;
+    if (cam.parent && cam.parent !== APP.scene) { APP.xrRig = cam.parent; syncXRDevicesToRig(APP.xrRig); return APP.xrRig; }
+    const rig = new THREE.Group(); rig.name = 'NXR_XR_LOCOMOTION_RIG'; APP.scene.add(rig); rig.add(cam); APP.xrRig = rig; syncXRDevicesToRig(rig); return rig;
   }
-
   function syncXRDevicesToRig(rig) {
-    const xr = APP.renderer?.xr;
-    if (!xr || !rig) return;
+    const xr = APP.renderer?.xr; if (!xr || !rig) return;
     for (let i = 0; i < 2; i++) {
       try {
-        const c = xr.getController?.(i);
-        if (c && c.parent === APP.scene) rig.attach(c);
-        const cg = xr.getControllerGrip?.(i);
-        if (cg && cg.parent === APP.scene) rig.attach(cg);
-        const h = xr.getHand?.(i);
-        if (h && h.parent === APP.scene) rig.attach(h);
+        const c = xr.getController?.(i); if (c && c.parent === APP.scene) rig.attach(c);
+        const cg = xr.getControllerGrip?.(i); if (cg && cg.parent === APP.scene) rig.attach(cg);
+        const h = xr.getHand?.(i); if (h && h.parent === APP.scene) rig.attach(h);
       } catch (_) {}
     }
   }
-
   function getHandAxes(hand) {
-    const axes = hand?.gamepad?.axes;
-    if (!axes || !axes.length) return { x: 0, y: 0 };
+    const axes = hand?.gamepad?.axes; if (!axes || !axes.length) return { x: 0, y: 0 };
     const x = axes.length >= 4 ? Number(axes[2] || 0) : Number(axes[0] || 0);
     const y = axes.length >= 4 ? Number(axes[3] || 0) : Number(axes[1] || 0);
-    return {
-      x: Math.abs(x) > 0.16 ? x : 0,
-      y: Math.abs(y) > 0.16 ? y : 0
-    };
+    return { x: Math.abs(x) > 0.16 ? x : 0, y: Math.abs(y) > 0.16 ? y : 0 };
   }
-
   function findHeldEntityForHand(key, hand) {
     const slotKeys = ['grabbed', 'held', 'heldEntity', 'holding', 'grabTarget', 'attachedEntity'];
     for (const sk of slotKeys) {
       if (hand?.[sk]) {
-        const obj = hand[sk];
-        if (obj.group) return obj;
-        const found = (APP.entities || []).find((e) => e && (e === obj || e.group === obj));
-        if (found) return found;
+        const obj = hand[sk]; if (obj.group) return obj;
+        const found = (APP.entities || []).find((e) => e && (e === obj || e.group === obj)); if (found) return found;
       }
     }
     for (const ent of APP.entities || []) {
@@ -368,69 +242,47 @@
   }
 
   function stepJoystickLocomotionAndGrabPush(dt, blockLocomotion = false) {
-    const safeDt = Math.min(0.05, Math.max(0.004, dt || 0.016));
-    const hands = APP.hands || {};
-    const rig = ensureXRRig();
-    const isInVR = !!(APP.renderer?.xr?.isPresenting);
-
-    let movedOrTurned = false;
-    let walkForwardInput = 0, walkStrafeInput = 0, turnYawInput = 0;
+    const safeDt = Math.min(0.05, Math.max(0.004, dt || 0.016)), hands = APP.hands || {}, rig = ensureXRRig(), isInVR = !!(APP.renderer?.xr?.isPresenting);
+    let movedOrTurned = false, walkForwardInput = 0, walkStrafeInput = 0, turnYawInput = 0;
 
     for (const [key, hand] of Object.entries(hands)) {
       if (!hand || !hand.active) continue;
-      const ax = getHandAxes(hand);
-      if (ax.x === 0 && ax.y === 0) continue;
-
+      const ax = getHandAxes(hand); if (ax.x === 0 && ax.y === 0) continue;
       const heldEnt = findHeldEntityForHand(key, hand);
       if (heldEnt && Math.abs(ax.y) > 0) {
-        const deltaDist = -ax.y * 1.45 * safeDt;
-        const g = heldEnt.group;
+        const deltaDist = -ax.y * 1.45 * safeDt, g = heldEnt.group;
         if (g.parent && g.parent !== APP.scene) {
-          tmpJoyDir.copy(g.position);
-          if (tmpJoyDir.lengthSq() < 0.0001) tmpJoyDir.set(0, 0, -1); else tmpJoyDir.normalize();
+          tmpJoyDir.copy(g.position); if (tmpJoyDir.lengthSq() < 0.0001) tmpJoyDir.set(0, 0, -1); else tmpJoyDir.normalize();
           g.position.copy(tmpJoyDir).multiplyScalar(clamp(g.position.length() + deltaDist, 0.08, 4.5));
         } else {
           if (hand.rayDir && hand.rayDir.lengthSq() > 0.01) tmpJoyDir.copy(hand.rayDir).normalize();
-          else if (APP.headFwd) tmpJoyDir.copy(APP.headFwd).normalize();
-          else tmpJoyDir.set(0, 0, -1);
+          else if (APP.headFwd) tmpJoyDir.copy(APP.headFwd).normalize(); else tmpJoyDir.set(0, 0, -1);
           g.position.addScaledVector(tmpJoyDir, deltaDist);
           if (typeof heldEnt.grabDistance === 'number') heldEnt.grabDistance = clamp(heldEnt.grabDistance + deltaDist, 0.12, 4.5);
           if (typeof hand.grabDistance === 'number') hand.grabDistance = clamp(hand.grabDistance + deltaDist, 0.12, 4.5);
         }
         continue;
       }
-
       if (blockLocomotion || (!isInVR && !rig)) continue;
       const lowKey = key.toLowerCase();
-      if (lowKey.includes('left')) { walkStrafeInput += ax.x; walkForwardInput += -ax.y; }
-      else { turnYawInput += -ax.x; walkForwardInput += -ax.y; }
+      if (lowKey.includes('left')) { walkStrafeInput += ax.x; walkForwardInput += -ax.y; } else { turnYawInput += -ax.x; walkForwardInput += -ax.y; }
     }
 
     if (rig && !blockLocomotion && (Math.abs(walkForwardInput) > 0 || Math.abs(walkStrafeInput) > 0)) {
       const hf = new V3(0, 0, -1);
-      if (APP.headFwd && APP.headFwd.lengthSq() > 0.01) hf.copy(APP.headFwd);
-      else if (APP.camera) APP.camera.getWorldDirection(hf);
-      tmpJoyFwd.set(hf.x, 0, hf.z).normalize();
-      if (tmpJoyFwd.lengthSq() < 0.01) tmpJoyFwd.set(0, 0, -1);
+      if (APP.headFwd && APP.headFwd.lengthSq() > 0.01) hf.copy(APP.headFwd); else if (APP.camera) APP.camera.getWorldDirection(hf);
+      tmpJoyFwd.set(hf.x, 0, hf.z).normalize(); if (tmpJoyFwd.lengthSq() < 0.01) tmpJoyFwd.set(0, 0, -1);
       tmpJoyRight.crossVectors(tmpJoyFwd, UP).normalize();
-
-      const walkSpeed = 2.25;
-      rig.position.addScaledVector(tmpJoyFwd, walkForwardInput * walkSpeed * safeDt);
-      rig.position.addScaledVector(tmpJoyRight, walkStrafeInput * walkSpeed * safeDt);
+      rig.position.addScaledVector(tmpJoyFwd, walkForwardInput * 2.25 * safeDt);
+      rig.position.addScaledVector(tmpJoyRight, walkStrafeInput * 2.25 * safeDt);
       movedOrTurned = true;
     }
-
     if (rig && !blockLocomotion && Math.abs(turnYawInput) > 0) {
-      const yawDelta = turnYawInput * 1.9 * safeDt;
-      const hp = APP.headPos && isFinite(APP.headPos.x) ? APP.headPos.clone() : rig.position.clone();
-      const dx = rig.position.x - hp.x, dz = rig.position.z - hp.z;
-      const c = Math.cos(yawDelta), s = Math.sin(yawDelta);
-      rig.position.x = hp.x + (dx * c + dz * s);
-      rig.position.z = hp.z + (-dx * s + dz * c);
-      rig.rotation.y += yawDelta;
+      const yawDelta = turnYawInput * 1.9 * safeDt, hp = APP.headPos && isFinite(APP.headPos.x) ? APP.headPos.clone() : rig.position.clone();
+      const dx = rig.position.x - hp.x, dz = rig.position.z - hp.z, c = Math.cos(yawDelta), s = Math.sin(yawDelta);
+      rig.position.x = hp.x + (dx * c + dz * s); rig.position.z = hp.z + (-dx * s + dz * c); rig.rotation.y += yawDelta;
       movedOrTurned = true;
     }
-
     if (movedOrTurned) rig.updateMatrixWorld(true);
   }
 
@@ -447,9 +299,7 @@
       const d = hand.fingerTips.index.distanceTo(hand.fingerTips.thumb);
       if (d > 0.036) pinch = false; else if (d < 0.021) pinch = true;
     }
-    const justTrig = (trig && !prev.trig) || !!hand.justTriggered;
-    const justGrip = (grip && !prev.grip) || !!hand.justGripped;
-    const justPinch = (pinch && !prev.pinch) || !!hand.justPinched;
+    const justTrig = (trig && !prev.trig) || !!hand.justTriggered, justGrip = (grip && !prev.grip) || !!hand.justGripped, justPinch = (pinch && !prev.pinch) || !!hand.justPinched;
     rawInputState.set(key, { trig, grip, pinch });
     return { trig, grip, pinch, justTrig, justGrip, justPinch };
   }
@@ -463,7 +313,7 @@
       if (anyHeld) { releasedFrames.set(key, 0); continue; }
       const count = (releasedFrames.get(key) || 0) + 1;
       releasedFrames.set(key, count);
-      if (!forceAll && count < 2) continue;
+      if (!forceAll && count < 3) continue;
 
       if (forceAll === true) { hand.trigger = false; hand.gripping = false; hand.pinching = false; }
       else if (!hand.isHand && hand.gamepad?.buttons?.length) hand.gripping = false;
@@ -476,7 +326,7 @@
           hand[gk] = null;
         }
       }
-      if (forceAll || count === 2) { try { APP.releaseGrab?.(key); } catch (_) {} try { APP.dropHeld?.(key); } catch (_) {} }
+      if (forceAll || count === 3) { try { APP.releaseGrab?.(key); } catch (_) {} try { APP.dropHeld?.(key); } catch (_) {} }
 
       for (const ent of APP.entities || []) {
         if (!ent) continue;
@@ -580,11 +430,9 @@
       fragmentShader: 'uniform vec3 uColor; varying vec3 vN, vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.6); gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.55), f * 0.72); }'
     });
   }
-
   function scaleGeometryUVs(geo, repU, repV) {
     const uv = geo?.attributes?.uv; if (!uv) return; const arr = uv.array;
-    for (let i = 0; i < arr.length; i += 2) { arr[i] *= repU; arr[i + 1] *= repV; }
-    uv.needsUpdate = true;
+    for (let i = 0; i < arr.length; i += 2) { arr[i] *= repU; arr[i + 1] *= repV; } uv.needsUpdate = true;
   }
 
   const LIGHT_POOL = [];
@@ -597,7 +445,7 @@
     let mat = null, mesh = null, secondaryMesh = null, pooledLight = null;
     if (style === 'metal') {
       const base = getDrawingGoldTextures(), tint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xffffff) : new THREE.Color(0xffffff).lerp(colorObj, 0.62);
-      mat = new THREE.MeshPhysicalMaterial({ color: tint, map: base.map, bumpMap: base.bump, bumpScale: 0.014, roughnessMap: base.rough, roughness: 1.0, metalnessMap: base.metal, metalness: 0.92, clearcoat: 0.28, clearcoatRoughness: 0.18, envMapIntensity: 1.75 });
+      mat = new THREE.MeshPhysicalMaterial({ color: tint, map: base.map, bumpMap: base.bump, bumpScale: 0.014, roughnessMap: base.rough, roughness: 1.0, metalnessMap: base.metal, metalness: 0.92, clearcoat: 0.28, clearcoatRoughness: 0.18, envMapIntensity: 1.4 });
       mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; grp.add(mesh); disposables.push(mat);
     } else if (style === 'rope') {
       const base = getDrawingRopeTextures(), tint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xf6efe4) : new THREE.Color(0xf6efe4).lerp(colorObj, 0.45);
@@ -612,7 +460,7 @@
       pooledLight = acquirePooledLight(coreColor); disposables.push(mat, haloMat);
     } else if (style === 'glass') {
       const glassTint = hexColor.toLowerCase() === DRAW_COLORS[0].toLowerCase() ? new THREE.Color(0xdcf5ff) : colorObj;
-      mat = new THREE.MeshPhysicalMaterial({ color: glassTint, transparent: true, opacity: 0.36, roughness: 0.04, metalness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.02, ior: 1.52, reflectivity: 1.0, envMapIntensity: 2.3, depthWrite: false });
+      mat = new THREE.MeshPhysicalMaterial({ color: glassTint, transparent: true, opacity: 0.36, roughness: 0.06, metalness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.04, ior: 1.52, reflectivity: 0.9, envMapIntensity: 1.6, depthWrite: false });
       mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.visible = false; mesh.renderOrder = 4; grp.add(mesh);
       const rimMat = makeGlassRimMaterial(glassTint);
       secondaryMesh = new THREE.Mesh(new THREE.BufferGeometry(), rimMat); secondaryMesh.visible = false; secondaryMesh.renderOrder = 5; grp.add(secondaryMesh);
@@ -853,15 +701,10 @@
         for (const ent of this.sessionEntities.get(sessionId) || []) {
           const style = ent.meta?.brushStyle || 'metal';
           ent._drawingInProgress = false; ent._drawingLocked = false; ent._noHandCollision = false;
-          if (style === 'smoke') {
-            ent.grabbable = false; ent.holdable = false; ent.meta.isStatic = false; ent.meta.defaultGravity = false; ent.meta.defaultPhysicsEnabled = false;
-            if (ent.physics) { ent.physics.enabled = false; ent.physics.gravity = false; }
-            continue;
-          }
+          if (style === 'smoke') { ent.grabbable = false; ent.holdable = false; ent.meta.isStatic = false; ent.meta.defaultGravity = false; ent.meta.defaultPhysicsEnabled = false; if (ent.physics) { ent.physics.enabled = false; ent.physics.gravity = false; } continue; }
           ent.grabbable = true; ent.holdable = false; ent.meta.isStatic = !makeDynamic; ent.meta.defaultGravity = makeDynamic; ent.meta.defaultPhysicsEnabled = true;
           if (style === 'rope' && makeDynamic && ent.meta.worldPoints?.length >= 2) {
-            const curve = new THREE.CatmullRomCurve3(ent.meta.worldPoints);
-            const nodeCount = clamp(Math.round(Math.max(0.08, curve.getLength()) / 0.045) + 1, 6, 26), nodes = [];
+            const curve = new THREE.CatmullRomCurve3(ent.meta.worldPoints), nodeCount = clamp(Math.round(Math.max(0.08, curve.getLength()) / 0.045) + 1, 6, 26), nodes = [];
             for (let i = 0; i < nodeCount; i++) { const p = curve.getPoint(i / (nodeCount - 1)); nodes.push({ pos: p.clone(), prev: p.clone() }); }
             const segLens = []; for (let i = 0; i < nodeCount - 1; i++) segLens.push(nodes[i].pos.distanceTo(nodes[i + 1].pos));
             let meshRef = null; ent.group.traverse((c) => { if (!meshRef && c.isMesh) meshRef = c; });
@@ -883,7 +726,7 @@
       const last = this.strokes.pop();
       if (last) {
         if (last.meta?.pooledLight) releasePooledLight(last.meta.pooledLight);
-        if (APP.removeEntity && last.id) APP.removeEntity(last, false);
+        if (APP.removeEntity && last.id) APP.removeEntity(last, true);
         else if (last.group?.parent) last.group.parent.remove(last.group);
         APP.ui?.toast?.('تم التراجع عن آخر رسم.', 1600);
       } else { try { APP.undoDrawing?.(); } catch (_) {} }
@@ -893,8 +736,7 @@
       while (this.strokes.length) {
         const st = this.strokes.pop();
         if (st.meta?.pooledLight) releasePooledLight(st.meta.pooledLight);
-        if (APP.removeEntity && st.id) APP.removeEntity(st, false);
-        else if (st.group?.parent) st.group.parent.remove(st.group);
+        if (APP.removeEntity && st.id) APP.removeEntity(st, false); else if (st.group?.parent) st.group.parent.remove(st.group);
       }
       this.sessionEntities.clear(); this.sessionByHand.clear();
       try { APP.clearDrawings?.(); } catch (_) {}
@@ -940,16 +782,17 @@
   setTimeout(() => { try { getDrawingGoldTextures(); getDrawingRopeTextures(); getSmokePuffTexture(); } catch (_) {} }, 150);
 
   // ====================================================================
-  // 5. KID-FRIENDLY TOYBOX SECTIONS & SHARED STATE
+  // 5. KID-FRIENDLY TOYBOX SECTIONS & PINNED TOOLS DISCOVERY
   // ====================================================================
   const MINI_DEFS = [
     { id: 'draw',    label: '🎨 ارسم',   title: '🎨 الرسم الحر السهل',        accent: '#34d399', fill: '#065f46' },
     { id: 'portals', label: '🌀 بوابات', title: '🌀 البوابات والسبلات',       accent: '#38bdf8', fill: '#0369a1' },
     { id: 'studio',  label: '🎬 تحرير',  title: '🎬 تحرير المجسمات و IK/Anim', accent: '#f59e0b', fill: '#b45309' },
-    { id: 'optics',  label: '✨ المنظر', title: '✨ تغيير الجو والمنظر',      accent: '#a78bfa', fill: '#5b21b6' },
-    { id: 'pins',    label: '⚡ أدوات',  title: '⚡ أدواتي السريعة والذكاء',  accent: '#fbbf24', fill: '#92400e' }
+    { id: 'optics',  label: '✨ المنظر', title: '✨ الإضاءة والليزر والمنظر', accent: '#a78bfa', fill: '#5b21b6' },
+    { id: 'pins',    label: '⚡ أدوات',  title: '⚡ أدواتي المضافة (@pin)',   accent: '#fbbf24', fill: '#92400e' }
   ];
-  const UI_STATE = { activeMini: null, pinsPage: 0, dofOn: true, motionBlurOn: true, smokeOn: true };
+  const UI_STATE = { activeMini: null, pinsPage: 0 };
+
   function getPinnedList() {
     if (typeof APP.getPinnedAbilities === 'function') return APP.getPinnedAbilities();
     if (APP.abilities instanceof Map) return Array.from(APP.abilities.values()).filter((a) => a && a.pin);
@@ -962,7 +805,7 @@
   }
 
   // ====================================================================
-  // 6. NON-SHAKY 3D TOOLBAR + POINTER-SELECT EDIT MODE + DELETE SELECTED
+  // 6. ZERO-BLINK 3D TOOLBAR + BUILT-IN EDIT MODE RAYCAST SELECTOR
   // ====================================================================
   function injectToolbarCSS() {
     if (document.getElementById('wxrmr-tb-css')) return;
@@ -987,6 +830,7 @@
       '.toy-tab{border-radius:16px;padding:9px 6px;font-size:13.5px;font-weight:800;border:2px solid rgba(255,255,255,0.20);background:rgba(255,255,255,0.08);color:#f1f5f9;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;transition:all .15s;}',
       '.toy-tab:hover{transform:translateY(-2px);background:rgba(255,255,255,0.16);}',
       '.toy-tab.active{color:#0b1322;box-shadow:0 6px 18px rgba(0,0,0,0.32);transform:translateY(-2px);}',
+      '.toy-pin-strip{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;padding:6px 8px;border-radius:14px;background:rgba(251,191,36,0.10);border:1.5px solid rgba(251,191,36,0.38);}',
       '.toy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;}',
       '.toy-slider-pill{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,0.08);border:2px solid rgba(255,255,255,0.18);border-radius:15px;padding:5px 11px;font-size:12px;font-weight:800;}',
       '.gh-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;}',
@@ -1003,23 +847,18 @@
     systemRoot.userData.skipRealism = true;
     APP.scene.add(systemRoot);
 
-    // Edit Mode Selection/Move Anchor Marker ONLY (no blue floor circle!)
     const anchorGroup = new THREE.Group();
     anchorGroup.visible = false; anchorGroup.userData.skipRealism = true;
     const anchorCore = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 12), new THREE.MeshBasicMaterial({ color: 0xf59e0b, depthTest: false, transparent: true, opacity: 0.95 }));
     const anchorHalo = new THREE.Mesh(new THREE.RingGeometry(0.048, 0.068, 24), new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }));
-    anchorHalo.rotation.x = -Math.PI / 2;
-    anchorCore.renderOrder = 999; anchorHalo.renderOrder = 999;
-    anchorGroup.add(anchorCore, anchorHalo);
-    APP.scene.add(anchorGroup);
+    anchorHalo.rotation.x = -Math.PI / 2; anchorCore.renderOrder = 999; anchorHalo.renderOrder = 999;
+    anchorGroup.add(anchorCore, anchorHalo); APP.scene.add(anchorGroup);
 
-    const cornerHoldByHand = new Map();
-    const twoHandBoardState = new Map();
-    const menuBlockedHands = new Set();
-    const fingerTouchState = new Map();
+    const cornerHoldByHand = new Map(), twoHandBoardState = new Map(), menuBlockedHands = new Set(), fingerTouchState = new Map();
     const prevToggleBtn = { left: false, right: false };
     let prevRightBBtn = false;
-    const raycaster = new THREE.Raycaster();
+    const raycaster = new THREE.Raycaster(); raycaster.far = 4.5;
+    const editRaycaster = new THREE.Raycaster(); editRaycaster.far = 16.0;
     const tmpVec = new V3(), tmpVecB = new V3(), tmpDir = new V3(), tmpLocal = new V3();
     const tmpMat4 = new THREE.Matrix4(), tmpX = new V3(), tmpY = new V3(), tmpZ = new V3();
     const tmpQ = new THREE.Quaternion(), tmpBox = new THREE.Box3(), tmpHit = new V3();
@@ -1032,6 +871,30 @@
     const animGripUsedStick = { left: false, right: false };
     const prevCtrlState = { left: { trig: false, grip: false }, right: { trig: false, grip: false } };
 
+    // Built-in pointer-ray target picker for Edit Mode
+    function pickEditTargetFromRay(origin, dir) {
+      if (APP.modes?.findTargetFromRay) {
+        const hit = APP.modes.findTargetFromRay(origin, dir, true);
+        if (hit) return hit;
+      }
+      const items = APP.modes?.getSceneItems?.() || [];
+      const roots = [];
+      for (const it of items) if (it?.object?.visible && it.classification !== 'scene') roots.push(it.object);
+      for (const ent of APP.entities || []) if (ent?.group?.visible && ent.category !== 'world_fx' && ent.category !== 'scene' && !roots.includes(ent.group)) roots.push(ent.group);
+      if (!roots.length) return null;
+      editRaycaster.set(origin, dir);
+      const hits = editRaycaster.intersectObjects(roots, true);
+      if (!hits.length) return null;
+      let cur = hits[0].object;
+      while (cur) {
+        const matchedItem = items.find(it => it.object === cur);
+        if (matchedItem) return { item: matchedItem, entity: matchedItem.entity, distance: hits[0].distance };
+        if (cur.userData?.entity) return { entity: cur.userData.entity, item: cur.userData.entity.sceneItem, distance: hits[0].distance };
+        cur = cur.parent;
+      }
+      return null;
+    }
+
     function drawRoundRect(ctx, x, y, w, h, r, fill, stroke, lineW = 3) {
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
@@ -1043,7 +906,6 @@
       if (fill) { ctx.fillStyle = fill; ctx.fill(); }
       if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineW; ctx.stroke(); }
     }
-
     function drawText(ctx, text, x, y, align = 'center', maxW = null) {
       const str = String(text || '');
       ctx.direction = /[\u0600-\u06FF]/.test(str) ? 'rtl' : 'ltr';
@@ -1057,51 +919,30 @@
       const mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.72, metalness: 0.25, roughness: 0.28 });
       const pill = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.042, 6, 12), mat);
       pill.renderOrder = 950; pill.material.depthTest = false; pill.rotation.z = s * 0.65;
-      const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false, colorWrite: false }));
+      const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false, colorWrite: false }));
       grp.add(pill, hitSphere);
       return { grp, mat, hitSphere };
     }
 
-    const HOLO_UNIFORMS = { uTime: { value: 0 }, uTint: { value: new THREE.Color(0x38e8ff) } };
-    function makeHoloMaterial(tex) {
-      return new THREE.ShaderMaterial({
-        uniforms: { map: { value: tex }, uTime: HOLO_UNIFORMS.uTime, uTint: HOLO_UNIFORMS.uTint },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: [
-          'uniform sampler2D map; uniform float uTime; uniform vec3 uTint; varying vec2 vUv;',
-          'void main() {',
-          '  vec4 c = texture2D(map, vUv);',
-          '  float edgeD = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));',
-          '  float rim = (1.0 - smoothstep(0.0, 0.025, edgeD)) * 0.72;',
-          '  vec3 rgb = c.rgb + uTint * (rim + 0.025);',
-          '  float a = max(c.a, rim * 0.55);',
-          '  gl_FragColor = vec4(rgb, clamp(a, 0.0, 1.0));',
-          '  #include <colorspace_fragment>',
-          '}'
-        ].join('\n'),
-        transparent: true, depthWrite: false, side: THREE.DoubleSide
-      });
-    }
-
+    // Fast native MeshBasicMaterial (eliminates custom shader & double-gamma stall in Quest right eye)
     function makeCanvasSurface(width, height, canvasW, canvasH) {
       const cv = document.createElement('canvas'); cv.width = canvasW; cv.height = canvasH;
       const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-      const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), makeHoloMaterial(tex));
-      screenMesh.renderOrder = 950; screenMesh.material.depthTest = false;
-      const cursorRing = new THREE.Mesh(new THREE.RingGeometry(0.008, 0.014, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false }));
-      cursorRing.material.depthTest = false; cursorRing.renderOrder = 999; cursorRing.visible = false;
+      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+      const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
+      screenMesh.renderOrder = 950;
+      const cursorRing = new THREE.Mesh(new THREE.RingGeometry(0.008, 0.014, 20), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false }));
+      cursorRing.renderOrder = 999; cursorRing.visible = false;
       return { cv, ctx, tex, screenMesh, cursorRing, width, height, canvasW, canvasH };
     }
 
-    // Comfortable distance (0.92m, never stuck to user's face!)
-    const MAIN_W = 0.66, MAIN_H = 0.285, MAIN_CW = 1024, MAIN_CH = 446;
-    const MINI_W = 0.64, MINI_H = 0.31, MINI_CW = 980, MINI_CH = 478;
-    const FOLLOW_DIST = 0.92, FOLLOW_DROP = 0.20, FOLLOW_MAX_YAW = 1.30; // ~75° deadzone so looking at buttons never triggers follow!
+    const MAIN_W = 0.66, MAIN_H = 0.295, MAIN_CW = 896, MAIN_CH = 400;
+    const MINI_W = 0.64, MINI_H = 0.31, MINI_CW = 896, MINI_CH = 434;
+    const FOLLOW_DIST = 0.92, FOLLOW_DROP = 0.20, FOLLOW_MAX_YAW = 1.30;
 
     const root = new THREE.Group();
     root.name = 'NXR_Toybox_Toolbar'; root.visible = false; root.userData.skipRealism = true;
-    APP.scene.add(systemRoot);
     systemRoot.add(root);
 
     const panelGroup = new THREE.Group(); root.add(panelGroup);
@@ -1126,7 +967,7 @@
     const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.005, 10, 32), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.9, depthTest: false }));
     orbRing.renderOrder = 951; orbGroup.add(orbMesh, orbRing); root.add(orbGroup);
 
-    let _redrawDirty = false;
+    let _mainDirty = false, _miniDirty = false, _lastUploadMs = 0;
     const board = {
       id: 'toybox_unified', width: MAIN_W, height: MAIN_H, canvasW: MAIN_CW, canvasH: MAIN_CH,
       root, panelGroup, screenMesh: mainSurf.screenMesh, orbMesh, cL, cR,
@@ -1134,28 +975,43 @@
       hoverCorner: null, lastActionAt: 0, mainZones: [], miniZones: [], hoveredMainId: null, hoveredMiniId: null,
       addMainZone(zid, x, y, w, h, action, allowHold = false) { board.mainZones.push({ id: zid, u0: x / MAIN_CW, u1: (x + w) / MAIN_CW, v0: 1 - (y + h) / MAIN_CH, v1: 1 - y / MAIN_CH, action, allowHold }); },
       addMiniZone(zid, x, y, w, h, action, allowHold = false) { board.miniZones.push({ id: zid, u0: x / MINI_CW, u1: (x + w) / MINI_CW, v0: 1 - (y + h) / MINI_CH, v1: 1 - y / MINI_CH, action, allowHold }); },
-      redraw() { _redrawDirty = true; },
-      flushRedraw() { if (!_redrawDirty) return; _redrawDirty = false; drawMainToybox(); drawMiniToybox(); },
+      redraw(target = 'both') {
+        if (target === 'main' || target === 'both') _mainDirty = true;
+        if (target === 'mini' || target === 'both') _miniDirty = true;
+      },
+      flushRedraw(force = false) {
+        if (!_mainDirty && !_miniDirty) return;
+        const nowMs = performance.now(), minInterval = APP.xrMode !== 'none' ? 48 : 16;
+        if (!force && nowMs - _lastUploadMs < minInterval) return;
+        _lastUploadMs = nowMs;
+        if (_mainDirty) { _mainDirty = false; drawMainToybox(); }
+        if (_miniDirty) { _miniDirty = false; drawMiniToybox(); }
+      },
       setOpen(show, placeFn) {
         root.visible = !!show;
-        if (show) { board.openAnim = 0.05; if (!board.placedOnce && typeof placeFn === 'function') { placeFn(board); board.placedOnce = true; } _redrawDirty = true; board.flushRedraw(); }
+        if (show) {
+          board.openAnim = 0.05;
+          if (!board.placedOnce && typeof placeFn === 'function') { placeFn(board); board.placedOnce = true; }
+          board.redraw('both'); board.flushRedraw(true);
+        }
         syncPokeTargets();
       },
-      setMinimized(val) { board.minimized = !!val; orbGroup.visible = board.minimized; panelGroup.visible = !board.minimized; if (!board.minimized) { _redrawDirty = true; board.flushRedraw(); } syncPokeTargets(); }
+      setMinimized(val) {
+        board.minimized = !!val; orbGroup.visible = board.minimized; panelGroup.visible = !board.minimized;
+        if (!board.minimized) { board.redraw('both'); board.flushRedraw(true); }
+        syncPokeTargets();
+      }
     };
 
-    // Fast zero-shadowBlur button painter (no CPU stall when hovering in VR!)
     function paintToyBtn(ctx, addZoneFn, hoveredId, id, x, y, w, h, label, opts = {}) {
       const isHov = hoveredId === id;
-      let fill = opts.fill || 'rgba(10, 42, 68, 0.88)', stroke = opts.stroke || 'rgba(56, 232, 255, 0.55)', txtCol = '#f8fafc';
-      if (opts.active) { fill = opts.activeFill || 'rgba(0, 160, 180, 0.72)'; stroke = opts.activeStroke || '#a5fff6'; txtCol = '#ffffff'; }
-      if (opts.warn) { fill = 'rgba(190, 18, 60, 0.65)'; stroke = 'rgba(253, 164, 175, 0.90)'; txtCol = '#fff1f2'; }
-      if (isHov) { fill = opts.warn ? 'rgba(225, 29, 72, 0.88)' : (opts.active ? 'rgba(0, 195, 215, 0.88)' : 'rgba(22, 98, 134, 0.92)'); stroke = '#ffffff'; }
-
-      drawRoundRect(ctx, x, y, w, h, opts.radius || 22, fill, stroke, isHov ? 4.2 : 2.2);
-      ctx.fillStyle = txtCol;
-      ctx.font = `bold ${opts.fontSize || 23}px system-ui, sans-serif`;
-      drawText(ctx, label, x + w / 2, y + h / 2, 'center', w - 16);
+      let fill = opts.fill || 'rgba(10, 42, 68, 0.92)', stroke = opts.stroke || 'rgba(56, 232, 255, 0.62)', txtCol = '#f8fafc';
+      if (opts.active) { fill = opts.activeFill || 'rgba(0, 160, 180, 0.80)'; stroke = opts.activeStroke || '#a5fff6'; txtCol = '#ffffff'; }
+      if (opts.warn) { fill = 'rgba(190, 18, 60, 0.72)'; stroke = 'rgba(253, 164, 175, 0.90)'; txtCol = '#fff1f2'; }
+      if (isHov) { fill = opts.warn ? 'rgba(225, 29, 72, 0.92)' : (opts.active ? 'rgba(0, 195, 215, 0.94)' : 'rgba(22, 98, 134, 0.96)'); stroke = '#ffffff'; }
+      drawRoundRect(ctx, x, y, w, h, opts.radius || 18, fill, stroke, isHov ? 4.0 : 2.0);
+      ctx.fillStyle = txtCol; ctx.font = `bold ${opts.fontSize || 20}px system-ui, sans-serif`;
+      drawText(ctx, label, x + w / 2, y + h / 2, 'center', w - 14);
       addZoneFn(id, x, y, w, h, opts.action, opts.allowHold);
     }
 
@@ -1163,20 +1019,16 @@
       board.mainZones = [];
       const ctx = mainSurf.ctx, W = MAIN_CW, H = MAIN_CH;
       ctx.clearRect(0, 0, W, H);
-
-      const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, 'rgba(6, 28, 48, 0.88)'); bg.addColorStop(1, 'rgba(3, 14, 28, 0.94)');
       const borderCol = studioState.editMode ? '#f59e0b' : (studioState.animMode ? '#c084fc' : (studioState.ikMode ? '#38bdf8' : 'rgba(56, 232, 255, 0.85)'));
-      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 36, bg, borderCol, 3.5);
-      drawRoundRect(ctx, 18, 18, W - 36, H - 36, 28, null, 'rgba(56, 232, 255, 0.18)', 2);
+      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 32, 'rgba(5, 22, 38, 0.94)', borderCol, 3.2);
 
       const sel = getSelectedEntity();
-      const selTag = sel ? `${sel.name.slice(0, 14)} (${inferEntityClass(sel).toUpperCase()})` : 'لا يوجد تحديد';
-      ctx.fillStyle = '#9ff3ff'; ctx.font = 'bold 22px system-ui, sans-serif';
-      drawText(ctx, `🧸 لوحة التحكم · ${selTag}`, W - 34, 42, 'right', 640);
+      const selTag = sel ? `${sel.name.slice(0, 13)} (${inferEntityClass(sel).toUpperCase()})` : 'لا يوجد تحديد';
+      ctx.fillStyle = '#9ff3ff'; ctx.font = 'bold 20px system-ui, sans-serif';
+      drawText(ctx, `🧸 لوحة التحكم · ${selTag}`, W - 28, 36, 'right', 520);
 
-      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_min', 24, 18, 128, 46, '— تصغير', { fontSize: 20, radius: 16, action: () => board.setMinimized(true) });
-      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_xrmode', 162, 18, 150, 46, APP.isAR ? '🕶️ وضع VR' : '📷 وضع AR', { active: !!APP.isAR, fontSize: 19, radius: 16, action: () => toggleXRMode('vr_toolbar') });
+      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_min', 20, 14, 114, 42, '— تصغير', { fontSize: 18, radius: 14, action: () => board.setMinimized(true) });
+      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'main_xrmode', 142, 14, 134, 42, APP.isAR ? '🕶️ وضع VR' : '📷 وضع AR', { active: !!APP.isAR, fontSize: 17, radius: 14, action: () => toggleXRMode('vr_toolbar') });
 
       const botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
       const aiHostTxt = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 8)}` : (botOn ? '🤖 أطلس شغّال' : '🤖 أطلس');
@@ -1187,52 +1039,56 @@
         { id: 'c_drop', lbl: '🖐️ أفلت', act: false, fn: () => { releaseStuckGrabs(true); APP.ui?.toast?.('تم إفلات الأشياء!', 1400); } },
         { id: 'c_clr',  lbl: '🗑️ امسح الكل', warn: true, fn: () => { vrDraw.clearAll(); APP.clearAllEntities?.(); } }
       ];
-      const padX = 24, gap = 12, bw = (W - padX * 2 - gap * 4) / 5;
+      const padX = 20, gap = 10, bw = (W - padX * 2 - gap * 4) / 5;
       topBtns.forEach((btn, idx) => {
         const bx = padX + (4 - idx) * (bw + gap);
-        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, btn.id, bx, 82, bw, 74, btn.lbl, { active: btn.act, warn: btn.warn, fontSize: 21, action: btn.fn });
+        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, btn.id, bx, 68, bw, 62, btn.lbl, { active: btn.act, warn: btn.warn, fontSize: 19, action: btn.fn });
       });
 
       const w = typeof APP.instWeight === 'number' ? APP.instWeight : 50;
-      const sx = 24, sy = 172, sw = W - 48, sh = 56;
-      drawRoundRect(ctx, sx, sy, sw, sh, 20, '#0f1c30', board.hoveredMainId === 'main_blend' ? '#ffffff' : 'rgba(125,211,252,0.45)', 3);
-      const fillW = Math.max(36, (sw - 14) * (w / 100));
-      const grad = ctx.createLinearGradient(sx, 0, sx + sw, 0);
-      grad.addColorStop(0, '#38bdf8'); grad.addColorStop(1, '#34d399');
-      drawRoundRect(ctx, sx + 7, sy + 7, fillW, sh - 14, 15, grad, null);
-
-      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 21px system-ui, sans-serif';
+      const sx = 20, sy = 142, sw = W - 40, sh = 46;
+      drawRoundRect(ctx, sx, sy, sw, sh, 16, '#0f1c30', board.hoveredMainId === 'main_blend' ? '#ffffff' : 'rgba(125,211,252,0.45)', 2.5);
+      const fillW = Math.max(30, (sw - 12) * (w / 100));
+      drawRoundRect(ctx, sx + 6, sy + 6, fillW, sh - 12, 12, '#0ea5e9', null);
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 19px system-ui, sans-serif';
       const blendTxt = w <= 15 ? '🧠 خيال حر' : (w >= 85 ? '📋 أوامر محددة' : '⚖️ ذكاء + أوامر');
-      drawText(ctx, '📋 أوامر', sx + sw - 22, sy + sh / 2, 'right', 160);
-      drawText(ctx, blendTxt, sx + sw / 2, sy + sh / 2, 'center', 300);
-      drawText(ctx, '🧠 ذكاء', sx + 22, sy + sh / 2, 'left', 160);
+      drawText(ctx, '📋 أوامر', sx + sw - 20, sy + sh / 2, 'right', 140);
+      drawText(ctx, blendTxt, sx + sw / 2, sy + sh / 2, 'center', 260);
+      drawText(ctx, '🧠 ذكاء', sx + 20, sy + sh / 2, 'left', 140);
       board.addMainZone('main_blend', sx, sy, sw, sh, (uHit) => {
-        const rel = clamp((uHit - sx / W) / (sw / W), 0, 1);
-        APP.setInstWeight?.(Math.round((rel * 100) / 5) * 5);
+        const rel = clamp((uHit - sx / W) / (sw / W), 0, 1); APP.setInstWeight?.(Math.round((rel * 100) / 5) * 5);
       }, true);
 
-      const mGap = 12, mw = (W - padX * 2 - mGap * (MINI_DEFS.length - 1)) / MINI_DEFS.length;
+      const mGap = 10, mw = (W - padX * 2 - mGap * (MINI_DEFS.length - 1)) / MINI_DEFS.length;
       MINI_DEFS.forEach((def, idx) => {
-        const isOpen = UI_STATE.activeMini === def.id;
-        const mx = padX + (MINI_DEFS.length - 1 - idx) * (mw + mGap);
-        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'tab_' + def.id, mx, 242, mw, 104, isOpen ? ('▲ ' + def.label) : def.label, {
-          active: isOpen, activeFill: def.fill, activeStroke: def.accent, fontSize: 24, radius: 26, action: () => toggleMiniToolbar(def.id)
+        const isOpen = UI_STATE.activeMini === def.id, mx = padX + (MINI_DEFS.length - 1 - idx) * (mw + mGap);
+        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'tab_' + def.id, mx, 200, mw, 86, isOpen ? ('▲ ' + def.label) : def.label, {
+          active: isOpen, activeFill: def.fill, activeStroke: def.accent, fontSize: 21, radius: 22, action: () => toggleMiniToolbar(def.id)
         });
       });
 
-      const quickY = 356, quickH = 54, quickGap = 12, quickW = (W - padX * 2 - quickGap * 2) / 3;
-      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'open_assets', padX + (quickW + quickGap) * 2, quickY, quickW, quickH, '📦 الأصول والسبلات', {
-        fontSize: 20, radius: 18, action: () => { if (APP.xrUI?.toggleAssets) APP.xrUI.toggleAssets(); else APP.ui?.toast?.('عارض الأصول غير جاهز بعد.'); }
-      });
-      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'open_scene_list', padX + (quickW + quickGap), quickY, quickW, quickH, '📋 قائمة المجسمات', {
-        fontSize: 20, radius: 18, action: () => openModelSelectorList()
-      });
-      paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, 'open_keyboard', padX, quickY, quickW, quickH, '⌨️ الكيبورد', {
-        fontSize: 20, radius: 18, action: () => { if (APP.xrUI?.toggleKeyboard) APP.xrUI.toggleKeyboard('command'); else APP.ui?.toast?.('الكيبورد غير جاهز بعد.'); }
+      // Bottom Quick Row: Assets, Models, Keyboard + Auto-Pinned Abilities (e.g., Touches!)
+      const pins = getPinnedList();
+      const quickItems = [
+        { id: 'open_assets', lbl: '📦 الأصول', act: false, fn: () => APP.xrUI?.toggleAssets?.() },
+        { id: 'open_scene_list', lbl: '📋 المجسمات', act: false, fn: () => openModelSelectorList() },
+        { id: 'open_keyboard', lbl: '⌨️ كيبورد', act: false, fn: () => APP.xrUI?.toggleKeyboard?.('command') },
+        ...pins.slice(0, 3).map(ab => ({
+          id: 'qpin_' + ab.id, lbl: '✨ ' + (ab.pinLabel || ab.label || ab.id), act: true,
+          fill: '#92400e', stroke: '#fbbf24',
+          fn: () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id)
+        }))
+      ];
+      const qGap = 8, qw = (W - padX * 2 - qGap * (quickItems.length - 1)) / quickItems.length;
+      quickItems.forEach((qi, idx) => {
+        const qx = padX + (quickItems.length - 1 - idx) * (qw + qGap);
+        paintToyBtn(ctx, board.addMainZone, board.hoveredMainId, qi.id, qx, 300, qw, 58, qi.lbl, {
+          active: qi.act, activeFill: qi.fill, activeStroke: qi.stroke, fontSize: 18, radius: 16, action: qi.fn
+        });
       });
 
-      ctx.fillStyle = 'rgba(148, 197, 255, 0.72)'; ctx.font = 'bold 14px system-ui, sans-serif';
-      drawText(ctx, '✋ اسحب من الزوايا | 🖐️ المس كفك الأيسر للإظهار | زر B للتبديل المباشر AR ⇄ VR', W / 2, 433, 'center', W - 40);
+      ctx.fillStyle = 'rgba(148, 197, 255, 0.72)'; ctx.font = 'bold 13px system-ui, sans-serif';
+      drawText(ctx, '✋ اسحب من الزوايا | 🖐️ المس كفك الأيسر للإظهار | زر B للتبديل AR ⇄ VR', W / 2, 378, 'center', W - 40);
       mainSurf.tex.needsUpdate = true;
     }
 
@@ -1244,48 +1100,44 @@
       const def = MINI_DEFS.find((d) => d.id === id) || MINI_DEFS[0];
       const ctx = miniSurf.ctx, W = MINI_CW, H = MINI_CH;
       ctx.clearRect(0, 0, W, H);
+      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 30, 'rgba(5, 22, 38, 0.94)', def.accent, 3.2);
 
-      const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, 'rgba(6, 28, 48, 0.88)'); bg.addColorStop(1, 'rgba(3, 14, 28, 0.94)');
-      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 34, bg, def.accent, 3.5);
-      drawRoundRect(ctx, 18, 18, W - 36, H - 36, 26, null, 'rgba(56, 232, 255, 0.18)', 2);
+      ctx.fillStyle = def.accent; ctx.font = 'bold 25px system-ui, sans-serif';
+      drawText(ctx, def.title, W - 28, 38, 'right', W * 0.72);
+      paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mini_close', 20, 14, 104, 44, '✕ إغلاق', { warn: true, fontSize: 18, radius: 14, action: () => closeAllMinis() });
 
-      ctx.fillStyle = def.accent; ctx.font = 'bold 28px system-ui, sans-serif';
-      drawText(ctx, def.title, W - 32, 44, 'right', W * 0.72);
-      paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mini_close', 24, 18, 110, 48, '✕ إغلاق', { warn: true, fontSize: 20, radius: 16, action: () => closeAllMinis() });
-
-      const px = 26, g = 14;
+      const px = 22, g = 12;
 
       if (id === 'draw') {
-        const swD = 62, swGap = 24, sx0 = 48;
+        const swD = 56, swGap = 20, sx0 = 42;
         DRAW_COLORS.forEach((hex, idx) => {
-          const cx = sx0 + idx * (swD + swGap) + swD * 0.5, cy = 114, sel = vrDraw.colorIdx === idx, hov = board.hoveredMiniId === 'md_col_' + idx;
+          const cx = sx0 + idx * (swD + swGap) + swD * 0.5, cy = 102, sel = vrDraw.colorIdx === idx, hov = board.hoveredMiniId === 'md_col_' + idx;
           ctx.beginPath(); ctx.arc(cx, cy, swD * 0.5, 0, Math.PI * 2); ctx.fillStyle = hex; ctx.fill();
-          ctx.lineWidth = sel ? 6 : (hov ? 4 : 2); ctx.strokeStyle = sel ? '#ffffff' : (hov ? '#bae6fd' : '#0f172a'); ctx.stroke();
+          ctx.lineWidth = sel ? 5 : (hov ? 3.5 : 2); ctx.strokeStyle = sel ? '#ffffff' : (hov ? '#bae6fd' : '#0f172a'); ctx.stroke();
           board.addMiniZone('md_col_' + idx, cx - swD * 0.5 - 6, cy - swD * 0.5 - 6, swD + 12, swD + 12, () => vrDraw.setColor(idx));
         });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_tog', 590, 82, 364, 66, vrDraw.enabled ? '✏️ الرسم شغّال!' : '✏️ ابدأ الرسم', { active: vrDraw.enabled, activeFill: '#059669', activeStroke: '#6ee7b7', fontSize: 24, action: () => vrDraw.toggle() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_tog', 534, 72, 340, 60, vrDraw.enabled ? '✏️ الرسم شغّال!' : '✏️ ابدأ الرسم', { active: vrDraw.enabled, activeFill: '#059669', activeStroke: '#6ee7b7', fontSize: 22, action: () => vrDraw.toggle() });
         const stW = (W - px * 2 - g * (BRUSH_STYLES.length - 1)) / BRUSH_STYLES.length;
         BRUSH_STYLES.forEach((stMeta, idx) => {
           const bx = px + (BRUSH_STYLES.length - 1 - idx) * (stW + g);
-          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_st_' + stMeta.id, bx, 168, stW, 74, stMeta.label, { active: vrDraw.brushStyle === stMeta.id, activeFill: '#0284c7', activeStroke: '#7dd3fc', fontSize: 23, action: () => vrDraw.setBrushStyle(stMeta.id) });
+          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_st_' + stMeta.id, bx, 150, stW, 66, stMeta.label, { active: vrDraw.brushStyle === stMeta.id, activeFill: '#0284c7', activeStroke: '#7dd3fc', fontSize: 20, action: () => vrDraw.setBrushStyle(stMeta.id) });
         });
-        const bx = 26, by = 264, sliderW = W - 52, sliderH = 62, ratio = (vrDraw.getRadius() - DRAW_SIZE_MIN) / (DRAW_SIZE_MAX - DRAW_SIZE_MIN);
-        drawRoundRect(ctx, bx, by, sliderW, sliderH, 20, '#0f1c30', '#38bdf8', 3);
-        drawRoundRect(ctx, bx + 16, by + 22, Math.max(24, (sliderW - 32) * ratio), 18, 9, 'rgba(52, 211, 153, 0.55)', null);
-        ctx.beginPath(); ctx.arc(bx + 16 + (sliderW - 32) * ratio, by + 31, 16, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffd76a'; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.stroke();
-        ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 20px system-ui, sans-serif';
-        drawText(ctx, 'رفيع', bx + 28, by + 31, 'left', 70);
-        drawText(ctx, 'حجم القلم: ' + vrDraw.getSizeLabel(), W / 2, by + 31, 'center', 240);
-        drawText(ctx, 'سميك', bx + sliderW - 28, by + 31, 'right', 70);
+        const bx = 22, by = 236, sliderW = W - 44, sliderH = 56, ratio = (vrDraw.getRadius() - DRAW_SIZE_MIN) / (DRAW_SIZE_MAX - DRAW_SIZE_MIN);
+        drawRoundRect(ctx, bx, by, sliderW, sliderH, 18, '#0f1c30', '#38bdf8', 2.5);
+        drawRoundRect(ctx, bx + 14, by + 20, Math.max(20, (sliderW - 28) * ratio), 16, 8, '#34d399', null);
+        ctx.beginPath(); ctx.arc(bx + 14 + (sliderW - 28) * ratio, by + 28, 14, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd76a'; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
+        ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 18px system-ui, sans-serif';
+        drawText(ctx, 'رفيع', bx + 26, by + 28, 'left', 70);
+        drawText(ctx, 'حجم القلم: ' + vrDraw.getSizeLabel(), W / 2, by + 28, 'center', 220);
+        drawText(ctx, 'سميك', bx + sliderW - 26, by + 28, 'right', 70);
         board.addMiniZone('md_brush_slider', bx, by, sliderW, sliderH, (uHit) => { vrDraw.setBrushRadius(DRAW_SIZE_MIN + clamp((uHit * W - bx) / sliderW, 0, 1) * (DRAW_SIZE_MAX - DRAW_SIZE_MIN)); }, true);
 
         const bw4 = (W - px * 2 - g * 3) / 4;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_grav', px + (bw4 + g) * 3, 348, bw4, 96, APP.drawingGravity ? '🪨 يسقط: نعم' : '🪨 ثابت بالهواء', { active: !!APP.drawingGravity, fontSize: 21, action: () => APP.setDrawingGravity?.(!APP.drawingGravity) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_pen', px + (bw4 + g) * 2, 348, bw4, 96, '🖊️ قلم 3D', { fontSize: 22, action: () => vrDraw.spawnPen() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_undo', px + (bw4 + g), 348, bw4, 96, '↶ تراجع', { fontSize: 22, action: () => vrDraw.undo() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_clr', px, 348, bw4, 96, '🗑️ امسح الرسم', { warn: true, fontSize: 21, action: () => vrDraw.clearAll() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_grav', px + (bw4 + g) * 3, 314, bw4, 88, APP.drawingGravity ? '🪨 يسقط: نعم' : '🪨 ثابت بالهواء', { active: !!APP.drawingGravity, fontSize: 19, action: () => APP.setDrawingGravity?.(!APP.drawingGravity) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_pen', px + (bw4 + g) * 2, 314, bw4, 88, '🖊️ قلم 3D', { fontSize: 20, action: () => vrDraw.spawnPen() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_undo', px + (bw4 + g), 314, bw4, 88, '↶ تراجع', { fontSize: 20, action: () => vrDraw.undo() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_clr', px, 314, bw4, 88, '🗑️ امسح الرسم', { warn: true, fontSize: 19, action: () => vrDraw.clearAll() });
       } else if (id === 'portals') {
         const i1 = APP._inst1, trigOn = !!i1?.state?.portalTriggerMode;
         const cat = i1?.catalog || { img360: [], splatScenes: [], glbScenes: [], splatModels: [] };
@@ -1295,96 +1147,92 @@
         const curModel = cat.splatModels?.length ? cat.splatModels[(i1.state.selectedModelIdx || 0) % cat.splatModels.length] : null;
         const curScene = cat.splatScenes?.length ? cat.splatScenes[(i1.state.selectedSceneIdx || 0) % cat.splatScenes.length] : null;
 
-        const bw2 = (W - px * 2 - g) / 2, bh = 66;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_open', px + bw2 + g, 84, bw2, bh, '🌀 افتح بوابة الآن', {
-          active: true, activeFill: '#0284c7', activeStroke: '#7dd3fc', fontSize: 24,
+        const bw2 = (W - px * 2 - g) / 2, bh = 58;
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_open', px + bw2 + g, 74, bw2, bh, '🌀 افتح بوابة الآن', {
+          active: true, activeFill: '#0284c7', activeStroke: '#7dd3fc', fontSize: 21,
           action: () => {
             if (!i1) return APP.ui?.toast?.('instruction1.txt غير محمّل', 2000);
             const hp = headPos(), f = headFwdFlat(), pos = hp.addScaledVector(f, 1.75); pos.y = Math.max(0.92, pos.y - 0.55);
             i1.spawnPortalAt(pos, f, curPortalItem?.url || null, LITE_SPLAT_OPTS);
           }
         });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_trig', px, 84, bw2, bh, '🎯 بوابة باللمس: ' + (trigOn ? 'نعم' : 'لا'), { active: trigOn, fontSize: 22, action: () => i1 ? i1.togglePortalTriggerMode() : APP.ui?.toast?.('instruction1.txt غير محمّل', 2000) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_next_p', px + bw2 + g, 160, bw2, bh, '🖼️ منظر: ' + (curPortalItem ? curPortalItem.name.slice(0, 12) : 'افتراضي'), { fontSize: 21, action: () => { if (i1 && pOpts.length) i1.state.selectedPortalIdx = (i1.state.selectedPortalIdx + 1) % pOpts.length; } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_cls_all', px, 160, bw2, bh, '✖ أغلق كل البوابات', { warn: true, fontSize: 22, action: () => i1?.closeAllPortals?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_sp_mod', px + bw2 + g, 236, bw2, bh, '🧍 شخصية سبلات: ' + (curModel ? curModel.cleanName.slice(0, 9) : 'تلقائي'), { fontSize: 21, action: () => i1?.spawnVsplatModel?.(curModel?.cleanName || null, LITE_SPLAT_OPTS) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_nxt_mod', px, 236, bw2, bh, '↻ غيّر المجسم', { fontSize: 22, action: () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_ld_scn', px + bw2 + g, 312, bw2, bh, '🌍 عالم سبلات: ' + (curScene ? curScene.cleanName.slice(0, 10) : 'تلقائي'), { active: !!i1?.state?.worldSplat, fontSize: 21, action: () => i1?.loadSplatWorldScene?.(curScene?.cleanName || null, LITE_SPLAT_OPTS) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_clr_scn', px, 312, bw2, bh, '🧹 امسح العالم', { fontSize: 22, action: () => i1?.clearSplatWorld?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_apply_portal', px, 388, W - px * 2, bh, '🪄 طبّق المشهد المختار داخل البوابة', { active: true, fontSize: 22, action: () => i1?.setPortalScene?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_trig', px, 74, bw2, bh, '🎯 بوابة باللمس: ' + (trigOn ? 'نعم' : 'لا'), { active: trigOn, fontSize: 20, action: () => i1 ? i1.togglePortalTriggerMode() : APP.ui?.toast?.('instruction1.txt غير محمّل', 2000) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_next_p', px + bw2 + g, 144, bw2, bh, '🖼️ منظر: ' + (curPortalItem ? curPortalItem.name.slice(0, 12) : 'افتراضي'), { fontSize: 19, action: () => { if (i1 && pOpts.length) i1.state.selectedPortalIdx = (i1.state.selectedPortalIdx + 1) % pOpts.length; } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_cls_all', px, 144, bw2, bh, '✖ أغلق كل البوابات', { warn: true, fontSize: 20, action: () => i1?.closeAllPortals?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_sp_mod', px + bw2 + g, 214, bw2, bh, '🧍 شخصية سبلات: ' + (curModel ? curModel.cleanName.slice(0, 9) : 'تلقائي'), { fontSize: 19, action: () => i1?.spawnVsplatModel?.(curModel?.cleanName || null, LITE_SPLAT_OPTS) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_nxt_mod', px, 214, bw2, bh, '↻ غيّر المجسم', { fontSize: 20, action: () => { if (i1 && cat.splatModels?.length) i1.state.selectedModelIdx = (i1.state.selectedModelIdx + 1) % cat.splatModels.length; } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_ld_scn', px + bw2 + g, 284, bw2, bh, '🌍 عالم سبلات: ' + (curScene ? curScene.cleanName.slice(0, 10) : 'تلقائي'), { active: !!i1?.state?.worldSplat, fontSize: 19, action: () => i1?.loadSplatWorldScene?.(curScene?.cleanName || null, LITE_SPLAT_OPTS) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_clr_scn', px, 284, bw2, bh, '🧹 امسح العالم', { fontSize: 20, action: () => i1?.clearSplatWorld?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mp_apply_portal', px, 354, W - px * 2, bh, '🪄 طبّق المشهد المختار داخل البوابة', { active: true, fontSize: 20, action: () => i1?.setPortalScene?.() });
       } else if (id === 'studio') {
-        const sel = getSelectedEntity();
-        const cls = inferEntityClass(sel);
+        const sel = getSelectedEntity(), cls = inferEntityClass(sel);
         const clsLbl = cls === 'character' ? 'شخصية CHAR' : (cls === 'scene' ? 'مشهد SCENE' : (cls === 'object' ? 'مجسم OBJ' : '--'));
-        const speed = getActiveTimeScale();
-        const isAIHost = !!(sel && studioState.aiBrainEntity === sel);
+        const speed = getActiveTimeScale(), isAIHost = !!(sel && studioState.aiBrainEntity === sel);
 
-        // Row 1: Model List, Delete Selected, Class, Edit, IK, Anim
         const bw6 = (W - px * 2 - g * 5) / 6;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_list', px + (bw6 + g) * 5, 82, bw6, 68, '📋 القائمة', { active: true, activeFill: '#0c4a6e', fontSize: 18, action: () => openModelSelectorList() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_del_sel', px + (bw6 + g) * 4, 82, bw6, 68, '🗑️ حذف المحدد', { warn: true, fontSize: 17, action: () => deleteSelectedEntity() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw6 + g) * 3, 82, bw6, 68, clsLbl, { active: cls !== 'none', fontSize: 16, action: () => cycleEntityClass(sel) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit', px + (bw6 + g) * 2, 82, bw6, 68, studioState.editMode ? '✏️ Edit ON' : '✏️ Edit', { active: studioState.editMode, activeFill: '#d97706', fontSize: 18, action: () => setEditMode(!studioState.editMode) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ik',   px + (bw6 + g) * 1, 82, bw6, 68, studioState.ikMode ? '🦴 IK ON' : '🦴 IK', { active: studioState.ikMode, activeFill: '#0284c7', fontSize: 19, action: () => setIKMode(!studioState.ikMode) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_anim', px, 82, bw6, 68, studioState.animMode ? '🎞️ Anim ON' : '🎞️ Anim', { active: studioState.animMode, activeFill: '#7e22ce', fontSize: 17, action: () => setAnimMode(!studioState.animMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_list', px + (bw6 + g) * 5, 74, bw6, 60, '📋 القائمة', { active: true, activeFill: '#0c4a6e', fontSize: 16, action: () => openModelSelectorList() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_del_sel', px + (bw6 + g) * 4, 74, bw6, 60, '🗑️ حذف المحدد', { warn: true, fontSize: 15, action: () => deleteSelectedEntity() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw6 + g) * 3, 74, bw6, 60, clsLbl, { active: cls !== 'none', fontSize: 15, action: () => cycleEntityClass(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit', px + (bw6 + g) * 2, 74, bw6, 60, studioState.editMode ? '✏️ Edit ON' : '✏️ Edit', { active: studioState.editMode, activeFill: '#d97706', fontSize: 16, action: () => setEditMode(!studioState.editMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ik',   px + (bw6 + g) * 1, 74, bw6, 60, studioState.ikMode ? '🦴 IK ON' : '🦴 IK', { active: studioState.ikMode, activeFill: '#0284c7', fontSize: 17, action: () => setIKMode(!studioState.ikMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_anim', px, 74, bw6, 60, studioState.animMode ? '🎞️ Anim ON' : '🎞️ Anim', { active: studioState.animMode, activeFill: '#7e22ce', fontSize: 15, action: () => setAnimMode(!studioState.animMode) });
 
-        // Row 2: AI Brain Host, LookAt, Scope, Prev, Next, Center
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ai_brain', px + (bw6 + g) * 4, 164, bw6 * 2 + g, 66, isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', { active: isAIHost, activeFill: '#059669', fontSize: 17, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_look', px + (bw6 + g) * 3, 164, bw6, 66, studioState.lookAtEnabled ? '👀 Look ON' : '👀 Look', { active: studioState.lookAtEnabled, fontSize: 17, action: () => setLookAtEnabled(!studioState.lookAtEnabled) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_scope', px + (bw6 + g) * 2, 164, bw6, 66, studioState.timeScope === 'all' ? '⏱️ الكل' : '⏱️ المحدد', { active: studioState.timeScope === 'all', fontSize: 17, action: () => { studioState.timeScope = studioState.timeScope === 'all' ? 'selected' : 'all'; APP.modes?.setTimeScope?.(studioState.timeScope); syncState(); } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_prev', px + (bw6 + g) * 1, 164, bw6, 66, '< السابق', { fontSize: 18, action: () => cycleSelectedEntity(-1) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_next', px, 164, bw6, 66, 'التالي >', { fontSize: 18, action: () => cycleSelectedEntity(1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ai_brain', px + (bw6 + g) * 4, 146, bw6 * 2 + g, 58, isAIHost ? '🧠 إرجاع AI للروبوت' : '🧠 أعطِ الشخصية عقل AI', { active: isAIHost, activeFill: '#059669', fontSize: 15, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('اختر شخصية أولاً.', 1500) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_look', px + (bw6 + g) * 3, 146, bw6, 58, studioState.lookAtEnabled ? '👀 Look ON' : '👀 Look', { active: studioState.lookAtEnabled, fontSize: 15, action: () => setLookAtEnabled(!studioState.lookAtEnabled) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_scope', px + (bw6 + g) * 2, 146, bw6, 58, studioState.timeScope === 'all' ? '⏱️ الكل' : '⏱️ المحدد', { active: studioState.timeScope === 'all', fontSize: 15, action: () => { studioState.timeScope = studioState.timeScope === 'all' ? 'selected' : 'all'; APP.modes?.setTimeScope?.(studioState.timeScope); } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_prev', px + (bw6 + g) * 1, 146, bw6, 58, '< السابق', { fontSize: 16, action: () => cycleSelectedEntity(-1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_next', px, 146, bw6, 58, 'التالي >', { fontSize: 16, action: () => cycleSelectedEntity(1) });
 
-        // Row 3: Time Controls
         const tPresets = [['t_m1', '<< -1x', -1.0], ['t_mh', '< -0.5x', -0.5], ['t_frz', speed === 0 ? '▶ تشغيل' : '⏸ تجميد', speed === 0 ? 1.0 : 0.0], ['t_p5', '0.5x', 0.5], ['t_p1', '1.0x', 1.0], ['t_p2', '2.0x >>', 2.0]];
         tPresets.forEach(([tid, tlbl, tval], idx) => {
           const bx = px + (5 - idx) * (bw6 + g);
-          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, tid, bx, 244, bw6, 66, tlbl, { active: Math.abs(speed - tval) < 0.05 || (tid === 't_frz' && speed === 0), warn: tid === 't_frz' && speed === 0, fontSize: 18, action: () => setTimeScale(tval) });
+          paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, tid, bx, 216, bw6, 58, tlbl, { active: Math.abs(speed - tval) < 0.05 || (tid === 't_frz' && speed === 0), warn: tid === 't_frz' && speed === 0, fontSize: 16, action: () => setTimeScale(tval) });
         });
 
-        // Row 4: Clips, +Add Anim, +MP3, Play/Pause MP3, Flip Y / Center
         const bw5 = (W - px * 2 - g * 4) / 5;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_clip_n', px + (bw5 + g) * 4, 326, bw5, 72, '🎞️ حركة تالية', { fontSize: 18, action: () => cycleSelectedClip(1) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_anim', px + (bw5 + g) * 3, 326, bw5, 72, '+ أضف حركة', { fontSize: 18, action: () => triggerAddAnimForSelected() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_mp3', px + (bw5 + g) * 2, 326, bw5, 72, '+ صوت MP3', { fontSize: 18, action: () => triggerAddAudioForSelected() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_play_mp3', px + (bw5 + g) * 1, 326, bw5, 72, sel?.meta?.audio?.playing ? '⏸ إيقاف صوت' : '▶ تشغيل صوت', { active: !!sel?.meta?.audio?.playing, fontSize: 17, action: () => toggleSelectedAudio() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ctr', px, 326, bw5, 72, '🎯 أمامي', { fontSize: 18, action: () => snapEntityToCenter(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_clip_n', px + (bw5 + g) * 4, 286, bw5, 64, '🎞️ حركة تالية', { fontSize: 16, action: () => cycleSelectedClip(1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_anim', px + (bw5 + g) * 3, 286, bw5, 64, '+ أضف حركة', { fontSize: 16, action: () => triggerAddAnimForSelected() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_mp3', px + (bw5 + g) * 2, 286, bw5, 64, '+ صوت MP3', { fontSize: 16, action: () => triggerAddAudioForSelected() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_play_mp3', px + (bw5 + g) * 1, 286, bw5, 64, sel?.meta?.audio?.playing ? '⏸ إيقاف صوت' : '▶ تشغيل صوت', { active: !!sel?.meta?.audio?.playing, fontSize: 15, action: () => toggleSelectedAudio() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ctr', px, 286, bw5, 64, '🎯 أمامي', { fontSize: 16, action: () => snapEntityToCenter(sel) });
 
-        ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 17px system-ui, sans-serif';
-        drawText(ctx, `Edit ON: أشر على أي مجسم واضغط Trigger لتحديده وتحريكه | المحدد: ${sel ? sel.name.slice(0, 14) : '--'}`, W / 2, 434, 'center', W - 40);
+        ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 15px system-ui, sans-serif';
+        drawText(ctx, `Edit ON: أشر على أي مجسم واضغط Trigger لتحديده وتحريكه | المحدد: ${sel ? sel.name.slice(0, 14) : '--'}`, W / 2, 392, 'center', W - 40);
       } else if (id === 'optics') {
-        const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true, smokeOn = vis?.isSmokeCloudsEnabled ? vis.isSmokeCloudsEnabled() : UI_STATE.smokeOn, env = vis ? vis.getEnvironment() : 'default';
-        const bw2 = (W - px * 2 - g) / 2, bh = 82;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_real', px + bw2 + g, 84, bw2, bh, '✨ إضاءة حقيقية: ' + (realOn ? 'نعم' : 'لا'), { active: realOn, fontSize: 22, action: () => vis?.toggleRealism?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_mb', px, 84, bw2, bh, '💨 تأثير السرعة: ' + (UI_STATE.motionBlurOn ? 'نعم' : 'لا'), { active: UI_STATE.motionBlurOn, fontSize: 22, action: () => { UI_STATE.motionBlurOn = !UI_STATE.motionBlurOn; vis?.setXRMotionBlur?.(UI_STATE.motionBlurOn); } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_dof', px + bw2 + g, 178, bw2, bh, '📷 تركيز الكاميرا: ' + (UI_STATE.dofOn ? 'نعم' : 'لا'), { active: UI_STATE.dofOn, fontSize: 22, action: () => { UI_STATE.dofOn = !UI_STATE.dofOn; vis?.setXRDOF?.(UI_STATE.dofOn); } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_smk', px, 178, bw2, bh, '☁️ السحب: ' + (smokeOn ? 'نعم' : 'لا'), { active: smokeOn, fontSize: 22, action: () => { UI_STATE.smokeOn = !UI_STATE.smokeOn; vis?.setSmokeClouds?.(UI_STATE.smokeOn); } });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_def', px + bw2 + g, 272, bw2, bh, '🌐 غرفتي الحقيقية', { active: env === 'default', fontSize: 22, action: () => vis?.setEnvironment?.('default') });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_mtx', px, 272, bw2, bh, '🟩 عالم الأرقام', { active: env === 'matrix_black', fontSize: 22, action: () => vis?.setEnvironment?.('matrix_black') });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_con', px + bw2 + g, 366, bw2, bh, '⬜ غرفة بيضاء', { active: env === 'construct_gray', fontSize: 22, action: () => vis?.setEnvironment?.('construct_gray') });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_cyc', px, 366, bw2, bh, '🔄 غيّر الجو', { fontSize: 22, action: () => vis?.cycleEnvironment?.() });
+        const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : false, env = vis ? vis.getEnvironment() : 'default';
+        const shSrc = vis?.tune?.shadowSource === 'spot' ? 'كشاف' : 'شمس';
+        const animL = !!vis?.tune?.animateLights, laserOn = APP.isLaserVisible ? APP.isLaserVisible() : true;
+        const bw2 = (W - px * 2 - g) / 2, bh = 74;
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_real', px + bw2 + g, 76, bw2, bh, '✨ إضاءة وظلال واقعية: ' + (realOn ? 'ON' : 'OFF'), { active: realOn, fontSize: 20, action: () => vis?.toggleRealism?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_laser', px, 76, bw2, bh, '🔦 الليزر: ' + (laserOn ? 'ON' : 'OFF (نقطة فقط)'), { active: laserOn, fontSize: 20, action: () => APP.setLaserVisible?.(!laserOn) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_shsrc', px + bw2 + g, 162, bw2, bh, '☀️ مصدر الظل: ' + shSrc, { active: realOn, fontSize: 20, action: () => vis?.setShadowSource?.(shSrc === 'شمس' ? 'spot' : 'directional') });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_animl', px, 162, bw2, bh, '💫 تحريك الأضواء: ' + (animL ? 'ON' : 'OFF'), { active: animL, fontSize: 20, action: () => vis?.setAnimateLights?.(!animL) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_def', px + bw2 + g, 248, bw2, bh, '🌐 غرفتي الحقيقية', { active: env === 'default', fontSize: 20, action: () => vis?.setEnvironment?.('default') });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_mtx', px, 248, bw2, bh, '🟩 عالم الأرقام', { active: env === 'matrix_black', fontSize: 20, action: () => vis?.setEnvironment?.('matrix_black') });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_con', px + bw2 + g, 334, bw2, bh, '⬜ غرفة بيضاء (تدريب)', { active: env === 'training', fontSize: 20, action: () => vis?.setEnvironment?.('training') });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mo_touches', px, 334, bw2, bh, '✨ اللمسات الأخيرة (Touches)', true, { active: true, activeFill: '#92400e', activeStroke: '#fbbf24', fontSize: 19, action: () => APP.runAbility?.('final_touches_toggle', 'open touches') });
       } else if (id === 'pins') {
         const pins = getPinnedList(), perPage = 6, pCount = Math.max(1, Math.ceil(pins.length / perPage));
         if (UI_STATE.pinsPage >= pCount) UI_STATE.pinsPage = 0;
         const slice = pins.slice(UI_STATE.pinsPage * perPage, (UI_STATE.pinsPage + 1) * perPage);
-        if (!slice.length) { ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 24px system-ui, sans-serif'; drawText(ctx, 'لا توجد أدوات سريعة مضافة بعد.', W / 2, 240, 'center'); }
+        if (!slice.length) { ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 22px system-ui, sans-serif'; drawText(ctx, 'لا توجد أدوات مضافة (@pin) بعد.', W / 2, 220, 'center'); }
         else {
-          const bw2 = (W - px * 2 - g) / 2, bh = 90;
+          const bw2 = (W - px * 2 - g) / 2, bh = 82;
           slice.forEach((ab, idx) => {
-            const c = idx % 2, r = Math.floor(idx / 2), bx = px + (1 - c) * (bw2 + g), by = 86 + r * (bh + 14);
-            paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_pin_' + ab.id, bx, by, bw2, bh, ab.pinLabel || ab.label || ab.id, { fontSize: 22, action: () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id) });
+            const c = idx % 2, r = Math.floor(idx / 2), bx = px + (1 - c) * (bw2 + g), by = 78 + r * (bh + 12);
+            paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_pin_' + ab.id, bx, by, bw2, bh, ab.pinLabel || ab.label || ab.id, { fontSize: 20, action: () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id) });
           });
         }
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_next', W - 210, 396, 184, 58, 'التالي >', { fontSize: 21, action: () => { UI_STATE.pinsPage = (UI_STATE.pinsPage + 1) % pCount; } });
-        ctx.fillStyle = '#fde68a'; ctx.font = 'bold 22px system-ui, sans-serif'; drawText(ctx, `${UI_STATE.pinsPage + 1} / ${pCount}`, W / 2, 425, 'center');
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_prev', 26, 396, 184, 58, '< السابق', { fontSize: 21, action: () => { UI_STATE.pinsPage = (UI_STATE.pinsPage - 1 + pCount) % pCount; } });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_next', W - 196, 364, 174, 52, 'التالي >', { fontSize: 19, action: () => { UI_STATE.pinsPage = (UI_STATE.pinsPage + 1) % pCount; } });
+        ctx.fillStyle = '#fde68a'; ctx.font = 'bold 20px system-ui, sans-serif'; drawText(ctx, `${UI_STATE.pinsPage + 1} / ${pCount}`, W / 2, 390, 'center');
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'mi_prev', 22, 364, 174, 52, '< السابق', { fontSize: 19, action: () => { UI_STATE.pinsPage = (UI_STATE.pinsPage - 1 + pCount) % pCount; } });
       }
       miniSurf.tex.needsUpdate = true;
     }
 
     function triggerZone(zone, hand, uHit, isHold) {
       const now = performance.now();
-      if (now - board.lastActionAt < (isHold ? 42 : 240)) return;
+      if (now - board.lastActionAt < (isHold ? 48 : 220)) return;
       board.lastActionAt = now;
       if (!isHold) { try { hand?.gamepad?.hapticActuators?.[0]?.pulse(0.35, 25); } catch (_) {} }
       try { zone.action(uHit); } catch (e) { console.warn('[ToyboxBoard]', e); }
@@ -1406,10 +1254,8 @@
     };
 
     function getHeadPose() {
-      const hp = APP.headPos ? APP.headPos.clone() : new V3(0, 1.55, 0.2);
-      const hf = APP.headFwd ? APP.headFwd.clone() : new V3(0, 0, -1);
-      const flat = new V3(hf.x, 0, hf.z).normalize();
-      if (flat.lengthSq() < 0.001) flat.set(0, 0, -1);
+      const hp = APP.headPos ? APP.headPos.clone() : new V3(0, 1.55, 0.2), hf = APP.headFwd ? APP.headFwd.clone() : new V3(0, 0, -1);
+      const flat = new V3(hf.x, 0, hf.z).normalize(); if (flat.lengthSq() < 0.001) flat.set(0, 0, -1);
       return { hp, flat, right: new V3().crossVectors(flat, UP).normalize() };
     }
 
@@ -1419,16 +1265,8 @@
       followSlotPos.set(hp.x + flat.x * FOLLOW_DIST, Math.max(0.68, hp.y - FOLLOW_DROP), hp.z + flat.z * FOLLOW_DIST);
       return flat;
     }
-    function orientPanelToHead(panelPos) {
-      followMat.lookAt(new V3(followHeadPos.x, panelPos.y, followHeadPos.z), panelPos, UP);
-      return followQuat.setFromRotationMatrix(followMat);
-    }
-    function placeMainInFront() {
-      computeFollowSlot();
-      root.position.copy(followSlotPos);
-      root.quaternion.copy(orientPanelToHead(followSlotPos));
-      board.placedOnce = true;
-    }
+    function orientPanelToHead(panelPos) { followMat.lookAt(new V3(followHeadPos.x, panelPos.y, followHeadPos.z), panelPos, UP); return followQuat.setFromRotationMatrix(followMat); }
+    function placeMainInFront() { computeFollowSlot(); root.position.copy(followSlotPos); root.quaternion.copy(orientPanelToHead(followSlotPos)); board.placedOnce = true; }
 
     function summonInFrontOfUser(toggleIfVisible = false, onlyHideIfNear = false) {
       if (toggleIfVisible && root.visible) {
@@ -1437,11 +1275,9 @@
         const inFront = d > 0.05 ? root.position.clone().sub(hp).normalize().dot(flat) > 0.45 : true;
         if (d < 1.35 && inFront) { hide(); return; }
       }
-      board.minimized = false; orbGroup.visible = false; panelGroup.visible = true;
-      show(true);
+      board.minimized = false; orbGroup.visible = false; panelGroup.visible = true; show(true);
     }
 
-    // NEVER move while interacting or hovering — prevents 100% of UI shake!
     function followHeadLazy(dt) {
       if (!root.visible || board.followLock || cornerHoldByHand.size || twoHandBoardState.size) return;
       if (menuBlockedHands.size > 0 || board.hoveredMainId !== null || board.hoveredMiniId !== null) return;
@@ -1456,17 +1292,17 @@
       }
       if (!needsMove) return;
       const k = 1 - Math.exp(-clamp(dt, 0, 0.05) * 3.5);
-      root.position.lerp(followSlotPos, k);
-      root.quaternion.slerp(orientPanelToHead(followSlotPos), k);
+      root.position.lerp(followSlotPos, k); root.quaternion.slerp(orientPanelToHead(followSlotPos), k);
     }
 
     function setMiniOpen(miniId, open) {
       if (open) { if (UI_STATE.activeMini !== miniId) board.miniAnim = 0.05; UI_STATE.activeMini = miniId; }
       else if (UI_STATE.activeMini === miniId) UI_STATE.activeMini = null;
-      board.redraw(); syncPokeTargets(); refresh2DHUD();
+      board.redraw('both'); syncPokeTargets();
+      if (APP.xrMode === 'none') refresh2DHUD();
     }
     function toggleMiniToolbar(miniId) { setMiniOpen(miniId, UI_STATE.activeMini !== miniId); }
-    function closeAllMinis() { UI_STATE.activeMini = null; board.redraw(); syncPokeTargets(); refresh2DHUD(); }
+    function closeAllMinis() { UI_STATE.activeMini = null; board.redraw('both'); syncPokeTargets(); if (APP.xrMode === 'none') refresh2DHUD(); }
 
     function syncPokeTargets() {
       const set = APP.pokeTargets; if (!set) return;
@@ -1502,7 +1338,6 @@
       const sh = desktopRay.intersectObject(mainSurf.screenMesh, false);
       if (sh.length && sh[0].uv) for (const z of board.mainZones) if (sh[0].uv.x >= z.u0 && sh[0].uv.x <= z.u1 && sh[0].uv.y >= z.v0 && sh[0].uv.y <= z.v1) { triggerZone(z, null, sh[0].uv.x, false); return; }
     }
-
     function onDesktopMove(e) {
       if (!root.visible || !APP.camera) return;
       const rect = APP.renderer.domElement.getBoundingClientRect();
@@ -1511,7 +1346,7 @@
       if (desktopCornerDrag) { root.position.lerp(desktopRay.ray.origin.clone().addScaledVector(desktopRay.ray.direction, desktopCornerDrag.dist).add(desktopCornerDrag.offset), 0.75); return; }
       if (board.minimized) return;
       const ch = desktopRay.intersectObjects([cL.hitSphere, cR.hitSphere], false);
-      if (ch.length) { board.hoverCorner = ch[0].object === cL.hitSphere ? 'L' : 'R'; if (board.hoveredMainId !== null || board.hoveredMiniId !== null) { board.hoveredMainId = null; board.hoveredMiniId = null; board.redraw(); } return; }
+      if (ch.length) { board.hoverCorner = ch[0].object === cL.hitSphere ? 'L' : 'R'; if (board.hoveredMainId !== null || board.hoveredMiniId !== null) { board.hoveredMainId = null; board.hoveredMiniId = null; board.redraw('both'); } return; }
       board.hoverCorner = null;
       let nextMain = null, nextMini = null;
       if (miniDrawerGroup.visible) {
@@ -1522,22 +1357,21 @@
         const sh = desktopRay.intersectObject(mainSurf.screenMesh, false);
         if (sh.length && sh[0].uv) for (const z of board.mainZones) if (sh[0].uv.x >= z.u0 && sh[0].uv.x <= z.u1 && sh[0].uv.y >= z.v0 && sh[0].uv.y <= z.v1) { nextMain = z.id; break; }
       }
-      if (nextMain !== board.hoveredMainId || nextMini !== board.hoveredMiniId) { board.hoveredMainId = nextMain; board.hoveredMiniId = nextMini; board.redraw(); }
+      if (nextMain !== board.hoveredMainId) { board.hoveredMainId = nextMain; board.redraw('main'); }
+      if (nextMini !== board.hoveredMiniId) { board.hoveredMiniId = nextMini; board.redraw('mini'); }
     }
     function onDesktopUp() { desktopCornerDrag = null; }
     window.addEventListener('pointerdown', onDesktopDown, { capture: true });
     window.addEventListener('pointermove', onDesktopMove, { passive: true });
     window.addEventListener('pointerup', onDesktopUp, { passive: true });
 
-    // Edit Mode (Pointer-Raycast Selects Model!) / IK Mode / Anim Mode
     function stepStudioModes(dt, hands) {
       const lHand = hands.left, rHand = hands.right;
       const lRaw = lHand?.active ? getRawHandState('left', lHand) : { trig: false, grip: false, pinch: false };
       const rRaw = rHand?.active ? getRawHandState('right', rHand) : { trig: false, grip: false, pinch: false };
       const lTrig = !!(lHand?.active && !menuBlockedHands.has('left') && (lHand.isHand ? lRaw.pinch : lRaw.trig));
       const rTrig = !!(rHand?.active && !menuBlockedHands.has('right') && (rHand.isHand ? rRaw.pinch : rRaw.trig));
-      const lGrip = !!(lHand?.active && !lHand.isHand && lRaw.grip);
-      const rGrip = !!(rHand?.active && !rHand.isHand && rRaw.grip);
+      const lGrip = !!(lHand?.active && !lHand.isHand && lRaw.grip), rGrip = !!(rHand?.active && !rHand.isHand && rRaw.grip);
 
       for (const [hk, hand] of [['left', lHand], ['right', rHand]]) {
         const btns = hand?.gamepad?.buttons;
@@ -1551,16 +1385,12 @@
       let sel = getSelectedEntity();
       let blockLocomotion = cornerHoldByHand.size > 0;
 
-      // 1) EDIT MODE: Pointing at ANY model + pressing Trigger selects THAT model and moves/edits it!
       if (APP.modes?.getEditMode?.() && studioState.editMode) {
         if (lTrig && rTrig && lHand?.pos && rHand?.pos && sel?.group) {
           blockLocomotion = true;
-          const curDist = Math.max(0.04, lHand.pos.distanceTo(rHand.pos));
-          const curAngle = Math.atan2(-(rHand.pos.z - lHand.pos.z), rHand.pos.x - lHand.pos.x);
-          if (!editTwoHandActive) {
-            editTwoHandActive = true; editDragHand = null;
-            editStartDist = curDist; editStartScale = sel.group.scale.x; editStartAngle = curAngle; editStartRotY = sel.group.rotation.y;
-          } else {
+          const curDist = Math.max(0.04, lHand.pos.distanceTo(rHand.pos)), curAngle = Math.atan2(-(rHand.pos.z - lHand.pos.z), rHand.pos.x - lHand.pos.x);
+          if (!editTwoHandActive) { editTwoHandActive = true; editDragHand = null; editStartDist = curDist; editStartScale = sel.group.scale.x; editStartAngle = curAngle; editStartRotY = sel.group.rotation.y; }
+          else {
             sel.group.scale.setScalar(Math.max(0.02, editStartScale * (curDist / editStartDist)));
             let diff = curAngle - editStartAngle; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
             sel.group.rotation.y = editStartRotY + diff; APP.syncEntityToCannonBody?.(sel, true);
@@ -1571,53 +1401,40 @@
           for (const [hk, hand, trig, prev] of [['left', lHand, lTrig, prevCtrlState.left.trig], ['right', rHand, rTrig, prevCtrlState.right.trig]]) {
             if (!hand?.active) { if (editDragHand === hk) editDragHand = null; continue; }
             if (trig && !prev && !editDragHand && !menuBlockedHands.has(hk)) {
-              // Raycast to select whatever model the user is pointing at!
-              const hitTarget = APP.modes?.findTargetFromRay?.(hand.rayOrigin, hand.rayDir, true);
-              if (hitTarget?.item) { APP.modes.selectItem(hitTarget.item); sel = hitTarget.item.entity; studioState.selectedEntity = sel; }
+              const hitTarget = pickEditTargetFromRay(hand.rayOrigin, hand.rayDir);
+              if (hitTarget?.item) { APP.modes?.selectItem?.(hitTarget.item); sel = hitTarget.item.entity; studioState.selectedEntity = sel; }
               else if (hitTarget?.entity) { selectEntity(hitTarget.entity); sel = hitTarget.entity; }
-
               if (sel?.group) {
-                editDragHand = hk;
-                tmpBox.setFromObject(sel.group);
+                editDragHand = hk; tmpBox.setFromObject(sel.group);
                 const center = tmpBox.getCenter(tmpHit);
                 editDragDist = hitTarget ? clamp(hitTarget.distance, 0.35, 16.0) : clamp(hand.rayOrigin.distanceTo(center), 0.35, 16.0);
                 const rayPt = hand.rayOrigin.clone().addScaledVector(hand.rayDir, editDragDist);
-                editDragOffset.copy(sel.group.position).sub(rayPt);
-                smoothEditPos.copy(sel.group.position);
+                editDragOffset.copy(sel.group.position).sub(rayPt); smoothEditPos.copy(sel.group.position);
               }
             }
             if (!trig && editDragHand === hk) editDragHand = null;
           }
-
           if (editDragHand && sel?.group) {
-            blockLocomotion = true;
-            const hand = hands[editDragHand], ax = getHandAxes(hand);
+            blockLocomotion = true; const hand = hands[editDragHand], ax = getHandAxes(hand);
             if (Math.abs(ax.y) > 0) editDragDist = clamp(editDragDist - ax.y * 2.4 * dt, 0.35, 16.0);
             const targetPos = hand.rayOrigin.clone().addScaledVector(hand.rayDir, editDragDist).add(editDragOffset);
             smoothEditPos.lerp(targetPos, 1 - Math.exp(-16 * dt));
-            sel.group.position.copy(smoothEditPos);
-            APP.syncEntityToCannonBody?.(sel, true);
+            sel.group.position.copy(smoothEditPos); APP.syncEntityToCannonBody?.(sel, true);
             anchorGroup.visible = true; anchorGroup.position.copy(smoothEditPos);
-          } else {
-            anchorGroup.visible = false;
-          }
+          } else anchorGroup.visible = false;
 
           if (sel?.group) {
             for (const [hk, hand, grip] of [['left', lHand, lGrip], ['right', rHand, rGrip]]) {
               if (!hand?.active || !grip) continue;
-              blockLocomotion = true;
-              const ax = getHandAxes(hand);
+              blockLocomotion = true; const ax = getHandAxes(hand);
               if (ax.x !== 0) sel.group.rotation.y -= ax.x * 1.9 * dt;
               if (ax.y !== 0) sel.group.scale.setScalar(Math.max(0.02, sel.group.scale.x * (1 - ax.y * 1.3 * dt)));
               APP.syncEntityToCannonBody?.(sel, true);
             }
           }
         }
-      } else {
-        editTwoHandActive = false; editDragHand = null; anchorGroup.visible = false;
-      }
+      } else { editTwoHandActive = false; editDragHand = null; anchorGroup.visible = false; }
 
-      // 2) IK MODE
       if (studioState.ikMode && APP.ik && !studioState.editMode && !studioState.animMode) {
         for (const [hk, hand, trig, grip, prev] of [['left', lHand, lTrig, lGrip, prevCtrlState.left], ['right', rHand, rTrig, rGrip, prevCtrlState.right]]) {
           if (!hand?.active) { if (ikGrabHand === hk) { APP.ik.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null; } continue; }
@@ -1637,7 +1454,6 @@
         }
       } else if (ikGrabHand) { APP.ik?.endGrab?.(ikGrabHandle); ikGrabHand = null; ikGrabHandle = null; }
 
-      // 3) ANIM MODE
       if (studioState.animMode) {
         for (const [hk, hand, grip, prev] of [['left', lHand, lGrip, prevCtrlState.left.grip], ['right', rHand, rGrip, prevCtrlState.right.grip]]) {
           if (!hand?.active || hand.isHand) { animGripUsedStick[hk] = false; continue; }
@@ -1653,12 +1469,11 @@
       return blockLocomotion;
     }
 
+    const _rayTargets = [];
+    const _rayKinds = [];
+
     function updateInteraction(dt, elapsed) {
-      HOLO_UNIFORMS.uTime.value = elapsed;
       const hands = APP.hands || {};
-      const blockLocomotion = stepStudioModes(dt, hands);
-      stepJoystickLocomotionAndGrabPush(dt, blockLocomotion);
-      releaseStuckGrabs(false);
       menuBlockedHands.clear();
 
       if (root.visible) {
@@ -1702,6 +1517,14 @@
           twoHandBoardState.delete(board); const h = holds[0];
           root.position.lerp(h.localOffPos.clone().applyQuaternion(h.curQuat).add(h.curAnchorPos), 0.72);
           root.quaternion.slerp(h.curQuat.clone().multiply(h.localOffQuat), 0.72); board.hoverCorner = h.corner;
+        }
+
+        _rayTargets.length = 0; _rayKinds.length = 0;
+        if (board.minimized) { _rayTargets.push(orbMesh); _rayKinds.push('orb'); }
+        else {
+          _rayTargets.push(cL.hitSphere, cR.hitSphere); _rayKinds.push('cL', 'cR');
+          if (miniDrawerGroup.visible) { _rayTargets.push(miniSurf.screenMesh); _rayKinds.push('mini'); }
+          _rayTargets.push(mainSurf.screenMesh); _rayKinds.push('main');
         }
 
         let nextMainHov = null, nextMiniHov = null;
@@ -1761,24 +1584,22 @@
 
           if (hand.rayOrigin && hand.rayDir) {
             tmpDir.copy(hand.rayDir).normalize(); raycaster.set(hand.rayOrigin, tmpDir);
-            const rayTargets = board.minimized ? [{ kind: 'orb', obj: orbMesh }]
-              : [{ kind: 'cL', obj: cL.hitSphere }, { kind: 'cR', obj: cR.hitSphere }, ...(miniDrawerGroup.visible ? [{ kind: 'mini', obj: miniSurf.screenMesh }] : []), { kind: 'main', obj: mainSurf.screenMesh }];
-            const hits = raycaster.intersectObjects(rayTargets.map((t) => t.obj), false);
+            const hits = raycaster.intersectObjects(_rayTargets, false);
             if (hits.length && hits[0].distance < 4.5) {
-              const hit = hits[0], match = rayTargets.find((t) => t.obj === hit.object);
-              if (match) {
+              const hit = hits[0], tIdx = _rayTargets.indexOf(hit.object), kind = tIdx >= 0 ? _rayKinds[tIdx] : null;
+              if (kind) {
                 menuBlockedHands.add(hk);
-                if (match.kind === 'orb') { if (raw.justTrig || raw.justPinch) board.setMinimized(false); }
-                else if (match.kind === 'cL' || match.kind === 'cR') {
-                  const cCode = match.kind === 'cL' ? 'L' : 'R'; board.hoverCorner = cCode;
+                if (kind === 'orb') { if (raw.justTrig || raw.justPinch) board.setMinimized(false); }
+                else if (kind === 'cL' || kind === 'cR') {
+                  const cCode = kind === 'cL' ? 'L' : 'R'; board.hoverCorner = cCode;
                   if (raw.justTrig || raw.justGrip || raw.justPinch) {
                     if (hand.heldEntity) { try { APP.releaseEntity?.(hand); } catch (_) {} }
                     const invQ = (hand.quat || new THREE.Quaternion()).clone().invert(); board.followLock = true;
                     cornerHoldByHand.set(hk, { corner: cCode, isRay: true, rayDist: hit.distance, localOffPos: root.position.clone().sub(hit.point).applyQuaternion(invQ), localOffQuat: invQ.multiply(root.quaternion) });
                     try { hand.gamepad?.hapticActuators?.[0]?.pulse(0.42, 30); } catch (_) {}
                   }
-                } else if ((match.kind === 'main' || match.kind === 'mini') && hit.uv) {
-                  const isMini = match.kind === 'mini', sf = isMini ? miniSurf : mainSurf, zones = isMini ? board.miniZones : board.mainZones;
+                } else if ((kind === 'main' || kind === 'mini') && hit.uv) {
+                  const isMini = kind === 'mini', sf = isMini ? miniSurf : mainSurf, zones = isMini ? board.miniZones : board.mainZones;
                   tmpLocal.copy(hit.point); sf.screenMesh.worldToLocal(tmpLocal);
                   sf.cursorRing.visible = true; sf.cursorRing.position.set(tmpLocal.x, tmpLocal.y, 0.008); sf.cursorRing.scale.setScalar(1.0);
                   for (const z of zones) {
@@ -1797,13 +1618,15 @@
 
         cL.mat.emissiveIntensity = (board.hoverCorner === 'L' || board.hoverCorner === 'BOTH') ? 2.2 : 0.72;
         cR.mat.emissiveIntensity = (board.hoverCorner === 'R' || board.hoverCorner === 'BOTH') ? 2.2 : 0.72;
-        if (nextMainHov !== board.hoveredMainId || nextMiniHov !== board.hoveredMiniId) {
-          board.hoveredMainId = nextMainHov; board.hoveredMiniId = nextMiniHov; board.redraw();
-        }
+        if (nextMainHov !== board.hoveredMainId) { board.hoveredMainId = nextMainHov; board.redraw('main'); }
+        if (nextMiniHov !== board.hoveredMiniId) { board.hoveredMiniId = nextMiniHov; board.redraw('mini'); }
         if (!holds.length) followHeadLazy(dt);
-        board.flushRedraw();
+        board.flushRedraw(false);
       }
 
+      const blockLocomotion = stepStudioModes(dt, hands);
+      stepJoystickLocomotionAndGrabPush(dt, blockLocomotion);
+      releaseStuckGrabs(false);
       vrDraw.update((hk) => menuBlockedHands.has(hk), dt, elapsed);
     }
 
@@ -1822,12 +1645,12 @@
       show, hide, toggle, summonInFrontOfUser,
       minimize: () => board.setMinimized(true), expand: () => board.setMinimized(false),
       isVisible: () => root.visible, setMiniOpen, toggleMiniToolbar, closeAllMinis,
-      redraw: () => board.redraw(), update: updateInteraction, dispose
+      redraw: () => board.redraw('both'), update: updateInteraction, dispose
     };
   })();
 
   // ====================================================================
-  // 7. UNIFIED KID-FRIENDLY 2D TOYBOX HUD
+  // 7. UNIFIED KID-FRIENDLY 2D TOYBOX HUD (WITH AUTO-PIN QUICK STRIP)
   // ====================================================================
   let hudContainer = null, miniDockEl = null, mainCardEl = null, cmdInput = null;
 
@@ -1856,8 +1679,9 @@
       '  <button type="button" class="toy-btn bad" id="tb-clear-btn">🗑️ مسح</button>',
       '</div>',
       '<div class="toy-tabs" id="tb-mini-strip"></div>',
+      '<div class="toy-pin-strip" id="tb-pin-strip" style="display:none;"></div>',
       '<div class="toy-row">',
-      '  <input id="tb-cmd-input" type="text" style="flex:1;min-width:180px;border-radius:15px;padding:9px 13px;font-size:13.5px;" placeholder="اكتب هنا أي شيء تريده (مثال: ارسم، اصنع كرة، افتح بوابة)..." />',
+      '  <input id="tb-cmd-input" type="text" style="flex:1;min-width:180px;border-radius:15px;padding:9px 13px;font-size:13.5px;" placeholder="اكتب هنا أي شيء تريده (مثال: touches, ارسم، اصنع كرة، افتح بوابة)..." />',
       '  <button type="button" class="toy-btn on" id="tb-send-btn">🚀 أرسل</button>',
       '</div>'
     ].join('');
@@ -1880,16 +1704,35 @@
 
   function renderMiniStrip2D() {
     if (!mainCardEl) return;
-    const strip = mainCardEl.querySelector('#tb-mini-strip'); if (!strip) return;
-    strip.innerHTML = '';
-    for (const def of MINI_DEFS) {
-      const tab = document.createElement('button'); tab.type = 'button';
-      const isActive = UI_STATE.activeMini === def.id;
-      tab.className = 'toy-tab' + (isActive ? ' active' : '');
-      if (isActive) { tab.style.background = def.accent; tab.style.borderColor = '#ffffff'; }
-      tab.textContent = (isActive ? '▲ ' : '') + def.label;
-      tab.onclick = () => vrMenu.toggleMiniToolbar(def.id);
-      strip.appendChild(tab);
+    const strip = mainCardEl.querySelector('#tb-mini-strip');
+    if (strip) {
+      strip.innerHTML = '';
+      for (const def of MINI_DEFS) {
+        const tab = document.createElement('button'); tab.type = 'button';
+        const isActive = UI_STATE.activeMini === def.id;
+        tab.className = 'toy-tab' + (isActive ? ' active' : '');
+        if (isActive) { tab.style.background = def.accent; tab.style.borderColor = '#ffffff'; }
+        tab.textContent = (isActive ? '▲ ' : '') + def.label;
+        tab.onclick = () => vrMenu.toggleMiniToolbar(def.id);
+        strip.appendChild(tab);
+      }
+    }
+    // Auto-Pin Quick Strip on 2D HUD so Touches & future @pin tools appear directly!
+    const pinStrip = mainCardEl.querySelector('#tb-pin-strip');
+    if (pinStrip) {
+      const pins = getPinnedList();
+      if (!pins.length) { pinStrip.style.display = 'none'; pinStrip.innerHTML = ''; }
+      else {
+        pinStrip.style.display = 'flex';
+        pinStrip.innerHTML = '';
+        for (const ab of pins) {
+          const b = document.createElement('button'); b.type = 'button';
+          b.className = 'toy-btn warn'; b.style.padding = '5px 12px'; b.style.fontSize = '12.5px';
+          b.textContent = '✨ ' + (ab.pinLabel || ab.label || ab.id);
+          b.onclick = () => APP.runAbility?.(ab, ab.samplePhrase || ab.pinLabel || ab.id);
+          pinStrip.appendChild(b);
+        }
+      }
     }
   }
 
@@ -1984,13 +1827,17 @@
         mk2DBtn('🎯 أمامي', false, false, () => snapEntityToCenter(sel))
       );
     } else if (id === 'optics') {
-      const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true, env = vis ? vis.getEnvironment() : 'default';
+      const vis = APP.visual, realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : false, env = vis ? vis.getEnvironment() : 'default';
+      const shSrc = vis?.tune?.shadowSource === 'spot' ? 'كشاف' : 'شمس', animL = !!vis?.tune?.animateLights, laserOn = APP.isLaserVisible ? APP.isLaserVisible() : true;
       grid.append(
-        mk2DBtn('✨ إضاءة حقيقية: ' + (realOn ? 'نعم' : 'لا'), realOn, false, () => vis?.toggleRealism?.()),
-        mk2DBtn('💨 تأثير السرعة: ' + (UI_STATE.motionBlurOn ? 'نعم' : 'لا'), UI_STATE.motionBlurOn, false, () => { UI_STATE.motionBlurOn = !UI_STATE.motionBlurOn; vis?.setXRMotionBlur?.(UI_STATE.motionBlurOn); }),
-        mk2DBtn('📷 تركيز الكاميرا: ' + (UI_STATE.dofOn ? 'نعم' : 'لا'), UI_STATE.dofOn, false, () => { UI_STATE.dofOn = !UI_STATE.dofOn; vis?.setXRDOF?.(UI_STATE.dofOn); }),
-        mk2DBtn('☁️ السحب', vis?.isSmokeCloudsEnabled ? vis.isSmokeCloudsEnabled() : UI_STATE.smokeOn, false, () => { UI_STATE.smokeOn = !UI_STATE.smokeOn; vis?.setSmokeClouds?.(UI_STATE.smokeOn); }),
-        mk2DBtn('🔄 غيّر الجو (' + env + ')', env !== 'default', false, () => vis?.cycleEnvironment?.())
+        mk2DBtn('✨ إضاءة وظلال: ' + (realOn ? 'ON' : 'OFF'), realOn, false, () => vis?.toggleRealism?.()),
+        mk2DBtn('🔦 الليزر: ' + (laserOn ? 'ON' : 'OFF'), laserOn, false, () => APP.setLaserVisible?.(!laserOn)),
+        mk2DBtn('☀️ الظل: ' + shSrc, realOn, false, () => vis?.setShadowSource?.(shSrc === 'شمس' ? 'spot' : 'directional')),
+        mk2DBtn('💫 تحريك الأضواء: ' + (animL ? 'ON' : 'OFF'), animL, false, () => vis?.setAnimateLights?.(!animL)),
+        mk2DBtn('🌐 غرفتي الحقيقية', env === 'default', false, () => vis?.setEnvironment?.('default')),
+        mk2DBtn('🟩 عالم الأرقام', env === 'matrix_black', false, () => vis?.setEnvironment?.('matrix_black')),
+        mk2DBtn('⬜ غرفة بيضاء', env === 'training', false, () => vis?.setEnvironment?.('training')),
+        mk2DBtn('✨ Touches', true, false, () => APP.runAbility?.('final_touches_toggle', 'open touches'), true)
       );
     } else if (id === 'pins') {
       const pins = getPinnedList();
@@ -2003,18 +1850,19 @@
   function refresh2DHUD() { renderMiniStrip2D(); renderActiveMiniDrawer2D(); applyLegacyDockState(); }
 
   function syncState() {
-    if (!mainCardEl) return;
-    const w = typeof APP.instWeight === 'number' ? APP.instWeight : 50;
-    const slider = mainCardEl.querySelector('#tb-ai-slider'), readout = mainCardEl.querySelector('#tb-slider-readout');
-    if (slider) slider.value = String(w);
-    if (readout) readout.textContent = w <= 15 ? '🧠 خيال حر' : (w >= 85 ? '📋 أوامر محددة' : '⚖️ متوازن');
-    const langSel = mainCardEl.querySelector('#tb-lang-sel'); if (langSel) langSel.value = APP.lang || 'en-US';
-    const micBtn = mainCardEl.querySelector('#tb-mic-btn'); micBtn.textContent = APP.micActive ? '🎤 المايك شغّال' : '🎤 مايك'; micBtn.classList.toggle('on', !!APP.micActive);
-    const botBtn = mainCardEl.querySelector('#tb-bot-btn'), botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
-    botBtn.textContent = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 10)}` : (`🤖 ${APP.bot?.name || 'أطلس'}` + (botOn ? ' شغّال' : ''));
-    botBtn.classList.toggle('on', botOn || !!studioState.aiBrainEntity);
-    const vrBtn = mainCardEl.querySelector('#tb-vr-btn'); if (vrBtn) vrBtn.classList.toggle('on', vrMenu.isVisible());
-    refresh2DHUD();
+    if (APP.xrMode === 'none' && mainCardEl) {
+      const w = typeof APP.instWeight === 'number' ? APP.instWeight : 50;
+      const slider = mainCardEl.querySelector('#tb-ai-slider'), readout = mainCardEl.querySelector('#tb-slider-readout');
+      if (slider) slider.value = String(w);
+      if (readout) readout.textContent = w <= 15 ? '🧠 خيال حر' : (w >= 85 ? '📋 أوامر محددة' : '⚖️ متوازن');
+      const langSel = mainCardEl.querySelector('#tb-lang-sel'); if (langSel) langSel.value = APP.lang || 'en-US';
+      const micBtn = mainCardEl.querySelector('#tb-mic-btn'); micBtn.textContent = APP.micActive ? '🎤 المايك شغّال' : '🎤 مايك'; micBtn.classList.toggle('on', !!APP.micActive);
+      const botBtn = mainCardEl.querySelector('#tb-bot-btn'), botOn = APP.bot ? !!APP.bot.isEnabled?.() : true;
+      botBtn.textContent = studioState.aiBrainEntity ? `🧠 ${studioState.aiBrainEntity.name.slice(0, 10)}` : (`🤖 ${APP.bot?.name || 'أطلس'}` + (botOn ? ' شغّال' : ''));
+      botBtn.classList.toggle('on', botOn || !!studioState.aiBrainEntity);
+      const vrBtn = mainCardEl.querySelector('#tb-vr-btn'); if (vrBtn) vrBtn.classList.toggle('on', vrMenu.isVisible());
+      refresh2DHUD();
+    }
     if (vrMenu.isVisible()) vrMenu.redraw();
   }
 
@@ -2186,7 +2034,7 @@
       });
     }
     const sel = mount.querySelector('#gh-file-sel'), prev = sel.value;
-    const files = Array.from(new Set([...Object.keys(APP.modules || {}), 'ai_models.txt', 'visual.txt', 'toolbar.txt', 'hands.txt', 'bot.txt', 'ik.txt', 'motion.txt', 'brain.txt', 'personality.txt', 'training_memory.txt', 'instruction1.txt', 'instruction4.txt']));
+    const files = Array.from(new Set([...Object.keys(APP.modules || {}), 'ai_models.txt', 'visual.txt', 'toolbar.txt', 'hands.txt', 'bot.txt', 'ik.txt', 'motion.txt', 'brain.txt', 'personality.txt', 'training_memory.txt', 'instruction1.txt', 'instruction2.txt', 'instruction3.txt', 'instruction4.txt']));
     sel.innerHTML = ''; for (const f of files) { const opt = document.createElement('option'); opt.value = f; opt.textContent = f; sel.appendChild(opt); }
     if (prev && files.includes(prev)) sel.value = prev; else if (files.includes('toolbar.txt')) sel.value = 'toolbar.txt';
     mount.querySelector('#gh-code-ta').value = APP.modules?.[sel.value] || '';
@@ -2210,6 +2058,7 @@
     APP.on?.('instWeight:changed', syncState), APP.on?.('mic:changed', syncState),
     APP.on?.('drawing:gravity_changed', syncState), APP.on?.('bot:state_changed', syncState),
     APP.on?.('visual:env_changed', syncState), APP.on?.('ai:changed', syncState),
+    APP.on?.('laser:changed', syncState),
     APP.on?.('xr:mode_switched', syncState),
     APP.on?.('xr:start', () => { ensureXRRig(); vrMenu.hide(); })
   ].filter(Boolean);
@@ -2240,4 +2089,3 @@
   });
 })();
 @end
-
