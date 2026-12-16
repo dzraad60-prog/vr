@@ -1,13 +1,13 @@
 
 # ======================================================================
-# visual.txt — Clean Real-Time PBR Lighting, Native Spark Splat Lights,
-#              Dynamic Colour Reflections, Realism FX & Mini Toolbar
+# visual.txt — Fast Real-Time PBR Lighting, Optimized Spark Splat Lights,
+#              Dynamic Colour Reflections, Realism FX & Control Panel
 # ======================================================================
 
 @ability: visual_world_fx
 @autorun
-@desc: Clean realistic lighting (كشاف Spot default & Sun), unified GLB/SPZ/VSplat dynamic colorful light reflections, shadows, light bleed, grain, blur, and Mini Panel Toolbar.
-@match: dynamic light | visual panel | lighting panel | fx panel | blur | light bleed | grain | environment | passthrough | matrix mode | matrix black | training environment | training mode | تدريب | construct mode | construct gray | default room | 360 | glb scene | splat | ply | spz | sog | vsplat | scene | realism | photorealism | smoke | clouds | mist | fog | bleed | glow | light edges | rim light | light rays | light shafts | god rays | shadows | point light | spot light | directional light | كشاف | شمس | animate lights | metallic | roughness | الواقعية | بيئة ماتريكس | الغرفة البيضاء | الواقع المعزز
+@desc: Clean realistic lighting (كشاف Spot default & Sun), unified fast GLB/SPZ/VSplat dynamic colorful light reflections, shadows, light bleed, grain, blur, and visible Mini Panel Toolbar.
+@match: dynamic light | visual panel | lighting panel | fx panel | blur | light bleed | grain | environment | passthrough | matrix mode | matrix black | training environment | training mode | تدريب | construct mode | construct gray | default room | 360 | glb scene | splat | ply | spz | sog | vsplat | scene | realism | photorealism | smoke | clouds | mist | fog | bleed | glow | light edges | rim light | light rays | light shafts | god rays | shadows | point light | spot light | directional light | كشاف | شمس | animate lights | تحريك الاضواء | تحريك الأضواء | اضواء | metallic | roughness | الواقعية | بيئة ماتريكس | الغرفة البيضاء | الواقع المعزز
 @code:
 (async function () {
   const APP = window.APP || (window.APP = {});
@@ -64,22 +64,25 @@
 
   const TUNE = {
     floorOffset: -0.02,
-    edge: 0.0, bleed: 0.45, grain: 0.28, blur: 0.0,
+    edge: 0.0, bleed: 0.45, grain: 0.25, blur: 0.0,
     shafts: false, shadows: true, shadowDepth: 0.72, smokeDensity: 0.0,
-    shadowSource: 'spot', // 'spot' (كشاف - default) | 'directional' (شمس)
-    animateLights: false, lightHandlesVisible: false
+    shadowSource: 'spot', // 'spot' (كشاف default) | 'directional' (شمس)
+    animateLights: true, lightHandlesVisible: false
   };
 
   const FX = {
-    uiOpen: false,
-    colorPreset: 'campfire', // 'campfire' | 'colorful' | 'aurora' | 'sunset' | 'cyber' | 'studio'
-    lightIntensity: 0.75,
+    uiOpen: APP.xrMode === 'none',
+    uiCollapsed: false,
+    colorPreset: 'campfire',
+    lightIntensity: 0.78,
     dynamicDensity: 0.85,
     dynamicSpeed: 0.85,
     hueShift: 0.0,
     saturation: 1.0,
     dynamicsOn: true
   };
+
+  let uiGrp = null, splatDirty = true, shadowDirty = true;
 
   // ====================================================================
   // 0. LAZY SPARK EXTENSIONS
@@ -92,7 +95,7 @@
   }
 
   // ====================================================================
-  // 1. PROCEDURAL TEXTURES (Subtle Surface Micro-Detail + Contact Shadow)
+  // 1. PROCEDURAL TEXTURES
   // ====================================================================
   function createSurfaceDetailTexture() {
     const size = 256, c = document.createElement('canvas'); c.width = size; c.height = size;
@@ -130,7 +133,7 @@
 
   const detailTex = createSurfaceDetailTexture(), contactShadowTex = createContactShadowTexture();
 
-  // Three virtual dynamic colorful lights (invisible sources — only reflections & shadows on models!)
+  // Virtual dynamic colorful lights (no visible bulbs/cones/floor spots)
   const LN = 3;
   const lp = [0, 1, 2].map(() => new THREE.Vector3()), lc = [0, 1, 2].map(() => new THREE.Color(0, 0, 0));
   const la = [0, 1, 2].map(() => new THREE.Vector3());
@@ -155,7 +158,6 @@
     }
   `;
 
-  // Shared lighting uniforms synchronized across GLB, SPZ, VSplat, and Stage
   const fxEnv = {
     uSky: { value: new THREE.Color(0x8fb4e8) },
     uGround: { value: new THREE.Color(0x4a3a30) },
@@ -178,7 +180,7 @@
   function disposeSplats(root) { root?.traverse?.((n) => { if (n.isSplatMesh) { litSplats.delete(n); try { n.dispose?.(); } catch (_) {} } }); }
 
   // ====================================================================
-  // SPLAT / VSPLAT LIGHTING (Preserves SPZ Surface + Extends to VSplat)
+  // FAST & REALISTIC SPLAT / VSPLAT LIGHTING (Zero UpdateVersion Spam)
   // ====================================================================
   const litSplats = new Set();
   let splatModifier = null, splatU = null;
@@ -194,13 +196,13 @@
         sky: d.dynoVec3(fxEnv.uSky.value), grd: d.dynoVec3(fxEnv.uGround.value)
       };
       for (let i = 0; i < 3; i++) { splatU['p' + i] = d.dynoVec3(lp[i]); splatU['a' + i] = d.dynoVec3(la[i]); splatU['c' + i] = d.dynoVec3(lc[i]); }
-      for (let i = 0; i < 4; i++) splatU['o' + i] = d.dynoVec4(occ[i]);
+      for (let i = 0; i < 2; i++) splatU['o' + i] = d.dynoVec4(occ[i]);
     }
     const types = { gsplat: d.Gsplat, on: 'float', amb: 'float', dens: 'float', bleed: 'float', shad: 'float', cam: 'vec3', rc: 'vec3', sky: 'vec3', grd: 'vec3' };
     for (let i = 0; i < 3; i++) types['p' + i] = types['a' + i] = types['c' + i] = 'vec3';
-    for (let i = 0; i < 4; i++) types['o' + i] = 'vec4';
+    for (let i = 0; i < 2; i++) types['o' + i] = 'vec4';
 
-    const mod = new d.Dyno({
+    return new d.Dyno({
       inTypes: types, outTypes: { gsplat: d.Gsplat },
       globals: () => [d.unindent(SPOT_GLSL)],
       statements: ({ inputs: i, outputs: o }) => d.unindentLines(`
@@ -215,29 +217,26 @@
           float lo = min(sc.x, min(sc.y, sc.z)), hi = max(sc.x, max(sc.y, sc.z));
           float mid = sc.x + sc.y + sc.z - lo - hi;
           float flatness = clamp(1.0 - lo / max(mid, 0.000001), 0.0, 1.0);
-          float surfMix = max(flatness, 0.38);
-          float ndv = clamp(dot(n, V), 0.0, 1.0);
-          float fres = pow(1.0 - ndv, 3.2) * (0.34 + 0.66 * flatness);
-          vec3 R = reflect(-V, n);
-          vec3 envRefl = mix(${i.grd}, ${i.sky}, smoothstep(-0.35, 0.55, R.y));
-          vec3 sum = vec3(0.0), add = vec3(0.0);
+          float surfMix = max(flatness, 0.36);
+          float invNdv = 1.0 - clamp(dot(n, V), 0.0, 1.0);
+          float fres = invNdv * invNdv * invNdv * (0.35 + 0.65 * flatness);
+          vec3 hemi = mix(${i.grd}, ${i.sky}, clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+          vec3 sum = hemi * 0.14, add = vec3(0.0);
           ${[0, 1, 2].map((k) => `{
             vec3 L = normalize(${i['p' + k]} - wp);
             vec3 H = normalize(L + V);
             float nl = dot(n, L);
-            float wrap = clamp((nl + 0.15 + ${i.bleed} * 0.45) / (1.15 + ${i.bleed} * 0.45), 0.0, 1.0);
-            float spec = pow(max(dot(n, H), 0.0), 26.0) * 0.55 * surfMix;
+            float wrap = clamp((nl + 0.16 + ${i.bleed} * 0.45) / (1.16 + ${i.bleed} * 0.45), 0.0, 1.0);
+            float nh = max(dot(n, H), 0.0); float nh2 = nh * nh; float nh4 = nh2 * nh2; float spec = nh4 * nh4 * 0.48 * surfMix;
             float sp = nxSpot(wp, ${i['p' + k]}, ${i['a' + k]}) * (0.65 + 0.45 * ${i.dens});
-            float vis = ${[0, 1, 2, 3].map((j) => `nxVis(wp, ${i['p' + k]}, ${i['o' + j]}, ${i.shad})`).join(' * ')};
-            sum += ${i['c' + k]} * sp * vis * mix(0.65, wrap, surfMix) * 1.45;
-            add += ${i['c' + k]} * sp * vis * (spec + fres * (0.35 + ${i.bleed} * 0.85));
+            float vis = nxVis(wp, ${i['p' + k]}, ${i.o0}, ${i.shad}) * nxVis(wp, ${i['p' + k]}, ${i.o1}, ${i.shad});
+            sum += ${i['c' + k]} * sp * vis * mix(0.62, wrap, surfMix) * 1.45;
+            add += ${i['c' + k]} * sp * vis * (spec + fres * (0.34 + ${i.bleed} * 0.85));
           }`).join('\n')}
-          vec3 rimGlow = (envRefl * fres * 0.36 + ${i.rc} * pow(fres, 2.0) * (0.22 + ${i.bleed} * 0.45)) * (0.55 + 0.45 * ${i.dens});
-          ${o.gsplat}.rgba.rgb = base * (${i.amb} + sum) + add + rimGlow;
+          ${o.gsplat}.rgba.rgb = base * (${i.amb} + sum) + add + ${i.rc} * fres * (0.20 + ${i.bleed} * 0.38);
         }
       `)
     });
-    return mod;
   }
 
   function getSplatModifier() {
@@ -259,13 +258,12 @@
       if (n.isInitialized === false) {
         if (!n.userData._nxrWaitInit && n.initialized?.then) {
           n.userData._nxrWaitInit = true;
-          n.initialized.then(() => attachSplats()).catch(() => {});
+          n.initialized.then(() => { splatDirty = true; attachSplats(); }).catch(() => {});
         }
         continue;
       }
       try {
         if (n.worldModifier && n.worldModifier !== baseMod) {
-          // Chain existing modifier (e.g., vsplat animation/streaming modifier) into our lighting block!
           const prevMod = n.worldModifier;
           n.userData._nxrOrigWorldMod = prevMod;
           const litBlock = buildSplatLightingBlock();
@@ -280,6 +278,7 @@
         n.userData._nxrLitSplat = true;
         n.updateGenerator();
         litSplats.add(n);
+        splatDirty = true;
       } catch (e) {
         diag.lastError = 'SplatLight: ' + e.message;
       }
@@ -302,7 +301,7 @@
   }
 
   // ====================================================================
-  // 2. INVISIBLE REAL-TIME SHADOW RIG (كشاف Spot Default + Sun Fallback)
+  // 2. INVISIBLE REAL-TIME SHADOW RIG (كشاف Spot Default + Sun)
   // ====================================================================
   const dynLightGroup = new THREE.Group(); dynLightGroup.name = 'APP_DYNAMIC_LIGHTS_RIG'; dynLightGroup.visible = true; dynLightGroup.userData.skipRealism = true; scene.add(dynLightGroup);
 
@@ -315,7 +314,7 @@
   function syncSplatLightEdits() {}
 
   // ====================================================================
-  // 3. SOFT REAL-TIME SHADOWS (كشاف Spot Default, Throttled)
+  // 3. SOFT REAL-TIME SHADOWS (كشاف Spot Default, Fast 512px)
   // ====================================================================
   let lastShadowSig = '', shadowFrame = 0;
   const sunDir = new THREE.Vector3().copy(origCoreLights.dirPos).normalize();
@@ -323,14 +322,14 @@
   function configureShadowLight(light, on) {
     if (!light?.shadow) return;
     light.castShadow = on; if (!on) return;
-    const sz = isMobileLike ? 512 : 1024;
+    const sz = 512;
     if (light.shadow.mapSize.width !== sz) { light.shadow.mapSize.set(sz, sz); light.shadow.map?.dispose(); light.shadow.map = null; }
     const cam = light.shadow.camera;
     if (light.isDirectionalLight) { cam.left = -4.5; cam.right = 4.5; cam.top = 4.5; cam.bottom = -4.5; cam.near = 0.25; cam.far = 18; }
     else { cam.near = 0.25; cam.far = Math.max(6, light.distance); }
     light.shadow.bias = -0.00045;
-    light.shadow.normalBias = 0.022;
-    light.shadow.radius = 3.5 + TUNE.blur * 3.0;
+    light.shadow.normalBias = 0.024;
+    light.shadow.radius = 3.2 + TUNE.blur * 2.8;
     light.shadow.intensity = THREE.MathUtils.clamp(TUNE.shadowDepth, 0.0, 1.0);
     cam.updateProjectionMatrix();
   }
@@ -352,9 +351,14 @@
       configureShadowLight(dynSpotLight, useSpot);
       configureShadowLight(coreDir, !useSpot);
       lastShadowSig = sig;
+      shadowDirty = true;
     }
     renderer.shadowMap.autoUpdate = false;
-    if (++shadowFrame % (quality ? 6 : (inXR || isMobileLike) ? 3 : 2) === 0) renderer.shadowMap.needsUpdate = true;
+    const interval = quality ? 18 : (inXR || isMobileLike) ? 10 : 6;
+    if (shadowDirty || (++shadowFrame % interval === 0)) {
+      shadowDirty = false;
+      renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   // ====================================================================
@@ -431,13 +435,13 @@
     const rt = buildProceduralEnvPMREM(key);
     if (rt) {
       scene.environment = rt.texture;
-      if ('environmentIntensity' in scene) scene.environmentIntensity = key === 'matrix_black' ? 0.22 : (key === 'training' ? 0.32 : 0.26);
+      if ('environmentIntensity' in scene) scene.environmentIntensity = key === 'matrix_black' ? 0.22 : (key === 'training' ? 0.32 : 0.28);
       diag.iblActive = true; diag.iblSource = key;
     }
   }
 
   // ====================================================================
-  // 5. SKY DOME & CRISP STAGE FLOORS
+  // 5. SKY DOME & STAGE FLOORS
   // ====================================================================
   function createMatrixGlyphAtlas() {
     const size = 512, cells = 8, cell = size / cells;
@@ -619,7 +623,7 @@
       : (coreDir ? coreDir.position.clone().normalize() : envField.brightDir);
     const bx = lDir.x / Math.max(0.35, lDir.y), bz = lDir.z / Math.max(0.35, lDir.y);
     let used = 0;
-    for (let i = 0; i < APP.entities.length && used < 20; i++) {
+    for (let i = 0; i < APP.entities.length && used < 16; i++) {
       const ent = APP.entities[i];
       if (!ent || !ent.meta || !ent.group || !ent.group.visible || !ent.group.parent || ent.isStroke || ent.category === 'scene' || ent.category === 'world_fx') continue;
       if (!ent.meta._shadowFootprint) {
@@ -694,7 +698,7 @@
   function isProtectedHierarchy(obj) {
     let cur = obj;
     while (cur) {
-      if (cur === envGroup || cur === matrixAtmoGroup || cur === genGroup || cur === contactShadowGroup || cur === splatEnvContainer || cur === dynLightGroup || cur === wow || cur === uiGrp || cur.name === 'NXR_FINAL_TOUCHES_ROOT') return true;
+      if (cur === envGroup || cur === matrixAtmoGroup || cur === genGroup || cur === contactShadowGroup || cur === splatEnvContainer || cur === dynLightGroup || cur === wow || (uiGrp && cur === uiGrp) || cur.name === 'NXR_FINAL_TOUCHES_ROOT') return true;
       if (cur.userData && cur.userData.skipRealism) return true;
       if ((APP.SplatMesh && cur instanceof APP.SplatMesh) || (APP.SparkRenderer && cur instanceof APP.SparkRenderer) || cur.isSplatMesh || cur.isSparkRenderer) return true;
       cur = cur.parent;
@@ -714,7 +718,6 @@
     const ptsMat = !!mat.isPointsMaterial;
     const uniforms = { uDissolve: { value: 0 }, uDissolveMode: { value: 0 }, uMinY: { value: 0 }, uMaxY: { value: 1 }, uTime: { value: 0 } };
 
-    // Keep original compile callback so cloning for dissolve never double-patches GLSL!
     const baseCompile = mat.userData._nxrBaseCompile !== undefined ? mat.userData._nxrBaseCompile : mat.onBeforeCompile;
     const baseKey = mat.userData._nxrBaseKey !== undefined ? mat.userData._nxrBaseKey : mat.customProgramCacheKey;
     mat.userData._nxrBaseCompile = baseCompile;
@@ -722,7 +725,7 @@
 
     const keyStr = typeof baseKey === 'function' ? baseKey.call(mat) : '';
     const kindTag = std ? 's' : (litMesh ? 'l' : (ptsMat ? 'p' : 'b'));
-    mat.customProgramCacheKey = () => keyStr + '|nxr_fx5_' + (dissolve ? 'd' : 'r') + kindTag;
+    mat.customProgramCacheKey = () => keyStr + '|nxr_fx6_' + (dissolve ? 'd' : 'r') + kindTag;
 
     mat.onBeforeCompile = function (shader, r) {
       if (typeof baseCompile === 'function') baseCompile.call(mat, shader, r);
@@ -738,26 +741,25 @@
           vec3 V = normalize(vViewPosition);
           vec3 wp = cameraPosition + inverseTransformDirection(-vViewPosition, viewMatrix) * length(vViewPosition);
           float ndv = clamp(dot(N, V), 0.0, 1.0);
-          float fres = pow(1.0 - ndv, 3.2);
+          float fres = 0.04 + 0.96 * pow(1.0 - ndv, 3.8);
           float roughV = ${roughExpr};
           float metalV = ${metalExpr};
           vec3 R = inverseTransformDirection(reflect(-V, N), viewMatrix);
           vec3 refl = mix(uGround, uSky, smoothstep(-0.35, 0.55, R.y));
           outgoingLight *= uAmb;
-          outgoingLight += uRim * (refl * (fres * 0.36 + (1.0 - roughV) * 0.05) + uRimCol * pow(fres, 2.0) * (0.22 + uBleed * 0.45)) * (0.55 + 0.45 * uDensity);
+          outgoingLight += uRim * (refl * (fres * 0.34 + (1.0 - roughV) * 0.05) + uRimCol * pow(1.0 - ndv, 3.0) * (0.20 + uBleed * 0.40)) * (0.55 + 0.45 * uDensity);
           vec3 diffTint = diffuseColor.rgb * (1.0 - metalV);
           vec3 specTint = mix(vec3(0.22), diffuseColor.rgb, metalV);
-          float specPow = mix(48.0, 12.0, roughV);
+          float specPow = mix(46.0, 12.0, roughV);
           for(int i=0; i<3; i++){
             vec3 L = normalize((viewMatrix * vec4(uLP[i], 1.0)).xyz + vViewPosition);
             vec3 H = normalize(L + V);
             float nl = dot(N, L);
-            float wrap = clamp((nl + 0.15 + uBleed * 0.45) / (1.15 + uBleed * 0.45), 0.0, 1.0);
+            float wrap = clamp((nl + 0.16 + uBleed * 0.45) / (1.16 + uBleed * 0.45), 0.0, 1.0);
             float spec = pow(max(dot(N, H), 0.0), specPow) * (0.25 + (1.0 - roughV) * 0.75);
             float sp = nxSpot(wp, uLP[i], uLA[i]) * (0.65 + 0.45 * uDensity);
-            float vis = 1.0;
-            for(int j=0; j<4; j++) vis *= nxVis(wp, uLP[i], uOcc[j], uShadowStr);
-            vec3 bleedEdge = uLC[i] * fres * (0.35 + uBleed * 0.85);
+            float vis = nxVis(wp, uLP[i], uOcc[0], uShadowStr) * nxVis(wp, uLP[i], uOcc[1], uShadowStr);
+            vec3 bleedEdge = uLC[i] * pow(1.0 - ndv, 3.0) * (0.34 + uBleed * 0.85);
             outgoingLight += uLC[i] * sp * vis * (diffTint * wrap * 1.45 + specTint * spec * 1.15 + bleedEdge);
           }
         }\n`;
@@ -768,12 +770,10 @@
         head += 'varying vec3 vNxrWPos;\n';
         body += `{
           vec3 wp = vNxrWPos;
-          vec3 V = normalize(cameraPosition - wp);
           outgoingLight *= uAmb;
           for(int i=0; i<3; i++){
             float sp = nxSpot(wp, uLP[i], uLA[i]) * (0.65 + 0.45 * uDensity);
-            float vis = 1.0;
-            for(int j=0; j<4; j++) vis *= nxVis(wp, uLP[i], uOcc[j], uShadowStr);
+            float vis = nxVis(wp, uLP[i], uOcc[0], uShadowStr) * nxVis(wp, uLP[i], uOcc[1], uShadowStr);
             outgoingLight += diffuseColor.rgb * uLC[i] * sp * vis * (1.0 + uBleed * 0.35);
           }
         }\n`;
@@ -831,7 +831,11 @@
 
   function restoreUnlit() { unlitOrig.forEach((m, o) => { o.material = m; }); unlitOrig.clear(); }
 
-  function scanAndPatchSceneMaterials() {
+  let lastSceneCountSig = '';
+  function scanAndPatchSceneMaterials(force = false) {
+    const sig = `${(APP.entities || []).length}_${scene.children.length}_${glbEnvContainer.children.length}_${splatEnvContainer.children.length}`;
+    if (!force && sig === lastSceneCountSig) { attachSplats(); return; }
+    lastSceneCountSig = sig;
     for (const ent of APP.entities || []) if (ent?.group) patchHierarchyMaterials(ent.group, ent);
     patchHierarchyMaterials(glbEnvContainer, { category: 'env_glb' });
     patchHierarchyMaterials(splatEnvContainer, { category: 'env_glb' });
@@ -896,8 +900,7 @@
     grp.position.copy(opts.position || (APP.getSpawnPosition ? APP.getSpawnPosition(1.35, true) : new THREE.Vector3(0, 0, -1.35)));
     if (APP.registerEntity) {
       const ent = APP.registerEntity(grp, { name: String(nameOrUrl).split('/').pop(), category: res.isSplat ? 'gaussian_splat' : 'asset_ply', grabbable: true, physics: { gravity: false, enabled: false } });
-      patchHierarchyMaterials(grp, ent);
-      attachSplats();
+      patchHierarchyMaterials(grp, ent); attachSplats();
       APP.emit?.('entity:created', ent); return { ok: true, entity: ent };
     }
     scene.add(grp); materializeObject(grp); patchHierarchyMaterials(grp, null); attachSplats(); return { ok: true, group: grp };
@@ -1185,7 +1188,7 @@
   }
 
   // ====================================================================
-  // 10. HUD BUTTONS + DESKTOP 2D FLOATING PANEL + WEBXR 3D MINI PANEL
+  // 10. HUD BUTTONS + VISIBLE DRAGGABLE 2D CONTROL PANEL + WEBXR 3D PANEL
   // ====================================================================
   let realismBtn = null, envBtn = null, envMenu = null, panel2D = null;
   function updateEnvPickerUI() { if (envBtn) { envBtn.style.display = 'flex'; envBtn.style.pointerEvents = 'auto'; envBtn.textContent = 'Env: ' + (currentEnv.length > 18 ? currentEnv.slice(0, 17) + '…' : currentEnv); } }
@@ -1223,10 +1226,10 @@
     updateEnvPickerUI(); if (!realismBtn) return;
     realismBtn.style.display = 'flex'; realismBtn.style.pointerEvents = 'auto'; realismBtn.setAttribute('aria-pressed', realismEnabled ? 'true' : 'false');
     if (realismEnabled) {
-      realismBtn.style.borderColor = 'rgba(0, 230, 130, 0.65)'; realismBtn.style.background = 'rgba(6, 20, 15, 0.80)'; realismBtn.style.color = '#d1fae5';
+      realismBtn.style.borderColor = 'rgba(0, 230, 130, 0.65)'; realismBtn.style.background = 'rgba(6, 20, 15, 0.85)'; realismBtn.style.color = '#d1fae5';
       realismBtn.innerHTML = '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#00e682;box-shadow:0 0 8px #00e682;"></span><span>Realism + Shadows: ON</span>';
     } else {
-      realismBtn.style.borderColor = 'rgba(148, 163, 184, 0.45)'; realismBtn.style.background = 'rgba(15, 23, 42, 0.72)'; realismBtn.style.color = '#cbd5e1';
+      realismBtn.style.borderColor = 'rgba(148, 163, 184, 0.45)'; realismBtn.style.background = 'rgba(15, 23, 42, 0.78)'; realismBtn.style.color = '#cbd5e1';
       realismBtn.innerHTML = '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#64748b;"></span><span>Realism + Shadows: OFF</span>';
     }
   }
@@ -1234,13 +1237,13 @@
     ['wxr-realism-toggle-btn', 'wxr-env-picker-btn', 'wxr-env-picker-menu', 'wxr-visual-fx-panel'].forEach((id) => { const el = document.getElementById(id); if (el?.parentNode) el.parentNode.removeChild(el); });
     if (!document.body) return;
     const eBtn = document.createElement('button'); eBtn.id = 'wxr-env-picker-btn'; eBtn.type = 'button';
-    Object.assign(eBtn.style, { position: 'fixed', bottom: '56px', right: '16px', zIndex: '9999', display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', borderRadius: '999px', border: '1px solid rgba(56, 189, 248, 0.55)', background: 'rgba(10, 18, 30, 0.82)', color: '#e0f2fe', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
+    Object.assign(eBtn.style, { position: 'fixed', bottom: '56px', right: '16px', zIndex: '2147483647', display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', borderRadius: '999px', border: '1px solid rgba(56, 189, 248, 0.55)', background: 'rgba(10, 18, 30, 0.85)', color: '#e0f2fe', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
     const menu = document.createElement('div'); menu.id = 'wxr-env-picker-menu';
-    Object.assign(menu.style, { position: 'fixed', bottom: '94px', right: '16px', zIndex: '10000', display: 'none', flexDirection: 'column', gap: '2px', minWidth: '250px', maxHeight: '380px', overflowY: 'auto', padding: '8px', borderRadius: '12px', border: '1px solid rgba(56, 189, 248, 0.45)', background: 'rgba(8, 15, 26, 0.94)', fontFamily: 'system-ui, sans-serif' });
+    Object.assign(menu.style, { position: 'fixed', bottom: '134px', right: '16px', zIndex: '2147483647', display: 'none', flexDirection: 'column', gap: '2px', minWidth: '250px', maxHeight: '380px', overflowY: 'auto', padding: '8px', borderRadius: '12px', border: '1px solid rgba(56, 189, 248, 0.45)', background: 'rgba(8, 15, 26, 0.96)', fontFamily: 'system-ui, sans-serif' });
     eBtn.addEventListener('click', async (e) => { e.stopPropagation(); if (menu.style.display === 'flex') { menu.style.display = 'none'; return; } await scanExtendedRepoAssets(); populateEnvMenu(); menu.style.display = 'flex'; });
     document.body.appendChild(menu); document.body.appendChild(eBtn); envBtn = eBtn; envMenu = menu;
     const btn = document.createElement('button'); btn.id = 'wxr-realism-toggle-btn'; btn.type = 'button';
-    Object.assign(btn.style, { position: 'fixed', bottom: '16px', right: '16px', zIndex: '2147483647', display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 13px', borderRadius: '999px', border: '1px solid rgba(148, 163, 184, 0.45)', background: 'rgba(15, 23, 42, 0.72)', color: '#cbd5e1', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
+    Object.assign(btn.style, { position: 'fixed', bottom: '16px', right: '16px', zIndex: '2147483647', display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 13px', borderRadius: '999px', border: '1px solid rgba(148, 163, 184, 0.45)', background: 'rgba(15, 23, 42, 0.80)', color: '#cbd5e1', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
     btn.addEventListener('click', (e) => { e.stopPropagation(); toggleRealism(); });
     document.body.appendChild(btn); realismBtn = btn; updateRealismButtonUI();
   }
@@ -1257,40 +1260,48 @@
   function applyOpticalBlurCSS() {
     if (!renderer?.domElement) return;
     const inXR = APP.xrMode !== 'none' || Boolean(renderer?.xr?.isPresenting);
-    const px = (!inXR && realismEnabled && TUNE.blur > 0.01) ? (TUNE.blur * 3.2).toFixed(2) : '0';
+    const px = (!inXR && realismEnabled && TUNE.blur > 0.01) ? (TUNE.blur * 3.0).toFixed(2) : '0';
     renderer.domElement.style.filter = Number(px) > 0 ? `blur(${px}px)` : '';
   }
 
   function resetFXSettings() {
     FX.colorPreset = 'campfire';
-    FX.lightIntensity = 0.75;
+    FX.lightIntensity = 0.78;
     FX.dynamicDensity = 0.85;
     FX.dynamicSpeed = 0.85;
     FX.hueShift = 0.0;
     FX.saturation = 1.0;
     FX.dynamicsOn = true;
+    TUNE.animateLights = true;
     TUNE.shadows = true;
     TUNE.shadowDepth = 0.72;
     TUNE.shadowSource = 'spot';
     TUNE.bleed = 0.45;
-    TUNE.grain = 0.28;
+    TUNE.grain = 0.25;
     TUNE.blur = 0.0;
     grainOn = true;
     dynamicOn = true;
-    lastShadowSig = '';
+    lastShadowSig = ''; shadowDirty = true; splatDirty = true;
     syncLightingForEnv();
     applyOpticalBlurCSS();
     refreshAllUI();
   }
 
+  let panelPos = { left: 16, top: 68 };
   function ensure2DPanel() {
     if (panel2D) return panel2D;
     panel2D = document.createElement('div');
     panel2D.id = 'wxr-visual-fx-panel';
-    panel2D.style.cssText = 'position:fixed;bottom:136px;right:16px;width:348px;max-height:calc(100vh - 160px);overflow-y:auto;z-index:10001;display:none;flex-direction:column;gap:8px;padding:12px;border-radius:16px;background:rgba(8,14,26,0.94);border:1.5px solid rgba(245,158,11,0.72);color:#e2e8f0;font-family:system-ui,sans-serif;box-shadow:0 14px 38px rgba(0,0,0,0.62);';
+    panel2D.style.cssText = `position:fixed;top:${panelPos.top}px;left:${panelPos.left}px;width:292px;max-height:calc(100vh - 96px);overflow-y:auto;z-index:2147483646;display:none;flex-direction:column;gap:7px;padding:10px;border-radius:14px;background:rgba(8,14,26,0.92);backdrop-filter:blur(10px);border:1.5px solid rgba(245,158,11,0.75);color:#e2e8f0;font-family:system-ui,sans-serif;box-shadow:0 12px 34px rgba(0,0,0,0.62);user-select:none;`;
     document.body.appendChild(panel2D);
     return panel2D;
   }
+
+  const mkStyleBtn = (label, active, accent = '#f59e0b') => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+    b.style.cssText = `display:inline-flex;align-items:center;justify-content:center;padding:5px 8px;border-radius:8px;border:1px solid ${active ? accent : 'rgba(148,163,184,0.32)'};background:${active ? 'rgba(245,158,11,0.22)' : 'rgba(15,23,42,0.78)'};color:${active ? '#fffbeb' : '#cbd5e1'};font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;`;
+    return b;
+  };
 
   function render2DPanel() {
     const el = ensure2DPanel();
@@ -1298,52 +1309,63 @@
     el.style.display = 'flex';
     el.innerHTML = '';
 
+    // Draggable header
     const hdr = document.createElement('div');
-    hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,0.12);padding-bottom:6px;';
-    hdr.innerHTML = '<strong style="color:#fbbf24;font-size:13.5px;">✦ Visual Light & FX Studio</strong>';
-    const hdrBtns = document.createElement('div'); hdrBtns.style.cssText = 'display:flex;gap:5px;';
-    const rstB = document.createElement('button'); rstB.className = 'btn icon-btn'; rstB.textContent = 'Reset'; rstB.onclick = () => resetFXSettings();
-    const clsB = document.createElement('button'); clsB.className = 'btn icon-btn'; clsB.textContent = '✕'; clsB.onclick = () => toggleUI(false);
-    hdrBtns.append(rstB, clsB); hdr.appendChild(hdrBtns); el.appendChild(hdr);
+    hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,0.12);padding-bottom:6px;cursor:move;';
+    hdr.innerHTML = '<strong style="color:#fbbf24;font-size:12.5px;letter-spacing:0.2px;">✦ Visual Light & FX</strong>';
+    hdr.onpointerdown = (ev) => {
+      if (ev.target.tagName === 'BUTTON') return;
+      const sx = ev.clientX - panelPos.left, sy = ev.clientY - panelPos.top;
+      const mv = (e2) => {
+        panelPos.left = Math.max(6, Math.min(window.innerWidth - 300, e2.clientX - sx));
+        panelPos.top = Math.max(6, Math.min(window.innerHeight - 60, e2.clientY - sy));
+        el.style.left = panelPos.left + 'px'; el.style.top = panelPos.top + 'px';
+      };
+      const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    };
+
+    const hdrBtns = document.createElement('div'); hdrBtns.style.cssText = 'display:flex;gap:4px;';
+    const colB = mkStyleBtn(FX.uiCollapsed ? '▾' : '—', false); colB.onclick = () => { FX.uiCollapsed = !FX.uiCollapsed; render2DPanel(); };
+    const rstB = mkStyleBtn('Reset', false); rstB.onclick = () => resetFXSettings();
+    const clsB = mkStyleBtn('✕', false, '#fb7185'); clsB.onclick = () => toggleUI(false);
+    hdrBtns.append(colB, rstB, clsB); hdr.appendChild(hdrBtns); el.appendChild(hdr);
+    if (FX.uiCollapsed) return;
 
     // Quick toggles
     const tRow = document.createElement('div'); tRow.style.cssText = 'display:grid;grid-template-columns:repeat(2,1fr);gap:5px;';
-    const mkTog = (lbl, act, fn) => {
-      const b = document.createElement('button');
-      b.className = 'btn icon-btn' + (act ? ' active' : '');
-      b.style.cssText = 'justify-content:center;font-size:11.5px;padding:6px;';
-      b.textContent = lbl;
-      b.onclick = () => { fn(); refreshAllUI(); };
-      tRow.appendChild(b);
-    };
-    mkTog(`Dynamics: ${FX.dynamicsOn ? 'ON' : 'OFF'}`, FX.dynamicsOn, () => { FX.dynamicsOn = !FX.dynamicsOn; setDynamicLights(FX.dynamicsOn); });
-    mkTog(`Shadows: ${TUNE.shadows ? 'ON' : 'OFF'}`, TUNE.shadows, () => { TUNE.shadows = !TUNE.shadows; lastShadowSig = ''; syncFloorVisibility(1.0); });
-    mkTog(`Source: ${TUNE.shadowSource === 'spot' ? '🔦 كشاف (Spot)' : '☀️ شمس (Sun)'}`, TUNE.shadowSource === 'spot', () => { TUNE.shadowSource = TUNE.shadowSource === 'spot' ? 'directional' : 'spot'; lastShadowSig = ''; syncLightingForEnv(); });
-    mkTog(`Grain: ${grainOn ? 'ON' : 'OFF'}`, grainOn, () => { grainOn = !grainOn; });
+    const bDyn = mkStyleBtn(`تحريك / Dynamics: ${FX.dynamicsOn ? 'ON' : 'OFF'}`, FX.dynamicsOn);
+    bDyn.onclick = () => { APP.visual.setAnimateLights(!FX.dynamicsOn); };
+    const bShd = mkStyleBtn(`Shadows: ${TUNE.shadows ? 'ON' : 'OFF'}`, TUNE.shadows);
+    bShd.onclick = () => { TUNE.shadows = !TUNE.shadows; lastShadowSig = ''; shadowDirty = true; splatDirty = true; syncFloorVisibility(1.0); refreshAllUI(); };
+    const bSrc = mkStyleBtn(TUNE.shadowSource === 'spot' ? '🔦 كشاف (Spot)' : '☀️ شمس (Sun)', TUNE.shadowSource === 'spot', '#38bdf8');
+    bSrc.onclick = () => { TUNE.shadowSource = TUNE.shadowSource === 'spot' ? 'directional' : 'spot'; lastShadowSig = ''; shadowDirty = true; syncLightingForEnv(); refreshAllUI(); };
+    const bGrn = mkStyleBtn(`Grain: ${grainOn ? 'ON' : 'OFF'}`, grainOn);
+    bGrn.onclick = () => { grainOn = !grainOn; refreshAllUI(); };
+    tRow.append(bDyn, bShd, bSrc, bGrn);
     el.appendChild(tRow);
 
     // Color Presets
-    const cBox = document.createElement('div'); cBox.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;padding:6px;border-radius:10px;background:rgba(255,255,255,0.04);';
+    const cBox = document.createElement('div'); cBox.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:5px;border-radius:9px;background:rgba(255,255,255,0.04);';
     COLOR_PRESETS.forEach(([id, lbl]) => {
-      const b = document.createElement('button');
-      b.className = 'btn icon-btn' + (FX.colorPreset === id ? ' active-amber' : '');
-      b.style.cssText = 'font-size:11px;padding:4px 8px;';
-      b.textContent = lbl;
-      b.onclick = () => { FX.colorPreset = id; if (!dynamicOn) setDynamicLights(true); refreshAllUI(); };
+      const b = mkStyleBtn(lbl, FX.colorPreset === id);
+      b.style.fontSize = '10.5px'; b.style.padding = '4px';
+      b.onclick = () => { FX.colorPreset = id; if (!dynamicOn) setDynamicLights(true); splatDirty = true; refreshAllUI(); };
       cBox.appendChild(b);
     });
     el.appendChild(cBox);
 
     // Sliders
-    const sBox = document.createElement('div'); sBox.style.cssText = 'display:flex;flex-direction:column;gap:7px;padding:8px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(56,189,248,0.22);';
+    const sBox = document.createElement('div'); sBox.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding:7px;border-radius:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(56,189,248,0.22);';
     const addS = (label, val, min, max, step, fmt, fn) => {
       const wrap = document.createElement('label');
-      wrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:#cbd5e1;';
+      wrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;font-size:11px;color:#cbd5e1;';
       const top = document.createElement('div'); top.style.cssText = 'display:flex;justify-content:space-between;';
       const vEl = document.createElement('span'); vEl.style.color = '#fbbf24'; vEl.textContent = fmt(val);
       top.innerHTML = `<span>${label}</span>`; top.appendChild(vEl);
       const inp = document.createElement('input'); inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step; inp.value = val;
-      inp.oninput = () => { const v = parseFloat(inp.value); fn(v); vEl.textContent = fmt(v); };
+      inp.style.cssText = 'width:100%;accent-color:#f59e0b;cursor:pointer;height:14px;margin:0;';
+      inp.oninput = () => { const v = parseFloat(inp.value); fn(v); vEl.textContent = fmt(v); splatDirty = true; };
       wrap.append(top, inp); sBox.appendChild(wrap);
     };
 
@@ -1352,15 +1374,15 @@
     addS('Dynamics Motion / Flicker', FX.dynamicSpeed, 0.0, 2.5, 0.05, v => `${v.toFixed(2)}x`, v => { FX.dynamicSpeed = v; });
     addS('Color Hue Shift', FX.hueShift, 0.0, 1.0, 0.01, v => `${Math.round(v * 360)}°`, v => { FX.hueShift = v; });
     addS('Color Richness (Sat)', FX.saturation, 0.0, 1.5, 0.02, v => `${Math.round(v * 100)}%`, v => { FX.saturation = v; });
-    addS('Shadow Depth', TUNE.shadowDepth, 0.0, 1.0, 0.02, v => `${Math.round(v * 100)}%`, v => { TUNE.shadowDepth = v; lastShadowSig = ''; });
+    addS('Shadow Depth', TUNE.shadowDepth, 0.0, 1.0, 0.02, v => `${Math.round(v * 100)}%`, v => { TUNE.shadowDepth = v; lastShadowSig = ''; shadowDirty = true; });
     addS('Light Bleed', TUNE.bleed, 0.0, 1.5, 0.02, v => `${Math.round(v * 100)}%`, v => { TUNE.bleed = v; });
     addS('Film Grain', TUNE.grain, 0.0, 1.0, 0.02, v => `${Math.round(v * 100)}%`, v => { TUNE.grain = v; });
-    addS('Optical Blur', TUNE.blur, 0.0, 1.0, 0.02, v => `${Math.round(v * 100)}%`, v => { TUNE.blur = v; lastShadowSig = ''; applyOpticalBlurCSS(); });
+    addS('Optical Blur', TUNE.blur, 0.0, 1.0, 0.02, v => `${Math.round(v * 100)}%`, v => { TUNE.blur = v; lastShadowSig = ''; shadowDirty = true; applyOpticalBlurCSS(); });
     el.appendChild(sBox);
   }
 
   // WebXR 3D Mini Panel Toolbar (renderOrder: 980)
-  const uiGrp = new THREE.Group(); uiGrp.visible = false; uiGrp.userData.skipRealism = true; scene.add(uiGrp);
+  uiGrp = new THREE.Group(); uiGrp.visible = false; uiGrp.userData.skipRealism = true; scene.add(uiGrp);
   const UI_W = 0.62, UI_H = 0.46, CW = 860, CH = 640;
   const ucv = document.createElement('canvas'); ucv.width = CW; ucv.height = CH;
   const uctx = ucv.getContext('2d'), utex = new THREE.CanvasTexture(ucv);
@@ -1401,28 +1423,25 @@
     addBtn3D('rst_fx', 630, 14, 140, 38, 'Reset FX', false, () => resetFXSettings(), '#38bdf8');
     addBtn3D('close_ui', 780, 14, 56, 38, '✕', false, () => toggleUI(false), '#fb7185');
 
-    // Quick toggles
-    addBtn3D('tg_dyn', 24, 66, 192, 42, `Dynamics: ${FX.dynamicsOn ? 'ON' : 'OFF'}`, FX.dynamicsOn, () => { FX.dynamicsOn = !FX.dynamicsOn; setDynamicLights(FX.dynamicsOn); refreshAllUI(); });
-    addBtn3D('tg_shd', 226, 66, 192, 42, `Shadows: ${TUNE.shadows ? 'ON' : 'OFF'}`, TUNE.shadows, () => { TUNE.shadows = !TUNE.shadows; lastShadowSig = ''; syncFloorVisibility(1.0); refreshAllUI(); });
-    addBtn3D('tg_src', 428, 66, 204, 42, TUNE.shadowSource === 'spot' ? '🔦 كشاف (Spot)' : '☀️ شمس (Sun)', TUNE.shadowSource === 'spot', () => { TUNE.shadowSource = TUNE.shadowSource === 'spot' ? 'directional' : 'spot'; lastShadowSig = ''; syncLightingForEnv(); refreshAllUI(); });
+    addBtn3D('tg_dyn', 24, 66, 192, 42, `Dynamics: ${FX.dynamicsOn ? 'ON' : 'OFF'}`, FX.dynamicsOn, () => { APP.visual.setAnimateLights(!FX.dynamicsOn); });
+    addBtn3D('tg_shd', 226, 66, 192, 42, `Shadows: ${TUNE.shadows ? 'ON' : 'OFF'}`, TUNE.shadows, () => { TUNE.shadows = !TUNE.shadows; lastShadowSig = ''; shadowDirty = true; splatDirty = true; syncFloorVisibility(1.0); refreshAllUI(); });
+    addBtn3D('tg_src', 428, 66, 204, 42, TUNE.shadowSource === 'spot' ? '🔦 كشاف (Spot)' : '☀️ شمس (Sun)', TUNE.shadowSource === 'spot', () => { TUNE.shadowSource = TUNE.shadowSource === 'spot' ? 'directional' : 'spot'; lastShadowSig = ''; shadowDirty = true; syncLightingForEnv(); refreshAllUI(); });
     addBtn3D('tg_grn', 642, 66, 194, 42, `Grain: ${grainOn ? 'ON' : 'OFF'}`, grainOn, () => { grainOn = !grainOn; refreshAllUI(); });
 
-    // Color Presets
     COLOR_PRESETS.forEach(([id, lbl], i) => {
-      addBtn3D('cp_' + id, 24 + i * 136, 120, 128, 40, lbl, FX.colorPreset === id, () => { FX.colorPreset = id; if (!dynamicOn) setDynamicLights(true); refreshAllUI(); });
+      addBtn3D('cp_' + id, 24 + i * 136, 120, 128, 40, lbl, FX.colorPreset === id, () => { FX.colorPreset = id; if (!dynamicOn) setDynamicLights(true); splatDirty = true; refreshAllUI(); });
     });
 
-    // 2-column Sliders
     const lx = 24, rx = 444, sw = 392;
-    addSlider3D('s_int',  lx, 178, sw, 56, 'Light Intensity', FX.lightIntensity, 0.0, 2.0, v => `${Math.round(v * 100)}%`, v => { FX.lightIntensity = v; });
-    addSlider3D('s_dens', rx, 178, sw, 56, 'Dynamic Density', FX.dynamicDensity, 0.0, 2.0, v => `${Math.round(v * 100)}%`, v => { FX.dynamicDensity = v; });
+    addSlider3D('s_int',  lx, 178, sw, 56, 'Light Intensity', FX.lightIntensity, 0.0, 2.0, v => `${Math.round(v * 100)}%`, v => { FX.lightIntensity = v; splatDirty = true; });
+    addSlider3D('s_dens', rx, 178, sw, 56, 'Dynamic Density', FX.dynamicDensity, 0.0, 2.0, v => `${Math.round(v * 100)}%`, v => { FX.dynamicDensity = v; splatDirty = true; });
     addSlider3D('s_spd',  lx, 246, sw, 56, 'Dynamics Speed', FX.dynamicSpeed, 0.0, 2.5, v => `${v.toFixed(2)}x`, v => { FX.dynamicSpeed = v; });
-    addSlider3D('s_shd',  rx, 246, sw, 56, 'Shadow Depth', TUNE.shadowDepth, 0.0, 1.0, v => `${Math.round(v * 100)}%`, v => { TUNE.shadowDepth = v; lastShadowSig = ''; });
-    addSlider3D('s_hue',  lx, 314, sw, 56, 'Color Hue Shift', FX.hueShift, 0.0, 1.0, v => `${Math.round(v * 360)}°`, v => { FX.hueShift = v; });
-    addSlider3D('s_sat',  rx, 314, sw, 56, 'Color Richness', FX.saturation, 0.0, 1.5, v => `${Math.round(v * 100)}%`, v => { FX.saturation = v; });
-    addSlider3D('s_bld',  lx, 382, sw, 56, 'Light Bleed', TUNE.bleed, 0.0, 1.5, v => `${Math.round(v * 100)}%`, v => { TUNE.bleed = v; });
+    addSlider3D('s_shd',  rx, 246, sw, 56, 'Shadow Depth', TUNE.shadowDepth, 0.0, 1.0, v => `${Math.round(v * 100)}%`, v => { TUNE.shadowDepth = v; lastShadowSig = ''; shadowDirty = true; splatDirty = true; });
+    addSlider3D('s_hue',  lx, 314, sw, 56, 'Color Hue Shift', FX.hueShift, 0.0, 1.0, v => `${Math.round(v * 360)}°`, v => { FX.hueShift = v; splatDirty = true; });
+    addSlider3D('s_sat',  rx, 314, sw, 56, 'Color Richness', FX.saturation, 0.0, 1.5, v => `${Math.round(v * 100)}%`, v => { FX.saturation = v; splatDirty = true; });
+    addSlider3D('s_bld',  lx, 382, sw, 56, 'Light Bleed', TUNE.bleed, 0.0, 1.5, v => `${Math.round(v * 100)}%`, v => { TUNE.bleed = v; splatDirty = true; });
     addSlider3D('s_grn',  rx, 382, sw, 56, 'Film Grain', TUNE.grain, 0.0, 1.0, v => `${Math.round(v * 100)}%`, v => { TUNE.grain = v; });
-    addSlider3D('s_blr',  lx, 450, 812, 56, 'Optical Blur / Softness', TUNE.blur, 0.0, 1.0, v => `${Math.round(v * 100)}%`, v => { TUNE.blur = v; lastShadowSig = ''; applyOpticalBlurCSS(); });
+    addSlider3D('s_blr',  lx, 450, 812, 56, 'Optical Blur / Softness', TUNE.blur, 0.0, 1.0, v => `${Math.round(v * 100)}%`, v => { TUNE.blur = v; lastShadowSig = ''; shadowDirty = true; applyOpticalBlurCSS(); });
 
     addBtn3D('tg_real', 24, 530, 396, 46, `Realism + Shadows: ${realismEnabled ? 'ON' : 'OFF'}`, realismEnabled, () => { toggleRealism().then(() => refreshAllUI()); }, '#00e682');
     addBtn3D('tg_env', 436, 530, 400, 46, `Cycle Env (${currentEnv})`, false, () => { cycleEnvironment().then(() => refreshAllUI()); }, '#38bdf8');
@@ -1520,12 +1539,12 @@
 
     if (realismEnabled) {
       await ensureSparkExtensions();
-      fxEnv.uRim.value = 1; lastShadowSig = '';
-      if (renderer) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; }
-      scanAndPatchSceneMaterials();
-      syncSplatLightEdits();
+      fxEnv.uRim.value = 1; lastShadowSig = ''; shadowDirty = true; splatDirty = true;
+      if (renderer) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08; }
+      scanAndPatchSceneMaterials(true);
     } else {
       fxEnv.uRim.value = 0; fxEnv.uPtCol.value.setRGB(0, 0, 0); restoreUnlit();
+      splatDirty = true;
       if (renderer?.shadowMap) renderer.shadowMap.autoUpdate = true;
       configureShadowLight(dynSpotLight, false);
       configureShadowLight(coreDir, false);
@@ -1547,7 +1566,7 @@
   function setSmokeClouds(enabled) { smokeEnabled = Boolean(enabled); return smokeEnabled; }
 
   // ====================================================================
-  // 11. SLOW CINEMATIC DISSOLVE & MATERIALIZE VFX (GLB + SPLAT + ENV)
+  // 11. SLOW CINEMATIC DISSOLVE & MATERIALIZE VFX
   // ====================================================================
   const genGroup = new THREE.Group(); genGroup.name = 'APP_AI_GEN_HOLOGRAM'; genGroup.visible = false; scene.add(genGroup);
   const genOuterMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 1), new THREE.MeshBasicMaterial({ color: 0x00f0b4, wireframe: true, transparent: true, opacity: 0.42 }));
@@ -1678,8 +1697,7 @@
   function dissolveAndRemove(rootObj, onComplete) { dissolveObject(rootObj, { removeOnDone: false, onComplete }); }
 
   // ====================================================================
-  // 11b. REALISM LAYER: INVISIBLE CAMPFIRE-STYLE COLORFUL REFLECTIONS,
-  //      FILM GRAIN & OPTICAL BLEED/BLUR PASS
+  // 11b. REALISM LAYER (Zero Splat Lag, Smooth Campfire Reflections, Grain)
   // ====================================================================
   let grainOn = true, quality = 0, slowTime = 0, frameAvg = 0.016, dynBtn = null;
   const wow = new THREE.Group(); wow.name = 'APP_WOW_LAYER'; wow.userData.skipRealism = true; scene.add(wow);
@@ -1687,7 +1705,6 @@
   const anchor = new THREE.Vector3(), tmpAnchorTarget = new THREE.Vector3();
   function fxObject(obj, order) { obj.frustumCulled = false; obj.renderOrder = order; obj.visible = false; obj.userData.skipRealism = true; obj.raycast = () => {}; wow.add(obj); return obj; }
 
-  // Subtle photographic film grain + soft edge halation/blur vignette (NO glowing spots on scene!)
   const screen = fxObject(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms: wowU, transparent: true, depthWrite: false, depthTest: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -1697,13 +1714,11 @@
       'float gHash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
       'void main(){',
       '  float r2 = dot(vP, vP);',
-      '  float n = (gHash(gl_FragCoord.xy + fract(uT * 17.3) * 131.0) + gHash(gl_FragCoord.xy * 0.5 - fract(uT * 11.7) * 73.0)) * 0.5 - 0.5;',
+      '  float n = gHash(gl_FragCoord.xy + fract(uT * 19.3) * 131.0) - 0.5;',
       '  float gr = n * uGrain * 0.14;',
-      '  float vig = smoothstep(0.55, 2.05, r2) * (0.14 + uBlur * 0.24);',
-      '  float warmHaze = smoothstep(0.35, 1.85, r2) * uBleed * 0.018;',
-      '  vec3 addCol = vec3(max(gr, 0.0)) + vec3(1.0, 0.88, 0.76) * warmHaze;',
-      '  float darkA = clamp(vig + max(-gr, 0.0), 0.0, 0.55);',
-      '  gl_FragColor = vec4(addCol, darkA);',
+      '  float vig = smoothstep(0.60, 2.10, r2) * (0.12 + uBlur * 0.24);',
+      '  float warmHaze = smoothstep(0.35, 1.85, r2) * uBleed * 0.016;',
+      '  gl_FragColor = vec4(vec3(max(gr, 0.0)) + vec3(1.0, 0.88, 0.76) * warmHaze, clamp(vig + max(-gr, 0.0), 0.0, 0.52));',
       '}'
     ].join('\n')
   })), 10000);
@@ -1718,8 +1733,7 @@
   };
 
   let dynamicTime = 0, anchorReset = true;
-  function moveLights(dt, now, floorY) {
-    // Track foreground focal point gently
+  function moveLights(dt, floorY) {
     const hf = APP.headFwd || new THREE.Vector3(0, 0, -1);
     tmpAnchorTarget.copy(tmpCamPos).addScaledVector(hf, 1.45);
     tmpAnchorTarget.y = floorY;
@@ -1731,7 +1745,7 @@
     const t = dynamicTime;
     const preset = PRESET_HUES[FX.colorPreset] || PRESET_HUES.campfire;
     const isMovingHue = FX.colorPreset === 'colorful' || FX.colorPreset === 'aurora';
-    const baseStr = FX.lightIntensity * 0.46; // subtle, non-exaggerated reflection strength
+    const baseStr = FX.lightIntensity * 0.46;
 
     for (let i = 0; i < LN; i++) {
       const a = i * 2.094 + t * 0.45 + Math.sin(t * 0.6 + i) * 0.25;
@@ -1745,7 +1759,6 @@
       const p = preset[i];
       const hue = (p[0] + FX.hueShift + (isMovingHue ? t * 0.025 : 0.0)) % 1.0;
       const sat = THREE.MathUtils.clamp(p[1] * FX.saturation, 0.0, 1.0);
-      // Organic campfire-like pulse & flicker
       const flicker = spd > 0.01
         ? (0.78 + 0.14 * Math.sin(t * 6.8 + i * 2.1) + 0.08 * Math.cos(t * 13.4 + i * 4.3))
         : 1.0;
@@ -1756,7 +1769,6 @@
       lc[i].multiplyScalar(baseStr * flicker);
     }
 
-    // Keep invisible SpotLight (كشاف) synced smoothly for real-time shadows
     if (TUNE.shadowSource === 'spot') {
       dynSpotLight.position.set(
         anchor.x + Math.cos(t * 0.28 + 0.6) * 1.75,
@@ -1768,7 +1780,6 @@
     }
   }
 
-  // Objects that cast occlusion shadows onto nearby models (up to 4 nearest)
   const casterInfo = new WeakMap(), casterBox = new THREE.Box3();
   function updateCasters() {
     const list = [];
@@ -1788,13 +1799,13 @@
     occ.forEach((o, i) => { const e = list[i]; if (e) o.set(e.c.x, e.c.y, e.c.z, e.r); else o.set(0, 0, 0, 0); });
   }
 
-  // Floor reflections on Matrix & Training stage decks
   const ghosts = new Map(), ghostGroup = new THREE.Group(), mirrorM = new THREE.Matrix4();
   ghostGroup.userData.skipRealism = true; ghostGroup.matrixAutoUpdate = false; wow.add(ghostGroup);
   function ghostMaterial(m) {
     return new THREE.MeshBasicMaterial({ map: m.map || null, color: (m.color ? m.color.clone() : new THREE.Color(0xffffff)).multiplyScalar(0.55), alphaTest: m.alphaTest || (m.transparent ? 0.3 : 0), side: m.side });
   }
   function scanGhosts() {
+    if (!(realismEnabled && (matrixFloor.visible || trainingFloor.visible))) return;
     const seen = new Set();
     for (const e of APP.entities || []) {
       if (!e?.group?.parent || e.isStroke || ['world_fx', 'scene', 'gaussian_splat'].includes(e.category)) continue;
@@ -1830,14 +1841,14 @@
   let casterClock = 1, splatScan = 9, splatClock = 0;
   function wowUpdate(dt, now, floorY, inXR) {
     frameAvg += (Math.min(0.2, dt || 0.016) - frameAvg) * 0.05;
-    slowTime = frameAvg > (inXR ? 0.022 : 0.038) ? slowTime + dt : 0;
+    slowTime = frameAvg > (inXR ? 0.024 : 0.042) ? slowTime + dt : 0;
     if (slowTime > 3) quality = 1;
 
     wowU.uT.value = now;
     wowU.uGrain.value = (realismEnabled && grainOn && !quality) ? TUNE.grain : 0.0;
     wowU.uBleed.value = realismEnabled ? TUNE.bleed : 0.0;
     wowU.uBlur.value = realismEnabled ? TUNE.blur : 0.0;
-    screen.visible = realismEnabled && (wowU.uGrain.value > 0.01 || wowU.uBlur.value > 0.01 || wowU.uBleed.value > 0.01);
+    screen.visible = realismEnabled && !quality && (wowU.uGrain.value > 0.01 || wowU.uBlur.value > 0.01 || wowU.uBleed.value > 0.01);
 
     fxEnv.uDensity.value = FX.dynamicDensity;
     fxEnv.uBleed.value = TUNE.bleed;
@@ -1847,15 +1858,11 @@
       ? THREE.MathUtils.lerp(0.92, 0.56, THREE.MathUtils.clamp(FX.dynamicDensity * 0.5, 0, 1))
       : 1.0;
 
-    if (dynamicOn || realismEnabled) {
-      if (dynamicOn) moveLights(dt, now, floorY);
-      else lc.forEach((c) => c.setRGB(0, 0, 0));
-    } else {
-      lc.forEach((c) => c.setRGB(0, 0, 0));
-    }
+    if (dynamicOn) moveLights(dt, floorY);
+    else lc.forEach((c) => c.setRGB(0, 0, 0));
 
-    if ((casterClock += dt) > 0.08) { casterClock = 0; updateCasters(); }
-    if ((splatScan += dt) > 1.2) { splatScan = 0; attachSplats(); scanGhosts(); updateDynButton(); }
+    if ((casterClock += dt) > 0.12) { casterClock = 0; updateCasters(); }
+    if ((splatScan += dt) > 1.5) { splatScan = 0; attachSplats(); scanGhosts(); updateDynButton(); }
     updateGhosts(floorY);
 
     if (splatU) {
@@ -1866,23 +1873,35 @@
       splatU.bleed.value = TUNE.bleed;
       splatU.shad.value = fxEnv.uShadowStr.value;
       camW.copy(tmpCamPos);
-      const step = (!dynamicOn || !FX.dynamicsOn || FX.dynamicSpeed < 0.01) ? 0.20 : (frameAvg > 0.028 ? 0.055 : 0.032);
-      if ((splatClock += dt) >= step || changed) { splatClock = 0; for (const n of litSplats) n.updateVersion?.(); }
+
+      // Fast, glitch-free Splat update: never hammer LoD/large splats with updateVersion()!
+      const step = (!dynamicOn || !FX.dynamicsOn || FX.dynamicSpeed < 0.01 || quality) ? 9999 : (inXR || isMobileLike ? 0.14 : 0.08);
+      if (splatDirty || changed || (splatClock += dt) >= step) {
+        const forceAll = splatDirty || changed;
+        splatDirty = false;
+        splatClock = 0;
+        for (const n of litSplats) {
+          const isHugeOrLod = Boolean(n.lod || n.enableLod || (n.numSplats && n.numSplats > 180000));
+          if (forceAll || !isHugeOrLod) n.updateVersion?.();
+        }
+      }
     }
   }
 
   function updateDynButton() {
     if (!dynBtn) return;
-    dynBtn.textContent = (FX.uiOpen ? '▾ ' : '✦ ') + `Visual FX (${FX.colorPreset}) · splats ${litSplats.size}`;
-    dynBtn.title = diag.lastError || 'Open Visual Light & FX Mini Panel';
+    dynBtn.textContent = (FX.uiOpen ? '▾ ' : '🎛️ ') + `Visual FX (${FX.colorPreset}) · splats ${litSplats.size}`;
+    dynBtn.title = diag.lastError || 'Toggle Visual Light & FX Controls';
     dynBtn.style.color = FX.uiOpen ? '#fde68a' : (dynamicOn ? '#f5d0fe' : '#cbd5e1');
   }
 
   function setDynamicLights(on) {
-    dynamicOn = !!on;
-    FX.dynamicsOn = dynamicOn;
-    quality = 0; slowTime = 0; anchorReset = true; splatScan = 9;
-    if (dynamicOn) scanAndPatchSceneMaterials();
+    const next = (typeof on === 'boolean') ? on : !dynamicOn;
+    dynamicOn = next;
+    FX.dynamicsOn = next;
+    TUNE.animateLights = next;
+    quality = 0; slowTime = 0; anchorReset = true; splatScan = 9; splatDirty = true;
+    if (dynamicOn) scanAndPatchSceneMaterials(true);
     syncLightingForEnv();
     updateDynButton();
     return dynamicOn;
@@ -1945,10 +1964,10 @@
         coreDir.target.updateMatrixWorld();
       }
       syncShadows(inXR);
-      if (nowMs - lastShadowDisc > 33) { lastShadowDisc = nowMs; updateContactShadows(); }
+      if (nowMs - lastShadowDisc > 66) { lastShadowDisc = nowMs; updateContactShadows(); }
     }
 
-    if ((realismEnabled || dynamicOn) && now - lastMatScan > 2.5) { lastMatScan = now; scanAndPatchSceneMaterials(); }
+    if ((realismEnabled || dynamicOn) && now - lastMatScan > 2.0) { lastMatScan = now; scanAndPatchSceneMaterials(false); }
 
     try { wowUpdate(delta, now, floorBaseY, inXR); }
     catch (e) { if (diag.lastError !== e.message) console.error('[VisualRealism]', e); diag.lastError = e.message; }
@@ -2016,7 +2035,7 @@
     setTimeout(() => {
       if (ent.group?.parent) { patchHierarchyMaterials(ent.group, ent); attachSplats(); }
     }, 350);
-    lastShadowSig = '';
+    lastShadowSig = ''; shadowDirty = true;
     if (realismEnabled) updateContactShadows();
   }
 
@@ -2118,11 +2137,11 @@
         if (typeof opts.intensity === 'number') coreDir.intensity = opts.intensity;
       }
     }
-    lastShadowSig = '';
+    lastShadowSig = ''; shadowDirty = true;
   }
 
   function setSplatPBR(opts = {}) {
-    if (typeof opts.intensity === 'number') { FX.lightIntensity = opts.intensity; refreshAllUI(); }
+    if (typeof opts.intensity === 'number') { FX.lightIntensity = opts.intensity; splatDirty = true; refreshAllUI(); }
   }
 
   APP.applyDissolveShader = applyDissolveShader; APP.materializeObject = materializeObject; APP.dissolveObject = dissolveObject;
@@ -2135,11 +2154,13 @@
     setSmokeClouds, isSmokeCloudsEnabled: () => smokeEnabled,
     isShadowsEnabled: () => TUNE.shadows, isGrainEnabled: () => grainOn, isEdgeLightEnabled: () => true,
     getEdgeLightStrength: () => TUNE.bleed, getGrainStrength: () => TUNE.grain, getShadowStrength: () => (TUNE.shadows ? TUNE.shadowDepth : 0.0),
-    setSplatPBR, setLight, setShadowSource: (src) => { TUNE.shadowSource = (src === 'directional' || src === 'sun') ? 'directional' : 'spot'; lastShadowSig = ''; syncLightingForEnv(); refreshAllUI(); },
-    setAnimateLights: (v) => { FX.dynamicsOn = !!v; setDynamicLights(!!v); refreshAllUI(); }, setLightHandlesVisible,
-    setColorPreset: (p) => { if (PRESET_HUES[p]) { FX.colorPreset = p; refreshAllUI(); } },
+    setSplatPBR, setLight, setShadowSource: (src) => { TUNE.shadowSource = (src === 'directional' || src === 'sun') ? 'directional' : 'spot'; lastShadowSig = ''; shadowDirty = true; syncLightingForEnv(); refreshAllUI(); },
+    setAnimateLights: (v) => { const next = setDynamicLights(typeof v === 'boolean' ? v : !TUNE.animateLights); refreshAllUI(); return next; },
+    isAnimateLightsEnabled: () => TUNE.animateLights,
+    setLightHandlesVisible,
+    setColorPreset: (p) => { if (PRESET_HUES[p]) { FX.colorPreset = p; splatDirty = true; refreshAllUI(); } },
     toggleUI, redrawUI: refreshAllUI, resetFXSettings,
-    fxState: FX, tune: TUNE, refreshMaterials: () => { scanAndPatchSceneMaterials(); },
+    fxState: FX, tune: TUNE, refreshMaterials: () => { scanAndPatchSceneMaterials(true); },
     getDiagnostics: () => Object.assign({}, diag),
     getLightField: () => ({ source: envField.source, brightDir: envField.brightDir.toArray(), brightCol: envField.brightCol.toArray() }),
     applyDissolveShader, dissolveAndRemove, materializeObject, dissolveObject, startGenerationFX, stopGenerationFX, update
@@ -2149,7 +2170,7 @@
   document.getElementById('wxr-dyn-btn')?.remove?.();
   if (document.body) {
     dynBtn = document.createElement('button'); dynBtn.id = 'wxr-dyn-btn'; dynBtn.type = 'button';
-    Object.assign(dynBtn.style, { position: 'fixed', bottom: '96px', right: '16px', zIndex: '9999', padding: '7px 12px', borderRadius: '999px', border: '1px solid rgba(245,158,11,0.68)', background: 'rgba(18,14,24,0.86)', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
+    Object.assign(dynBtn.style, { position: 'fixed', bottom: '96px', right: '16px', zIndex: '2147483647', padding: '7px 12px', borderRadius: '999px', border: '1px solid rgba(245,158,11,0.68)', background: 'rgba(18,14,24,0.88)', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
     dynBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleUI(); });
     document.body.appendChild(dynBtn); updateDynButton();
     if (envMenu) envMenu.style.bottom = '134px';
@@ -2157,32 +2178,35 @@
   await ensureSparkExtensions();
   await setRealism(true);
   setDynamicLights(true);
+  render2DPanel();
   diag.initialized = true;
 
   APP.registerAbilityHandler?.('visual_world_fx', async function (text) {
     const low = String(text || '').toLowerCase();
-    const wantOff = /\boff\b|disable|remove|hide|stop/.test(low);
+    const wantOff = /\boff\b|disable|remove|hide|stop|تعطيل|ايقاف|إيقاف/.test(low);
+    const wantOn = /\bon\b|enable|start|show|open|تفعيل|تشغيل/.test(low);
     if (low.includes('visual panel') || low.includes('lighting panel') || low.includes('fx panel')) {
       const open = toggleUI(low.includes('close') ? false : (low.includes('open') ? true : undefined));
       return { ok: true, message: open ? '✦ Visual Light & FX Panel Opened' : 'Visual Light & FX Panel Closed' };
     }
     if (low.includes('grain')) { grainOn = !wantOff; refreshAllUI(); return { ok: true, message: 'Film Grain: ' + (grainOn ? 'ON' : 'OFF') }; }
     if (low.includes('blur')) { TUNE.blur = wantOff ? 0.0 : (TUNE.blur > 0.05 ? TUNE.blur : 0.35); applyOpticalBlurCSS(); refreshAllUI(); return { ok: true, message: 'Optical Blur: ' + Math.round(TUNE.blur * 100) + '%' }; }
-    if (low.includes('bleed')) { TUNE.bleed = wantOff ? 0.0 : 0.65; refreshAllUI(); return { ok: true, message: 'Light Bleed: ' + Math.round(TUNE.bleed * 100) + '%' }; }
+    if (low.includes('bleed')) { TUNE.bleed = wantOff ? 0.0 : 0.65; splatDirty = true; refreshAllUI(); return { ok: true, message: 'Light Bleed: ' + Math.round(TUNE.bleed * 100) + '%' }; }
     if (low.includes('campfire') || low.includes('colorful') || low.includes('aurora') || low.includes('sunset') || low.includes('cyber')) {
       const p = ['campfire', 'colorful', 'aurora', 'sunset', 'cyber'].find(k => low.includes(k));
       if (p) { FX.colorPreset = p; setDynamicLights(true); refreshAllUI(); return { ok: true, message: 'Light Colors: ' + p }; }
     }
-    if (low.includes('dynamic light') || low.includes('animate light') || low.includes('move light')) {
-      const on = setDynamicLights(!wantOff); refreshAllUI();
-      return { ok: true, message: 'Dynamic Lights: ' + (on ? 'ON' : 'OFF') };
+    if (low.includes('dynamic light') || low.includes('animate light') || low.includes('move light') || low.includes('تحريك') || low.includes('اضواء') || low.includes('أضواء')) {
+      const target = wantOff ? false : (wantOn ? true : !TUNE.animateLights);
+      const on = setDynamicLights(target); refreshAllUI();
+      return { ok: true, message: 'تحريك الأضواء / Dynamic Lights: ' + (on ? 'ON' : 'OFF') };
     }
-    if (low.includes('spot shadow') || low.includes('كشاف')) { TUNE.shadowSource = 'spot'; lastShadowSig = ''; syncLightingForEnv(); refreshAllUI(); return { ok: true, message: 'Shadow Source: كشاف (Spot)' }; }
-    if (low.includes('sun shadow') || low.includes('directional shadow') || low.includes('شمس')) { TUNE.shadowSource = 'directional'; lastShadowSig = ''; syncLightingForEnv(); refreshAllUI(); return { ok: true, message: 'Shadow Source: شمس (Sun)' }; }
-    if (low.includes('shadow')) { TUNE.shadows = !wantOff; lastShadowSig = ''; syncFloorVisibility(1.0); refreshAllUI(); return { ok: true, message: 'Real Shadows: ' + (TUNE.shadows ? 'ON' : 'OFF') }; }
+    if (low.includes('spot shadow') || low.includes('كشاف')) { TUNE.shadowSource = 'spot'; lastShadowSig = ''; shadowDirty = true; syncLightingForEnv(); refreshAllUI(); return { ok: true, message: 'Shadow Source: كشاف (Spot)' }; }
+    if (low.includes('sun shadow') || low.includes('directional shadow') || low.includes('شمس')) { TUNE.shadowSource = 'directional'; lastShadowSig = ''; shadowDirty = true; syncLightingForEnv(); refreshAllUI(); return { ok: true, message: 'Shadow Source: شمس (Sun)' }; }
+    if (low.includes('shadow')) { TUNE.shadows = !wantOff; lastShadowSig = ''; shadowDirty = true; splatDirty = true; syncFloorVisibility(1.0); refreshAllUI(); return { ok: true, message: 'Real Shadows: ' + (TUNE.shadows ? 'ON' : 'OFF') }; }
     if (low.includes('realism') || low.includes('photorealism') || low.includes('الواقعية')) {
-      if (low.includes('off') || low.includes('disable') || low.includes('تعطيل')) { await setRealism(false); refreshAllUI(); return { ok: true, message: 'Realism + Shadows: OFF' }; }
-      if (low.includes('on') || low.includes('enable') || low.includes('تفعيل')) { await setRealism(true); refreshAllUI(); return { ok: true, message: 'Realism + Shadows: ON' }; }
+      if (wantOff) { await setRealism(false); refreshAllUI(); return { ok: true, message: 'Realism + Shadows: OFF' }; }
+      if (wantOn) { await setRealism(true); refreshAllUI(); return { ok: true, message: 'Realism + Shadows: ON' }; }
       const r = await toggleRealism(); refreshAllUI(); return { ok: true, message: 'Realism + Shadows: ' + (r ? 'ON' : 'OFF') };
     }
     if (low.includes('360')) { const q = low.replace(/.*360\s*(video|photo|picture|image|env|environment|to|of)?\s*/i, '').trim() || 'forest'; const r = await set360Environment(q); return r.ok ? { ok: true, message: 'Transitioned to 360: ' + q } : r; }
