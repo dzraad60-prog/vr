@@ -2,12 +2,12 @@
 
 # ======================================================================
 # visual.txt — Clean Real-Time PBR Lighting, Native Spark Splat Lights,
-#              Soft Shadows, Rim Light & Cinematic Dissolve VFX
+#              Moving Colour Lights, Edge Glow & Dissolve VFX
 # ======================================================================
 
 @ability: visual_world_fx
 @autorun
-@desc: Clean realistic lighting (Sun, Point & Spot), native Spark SplatEdit lights, soft real-time shadows, rim light, environment colour reflection, and slow cinematic dissolve/materialize VFX for all objects and environments. Disabled by default.
+@desc: Clean realistic lighting (Sun, Point & Spot), native Spark SplatEdit lights, soft real-time shadows, rim light, environment colour reflection, and dissolve/materialize VFX. Moving colour lights are ON by default; Realism + Shadows is OFF by default.
 @match: dynamic light | grain | environment | passthrough | matrix mode | matrix black | training environment | training mode | تدريب | construct mode | construct gray | default room | 360 | glb scene | splat | ply | spz | sog | scene | realism | photorealism | smoke | clouds | mist | fog | grain | bleed | glow | light edges | rim light | light rays | light shafts | god rays | shadows | point light | spot light | directional light | animate lights | metallic | roughness | الواقعية | بيئة ماتريكس | الغرفة البيضاء | الواقع المعزز
 @code:
 (async function () {
@@ -120,65 +120,17 @@
 
   const detailTex = createSurfaceDetailTexture(), contactShadowTex = createContactShadowTexture();
 
-  // Shared environment colours (drive rim light, reflections, floor and splat tint)
-  const fxEnv = { uSky: { value: new THREE.Color(0x8fb4e8) }, uGround: { value: new THREE.Color(0x4a3a30) }, uRimCol: { value: new THREE.Color(0x9cd0ff) }, uRim: { value: 0 }, uPtPos: { value: new THREE.Vector3() }, uPtCol: { value: new THREE.Color(0, 0, 0) } };
+  // Three moving colour lights: one set of uniforms shared by every effect
+  const LN = 3;
+  const lp = [0, 1, 2].map(() => new THREE.Vector3()), lc = [0, 1, 2].map(() => new THREE.Color(0, 0, 0));
+  let dynamicOn = false;
+
+  // Shared environment colours (drive rim light, reflections and floor)
+  const fxEnv = { uSky: { value: new THREE.Color(0x8fb4e8) }, uGround: { value: new THREE.Color(0x4a3a30) }, uRimCol: { value: new THREE.Color(0x9cd0ff) }, uRim: { value: 0 }, uPtPos: { value: new THREE.Vector3() }, uPtCol: { value: new THREE.Color(0, 0, 0) }, uLP: { value: lp }, uLC: { value: lc } };
   const palTarget = { sky: fxEnv.uSky.value.clone(), ground: fxEnv.uGround.value.clone(), rim: fxEnv.uRimCol.value.clone() };
-  const splatFx = new Map();
 
-  function getSplatFx(splat) {
-    let fx = splatFx.get(splat);
-    if (fx !== undefined) return fx;
-    fx = null;
-    const d = SparkMods?.dyno;
-    if (!d || splat.isInitialized === false) return null;
-    if ((splat.packedSplats?.numSplats ?? splat.numSplats ?? 0) > (isMobileLike ? 150000 : 600000)) return null;
-    try {
-      splat.updateMatrixWorld(true);
-      const inv = splat.getWorldQuaternion(new THREE.Quaternion()).invert();
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(inv), back = new THREE.Vector3(-0.5, 0.35, -0.8).normalize().applyQuaternion(inv);
-      const box = splat.getBoundingBox(true), ctr = box.getCenter(new THREE.Vector3()), ext = box.getSize(new THREE.Vector3());
-      const span = Math.max(0.01, Math.abs(up.x) * ext.x + Math.abs(up.y) * ext.y + Math.abs(up.z) * ext.z);
-      const u = { r: d.dynoFloat(1), dis: d.dynoFloat(0), k: d.dynoFloat(0), lo: d.dynoFloat(ctr.dot(up) - span / 2), span: d.dynoFloat(span), up: d.dynoVec3(up), back: d.dynoVec3(back), ctr: d.dynoVec3(ctr), sky: d.dynoVec3(new THREE.Vector3()), gnd: d.dynoVec3(new THREE.Vector3()), rim: d.dynoVec3(new THREE.Vector3()) };
-      const types = { gsplat: d.Gsplat }; for (const n in u) types[n] = (n === 'up' || n === 'back' || n === 'ctr' || n === 'sky' || n === 'gnd' || n === 'rim') ? 'vec3' : 'float';
-      splat.objectModifier = d.dynoBlock({ gsplat: d.Gsplat }, { gsplat: d.Gsplat }, ({ gsplat }) => {
-        const mod = new d.Dyno({
-          inTypes: types, outTypes: { gsplat: d.Gsplat },
-          globals: () => [d.unindent(`
-            float nxsH(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
-            float nxsN(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(mix(nxsH(i),nxsH(i+vec3(1,0,0)),f.x),mix(nxsH(i+vec3(0,1,0)),nxsH(i+vec3(1,1,0)),f.x),f.y),mix(mix(nxsH(i+vec3(0,0,1)),nxsH(i+vec3(1,0,1)),f.x),mix(nxsH(i+vec3(0,1,1)),nxsH(i+vec3(1,1,1)),f.x),f.y),f.z); }
-          `)],
-          statements: ({ inputs: i, outputs: o }) => d.unindentLines(`
-            ${o.gsplat} = ${i.gsplat};
-            vec3 c = ${i.gsplat}.center;
-            float h = clamp((dot(c, ${i.up}) - ${i.lo}) / ${i.span}, 0.0, 1.0);
-            if (${i.r} < 0.999) {
-              float fr = 7.0 / ${i.span};
-              float nz = 0.65 * nxsN(c * fr) + 0.35 * nxsN(c * fr * 3.0);
-              bool dis = ${i.dis} > 0.5;
-              float f = (dis ? 1.0 - h : h) * 0.6 + nz * 0.4;
-              float edge = (dis ? 1.0 - ${i.r} : ${i.r}) * 1.25 - 0.12;
-              float dd = dis ? f - edge : edge - f;
-              float glow = 1.0 - smoothstep(0.0, 0.11, abs(dd));
-              float gone = clamp(-dd / 0.11, 0.0, 1.0);
-              vec3 jit = vec3(nxsH(c), nxsH(c.yzx), nxsH(c.zxy)) - 0.5;
-              ${o.gsplat}.center = c + (${i.up} * 0.22 + jit * 0.16) * gone * gone * ${i.span};
-              ${o.gsplat}.scales *= (1.0 - gone) * (1.0 - glow * 0.45);
-              ${o.gsplat}.rgba.a *= 1.0 - gone;
-              ${o.gsplat}.rgba.rgb = mix(${o.gsplat}.rgba.rgb, mix(vec3(0.05,0.9,0.8), vec3(1.5), glow * glow * glow), glow);
-            }
-          `)
-        });
-        const args = { gsplat }; Object.assign(args, u);
-        return { gsplat: mod.apply(args).gsplat };
-      });
-      splat.updateGenerator();
-      fx = u;
-    } catch (e) { diag.lastError = 'SplatFX: ' + e.message; }
-    splatFx.set(splat, fx);
-    return fx;
-  }
-
-  function disposeSplats(root) { root?.traverse?.((n) => { if (n.isSplatMesh) { splatFx.delete(n); try { n.dispose?.(); } catch (_) {} } }); }
+  // Splat shaders are never modified (that caused the glitches); effects only fade opacity
+  function disposeSplats(root) { root?.traverse?.((n) => { if (n.isSplatMesh) { try { n.dispose?.(); } catch (_) {} } }); }
 
   function setPalette(env, tex) {
     const set = (a, b, c) => { palTarget.sky.set(a); palTarget.ground.set(b); palTarget.rim.set(c); };
@@ -265,7 +217,7 @@
   function configureShadowLight(light, on) {
     if (!light?.shadow) return;
     light.castShadow = on; if (!on) return;
-    const sz = isMobileLike ? 1024 : 2048;
+    const sz = isMobileLike ? 512 : 1024;
     if (light.shadow.mapSize.width !== sz) { light.shadow.mapSize.set(sz, sz); light.shadow.map?.dispose(); light.shadow.map = null; }
     const cam = light.shadow.camera;
     if (light.isDirectionalLight) { cam.left = -4; cam.right = 4; cam.top = 4; cam.bottom = -4; cam.near = 0.25; cam.far = 18; }
@@ -596,10 +548,18 @@
       if (coreHemi) { coreHemi.color.setHex(origCoreLights.hemiColor); coreHemi.groundColor.setHex(origCoreLights.hemiGround); coreHemi.intensity = origCoreLights.hemiIntensity; }
       if (coreDir) { coreDir.color.setHex(origCoreLights.dirColor); coreDir.intensity = origCoreLights.dirIntensity; coreDir.position.copy(origCoreLights.dirPos); coreDir.castShadow = false; }
       if (renderer && renderer.shadowMap && origRendererState) { renderer.shadowMap.enabled = origRendererState.shadowEnabled; renderer.shadowMap.type = origRendererState.shadowType; }
+      dimForColour();
       return;
     }
     if (coreHemi) coreHemi.intensity = currentEnv === 'matrix_black' ? 0.34 : currentEnv === 'training' ? 0.55 : 0.42;
     if (coreDir) { coreDir.color.setHex(0xfff0dc); coreDir.intensity = currentEnv === 'training' ? 1.6 : 2.1; }
+    dimForColour();
+  }
+
+  function dimForColour() {
+    if (!dynamicOn || currentEnv === 'training') return;
+    if (coreHemi) coreHemi.intensity *= 0.55;
+    if (coreDir) coreDir.intensity *= 0.5;
   }
 
   function convertUnlitIfEligible(obj, mat, allowUnlitUpgrade) {
@@ -639,11 +599,14 @@
     mat.onBeforeCompile = function (shader, r) {
       prev?.call(mat, shader, r);
       Object.assign(shader.uniforms, uniforms, fxEnv);
-      let head = 'uniform vec3 uSky, uGround, uRimCol; uniform float uRim;\n', body = '';
+      let head = 'uniform vec3 uSky, uGround, uRimCol; uniform float uRim;\nuniform vec3 uLP[3], uLC[3];\n', body = '';
       if (std) body += `{ vec3 V=normalize(vViewPosition); float f=pow(1.0-clamp(dot(normal,V),0.0,1.0),3.0);
         vec3 R=inverseTransformDirection(reflect(-V,normal),viewMatrix);
         vec3 refl=mix(uGround,uSky,smoothstep(-0.35,0.55,R.y));
-        outgoingLight+=uRim*(refl*(f*0.7+(1.0-roughnessFactor)*0.07)+uRimCol*f*f*0.8); }\n`;
+        outgoingLight+=uRim*(refl*(f*0.7+(1.0-roughnessFactor)*0.07)+uRimCol*f*f*0.8);
+        for(int i=0;i<3;i++){ vec3 L=(viewMatrix*vec4(uLP[i],1.0)).xyz+vViewPosition; float d2=dot(L,L); L*=inversesqrt(d2+0.0001);
+          float nl=dot(normal,L);
+          outgoingLight+=uLC[i]*(diffuseColor.rgb*max(nl,0.0)*1.6+f*clamp(nl*0.6+0.6,0.0,1.0)*3.0)/(1.0+d2*0.18); } }\n`;
       if (dissolve) {
         shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vNxr;\nvoid main() {').replace('#include <project_vertex>', '#include <project_vertex>\nvNxr=(modelMatrix*vec4(transformed,1.0)).xyz;');
         head += `uniform float uDissolve,uDissolveMode,uMinY,uMaxY,uTime; varying vec3 vNxr;
@@ -671,14 +634,14 @@
   }
 
   function patchHierarchyMaterials(root, entHint) {
-    if (!realismEnabled || !root || entHint?.category === 'gaussian_splat') return;
+    if (!(realismEnabled || dynamicOn) || !root || entHint?.category === 'gaussian_splat') return;
     const isMedia = Boolean(entHint && (entHint.category === 'asset_image' || entHint.category === 'asset_video' || entHint.isStroke || entHint.category === 'world_fx'));
     root.traverse((obj) => {
       if (!obj.isMesh || !obj.material || isMedia || isProtectedHierarchy(obj) || APP.pokeTargets?.has(obj)) return;
       if (disClones.get(obj)?.clone === obj.material) return;
-      obj.castShadow = entHint?.category !== 'env_glb'; obj.receiveShadow = true;
+      if (realismEnabled) { obj.castShadow = entHint?.category !== 'env_glb'; obj.receiveShadow = true; }
       const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const next = list.map((m) => convertUnlitIfEligible(obj, m, !obj.userData?.keepBasic));
+      const next = list.map((m) => convertUnlitIfEligible(obj, m, realismEnabled && !obj.userData?.keepBasic));
       if (next.some((m, i) => m !== list[i])) { unlitOrig.set(obj, obj.material); obj.material = Array.isArray(obj.material) ? next : next[0]; }
       next.forEach((m) => patchFx(m, false));
     });
@@ -1192,14 +1155,16 @@
   function applyAnim(a, t, now) {
     for (const u of a.uniforms) { u.uDissolve.value = a.dis ? t : 1 - t; u.uTime.value = now; }
     if (a.frame++ % 2 && t < 1) return;
-    for (const s of a.splats) {
-      const fx = getSplatFx(s);
-      if (fx) { fx.r.value = a.dis ? 1 - t : t; fx.dis.value = a.dis ? 1 : 0; s.updateVersion?.(); }
-    }
+    for (const s of a.splats) setSplatFade(s, a.dis ? 1 - t : t);
+  }
+
+  function setSplatFade(s, k) {
+    s.opacity = (s.userData.nxrOpacity ?? 1) * k;
+    s.updateVersion?.();
   }
 
   function cancelAnims(obj) {
-    for (let i = activeAnims.length - 1; i >= 0; i--) if (activeAnims[i].obj === obj) activeAnims.splice(i, 1)[0].restore(false);
+    for (let i = activeAnims.length - 1; i >= 0; i--) if (activeAnims[i].obj === obj) { const a = activeAnims.splice(i, 1)[0]; a.restore(false); for (const s of a.splats) setSplatFade(s, 1); }
   }
 
   function prepareMeshes(obj, dis, minY, maxY) {
@@ -1261,12 +1226,10 @@
   // ====================================================================
   // 11b. WOW LAYER: whole-scene moving lights, glow, dust, grain (never edits splats)
   // ====================================================================
-  let dynamicOn = false, grainOn = true, quality = 0, slowTime = 0, frameAvg = 0.016, dynBtn = null;
+  let grainOn = true, quality = 0, slowTime = 0, frameAvg = 0.016, dynBtn = null;
   const wow = new THREE.Group(); wow.name = 'APP_WOW_LAYER'; wow.userData.skipRealism = true; scene.add(wow);
-  const lp = [0, 1, 2, 3].map(() => new THREE.Vector3()), lc = [0, 1, 2, 3].map(() => new THREE.Color(0, 0, 0));
   const wowU = { uLP: { value: lp }, uLC: { value: lc }, uT: { value: 0 }, uGrain: { value: 0 }, uWash: { value: 0 }, uEdge: { value: 1 } };
-  const anchor = new THREE.Vector3();
-  const lights = (isMobileLike ? [0, 1] : [0, 1, 2, 3]).map(() => { const l = new THREE.PointLight(0xffffff, 9, 16, 1.6); l.visible = false; wow.add(l); return l; });
+  const anchor = new THREE.Vector3(), heading = new THREE.Vector3(0, 0, -1), flatDir = new THREE.Vector3();
   function fxObject(obj, order) { obj.frustumCulled = false; obj.renderOrder = order; obj.visible = false; obj.userData.skipRealism = true; obj.raycast = () => {}; wow.add(obj); return obj; }
   const fxMat = (o) => new THREE.ShaderMaterial(Object.assign({ uniforms: wowU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }, o));
 
@@ -1274,30 +1237,88 @@
   const screen = fxObject(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fxMat({
     depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: 'varying vec3 vD; varying vec2 vP;\nvoid main(){ vP=position.xy; vec4 v=inverse(projectionMatrix)*vec4(position.xy,1.0,1.0); vD=transpose(mat3(viewMatrix))*(v.xyz/v.w); gl_Position=vec4(position.xy,0.0,1.0); }',
-    fragmentShader: `uniform vec3 uLP[4],uLC[4]; uniform float uT,uGrain,uWash,uEdge; varying vec3 vD; varying vec2 vP;
-      void main(){ vec3 rd=normalize(vD), glow=vec3(0.0), tint=vec3(0.0);
-        for(int i=0;i<4;i++){ vec3 L=uLP[i]-cameraPosition; vec3 q=L-rd*max(dot(L,rd),0.0); glow+=uLC[i]*exp(-dot(q,q)*0.3)/(1.0+dot(L,L)*0.02); tint+=uLC[i]*0.25; }
+    fragmentShader: `uniform vec3 uLP[3],uLC[3]; uniform float uT,uGrain,uWash,uEdge; varying vec3 vD; varying vec2 vP;
+      void main(){ vec3 rd=normalize(vD), glow=vec3(0.0); float w=0.0;
+        for(int i=0;i<3;i++){ vec3 L=uLP[i]-cameraPosition; vec3 q=L-rd*max(dot(L,rd),0.0);
+          float g=exp(-dot(q,q)*1.1); glow+=uLC[i]*g; w+=g*step(0.01,dot(uLC[i],vec3(1.0))); }
         float r=dot(vP,vP);
-        glow=glow*0.2+tint*smoothstep(0.9,2.0,r)*0.3*uEdge;
         float n=fract(sin(dot(gl_FragCoord.xy+fract(uT)*91.7,vec2(12.9898,78.233)))*43758.5453)-0.5;
-        gl_FragColor=vec4(glow*uWash+max(n,0.0)*uGrain, smoothstep(0.5,2.0,r)*0.32*uEdge+max(-n,0.0)*uGrain); }`
+        float tint=min(w*0.3,0.34)*uWash;
+        vec3 col=glow/max(w,1.0)*tint+glow*0.16*uWash;
+        col+=(uLC[0]*max(-vP.x,0.0)+uLC[1]*max(vP.x,0.0)+uLC[2]*max(-vP.y,0.0))*smoothstep(0.5,1.9,r)*0.45*uEdge*uWash;
+        gl_FragColor=vec4(col+max(n,0.0)*uGrain, tint+smoothstep(0.6,2.0,r)*0.22*uEdge*uWash+max(-n,0.0)*uGrain); }`
   })), 10000);
 
   // Light pools sweeping across the ground
   const poolGeo = new THREE.PlaneGeometry(30, 30); poolGeo.rotateX(-Math.PI / 2);
   const pools = fxObject(new THREE.Mesh(poolGeo, fxMat({
     vertexShader: 'varying vec3 vW; varying vec2 vU;\nvoid main(){ vU=uv; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-    fragmentShader: 'uniform vec3 uLP[4],uLC[4]; varying vec3 vW; varying vec2 vU;\nvoid main(){ vec3 c=vec3(0.0); for(int i=0;i<4;i++){ vec2 d=vW.xz-uLP[i].xz; float q=dot(d,d); c+=uLC[i]*(exp(-q*0.7)*0.45+0.12/(1.0+q)); } gl_FragColor=vec4(c*(1.0-smoothstep(0.25,0.5,length(vU-0.5))),1.0); }'
+    fragmentShader: 'uniform vec3 uLP[3],uLC[3]; varying vec3 vW; varying vec2 vU;\nvoid main(){ vec3 c=vec3(0.0); for(int i=0;i<3;i++){ vec2 d=vW.xz-uLP[i].xz; float q=dot(d,d); c+=uLC[i]*(exp(-q*1.4)*0.8+0.2/(1.0+q)); } gl_FragColor=vec4(c*(1.0-smoothstep(0.25,0.5,length(vU-0.5))),1.0); }'
   })), -1.5);
 
   // Floating dust that lights up as the lights pass
   const dustCount = isMobileLike ? 160 : 450, dustPos = new Float32Array(dustCount * 3);
-  for (let i = 0; i < dustCount; i++) dustPos.set([(Math.random() - 0.5) * 16, Math.random() * 3.5, (Math.random() - 0.5) * 16], i * 3);
+  for (let i = 0; i < dustCount; i++) dustPos.set([(Math.random() - 0.5) * 16, Math.random() * 3.0, (Math.random() - 0.5) * 10], i * 3);
   const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
   const dust = fxObject(new THREE.Points(dustGeo, fxMat({
-    vertexShader: 'uniform vec3 uLP[4],uLC[4]; uniform float uT; varying vec3 vC;\nvoid main(){ vec3 p=position; p+=0.2*sin(uT*0.3+position.zxy*2.0); vec4 w=modelMatrix*vec4(p,1.0); vC=vec3(0.0); for(int i=0;i<4;i++){ vec3 d=w.xyz-uLP[i]; vC+=uLC[i]/(1.0+dot(d,d)*1.5); } vec4 mv=viewMatrix*w; gl_PointSize=clamp(18.0/max(0.4,-mv.z),1.0,6.0); gl_Position=projectionMatrix*mv; }',
+    vertexShader: 'uniform vec3 uLP[3],uLC[3]; uniform float uT; varying vec3 vC;\nvoid main(){ vec3 p=position; p+=0.2*sin(uT*0.3+position.zxy*2.0); vec4 w=modelMatrix*vec4(p,1.0); vC=vec3(0.0); for(int i=0;i<3;i++){ vec3 d=w.xyz-uLP[i]; vC+=uLC[i]/(1.0+dot(d,d)*1.5); } vec4 mv=viewMatrix*w; gl_PointSize=clamp(18.0/max(0.4,-mv.z),1.0,6.0); gl_Position=projectionMatrix*mv; }',
     fragmentShader: 'varying vec3 vC;\nvoid main(){ float d=length(gl_PointCoord-0.5)*2.0; if(d>1.0) discard; gl_FragColor=vec4(vC*(1.0-d),1.0); }'
   })), 5);
+
+  // The light sources you can see: white-hot core, coloured glow and a comet trail
+  function radialTexture(stops) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    for (const [at, a] of stops) r.addColorStop(at, `rgba(255,255,255,${a})`);
+    g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  }
+  const coreTex = radialTexture([[0, 1], [0.3, 1], [0.45, 0.35], [1, 0]]), glowTex = radialTexture([[0, 0.8], [0.25, 0.3], [1, 0]]);
+  const makeSprite = (map, size) => {
+    const o = fxObject(new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), 6);
+    o.scale.setScalar(size); return o;
+  };
+  const orbs = [0, 1, 2].map(() => ({ core: makeSprite(coreTex, 0.17), glow: makeSprite(glowTex, 0.95) }));
+
+  const TRAIL = 28, trailPos = new Float32Array(LN * TRAIL * 3), trailCol = new Float32Array(LN * TRAIL * 3), trailAge = new Float32Array(LN * TRAIL);
+  for (let i = 0; i < LN * TRAIL; i++) trailAge[i] = (i % TRAIL) / TRAIL;
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3).setUsage(THREE.DynamicDrawUsage));
+  trailGeo.setAttribute('tint', new THREE.BufferAttribute(trailCol, 3).setUsage(THREE.DynamicDrawUsage));
+  trailGeo.setAttribute('age', new THREE.BufferAttribute(trailAge, 1));
+  const trails = fxObject(new THREE.Points(trailGeo, fxMat({
+    uniforms: {},
+    vertexShader: 'attribute vec3 tint; attribute float age; varying vec3 vC;\nvoid main(){ vec4 mv=modelViewMatrix*vec4(position,1.0); vC=tint*(1.0-age); gl_PointSize=clamp(70.0*(1.0-age*0.8)/max(0.4,-mv.z),1.0,40.0); gl_Position=projectionMatrix*mv; }',
+    fragmentShader: 'varying vec3 vC;\nvoid main(){ float d=length(gl_PointCoord-0.5)*2.0; if(d>1.0) discard; gl_FragColor=vec4(vC*(1.0-d)*0.8,1.0); }'
+  })), 5.5);
+  let trailClock = 0, trailReset = true;
+
+  // Lights sweep in an arc in front of the viewer so they stay in sight
+  function moveLights(dt, now, floorY) {
+    flatDir.set(tmpCamDir.x, 0, tmpCamDir.z);
+    const k = trailReset ? 1 : 1 - Math.exp(-dt * 1.2);
+    if (flatDir.lengthSq() > 0.01) heading.lerp(flatDir.normalize(), k).normalize();
+    anchor.lerp(tmpCamPos, k);
+    const base = Math.atan2(heading.z, heading.x);
+    for (let i = 0; i < LN; i++) {
+      const a = base + Math.sin(now * (0.55 + i * 0.13) + i * 2.1) * 0.85, r = 2.3 + 0.6 * Math.sin(now * 0.4 + i * 1.7);
+      const y = Math.max(floorY + 0.35, anchor.y - 0.25 + Math.sin(now * (0.9 + i * 0.21) + i * 2.0) * 0.65);
+      lp[i].set(anchor.x + Math.cos(a) * r, y, anchor.z + Math.sin(a) * r);
+      lc[i].setHSL((0.5 + i / LN + now * 0.025) % 1, 1.0, 0.55);
+      orbs[i].core.position.copy(lp[i]); orbs[i].glow.position.copy(lp[i]);
+      orbs[i].core.material.color.copy(lc[i]).lerp(white, 0.55); orbs[i].glow.material.color.copy(lc[i]);
+    }
+    if ((trailClock += dt) < 0.028 && !trailReset) return;
+    trailClock = 0;
+    for (let i = 0; i < LN; i++) {
+      const from = i * TRAIL * 3, end = from + TRAIL * 3;
+      if (trailReset) for (let j = from; j < end; j += 3) lp[i].toArray(trailPos, j);
+      else { trailPos.copyWithin(from + 3, from, end - 3); lp[i].toArray(trailPos, from); }
+      for (let j = from; j < end; j += 3) lc[i].toArray(trailCol, j);
+    }
+    trailReset = false;
+    trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.tint.needsUpdate = true;
+  }
 
   // Soft glowing outline behind each object (objects draw over it, so only the edge shows)
   const haloCanvas = document.createElement('canvas'); haloCanvas.width = haloCanvas.height = 128;
@@ -1321,7 +1342,7 @@
       }
       const h = halos[n++], k = e.group.scale.x;
       h.position.copy(info.off).multiplyScalar(k).add(e.group.position); h.scale.setScalar(info.d * k);
-      h.material.color.copy(dynamicOn ? lc[n % 4] : fxEnv.uRimCol.value); h.visible = true;
+      h.material.color.copy(dynamicOn ? lc[n % LN] : fxEnv.uRimCol.value); h.visible = true;
     }
     for (let i = n; i < halos.length; i++) halos[i].visible = false;
   }
@@ -1337,14 +1358,11 @@
     screen.visible = dynamicOn || (realismEnabled && grainOn);
     pools.visible = dynamicOn && !String(currentEnv).startsWith('360:'); pools.position.set(anchor.x, floorY + 0.004, anchor.z);
     dust.visible = dynamicOn && !quality; dust.position.set(anchor.x, floorY, anchor.z);
+    trails.visible = dynamicOn;
+    for (const o of orbs) { o.core.visible = dynamicOn; o.glow.visible = dynamicOn; }
     if (dynamicOn) {
-      for (let i = 0; i < 4; i++) {
-        const a = now * (0.22 + i * 0.07) * (i % 2 ? -1 : 1) + i * 1.57, r = 2 + 5 * (0.5 + 0.5 * Math.sin(now * 0.13 + i * 2.1));
-        lp[i].set(anchor.x + Math.cos(a) * r, floorY + 1.4 + Math.sin(now * 0.5 + i) * 0.8, anchor.z + Math.sin(a) * r);
-        lc[i].setHSL((0.52 + i * 0.17 + now * 0.012) % 1, 0.9, 0.55);
-        if (lights[i]) { lights[i].position.copy(lp[i]); lights[i].color.copy(lc[i]); }
-      }
-      if (realismEnabled) { sunDir.applyAxisAngle(THREE.Object3D.DEFAULT_UP, dt * 0.12); } // shadows slowly turn
+      moveLights(dt, now, floorY);
+      if (realismEnabled) sunDir.applyAxisAngle(THREE.Object3D.DEFAULT_UP, dt * 0.12); // shadows slowly turn
     }
     if ((haloClock += dt) > 0.05) { haloClock = 0; updateHalos(); }
   }
@@ -1355,10 +1373,11 @@
     dynBtn.style.color = dynamicOn ? '#f5d0fe' : '#cbd5e1';
   }
   function setDynamicLights(on) {
-    dynamicOn = !!on; quality = 0; slowTime = 0;
-    anchor.copy(APP.headPos || new THREE.Vector3());
-    lights.forEach((l) => { l.visible = dynamicOn; });
+    dynamicOn = !!on; quality = 0; slowTime = 0; trailReset = true;
     if (!dynamicOn) lc.forEach((c) => c.setRGB(0, 0, 0));
+    else scanAndPatchSceneMaterials();
+    if (coreHemi && !realismEnabled) coreHemi.intensity = origCoreLights.hemiIntensity;
+    syncLightingForEnv();
     updateDynButton(); return dynamicOn;
   }
 
@@ -1441,9 +1460,10 @@
       }
       syncShadows(inXR);
 
-      if (now - lastMatScan > 4) { lastMatScan = now; scanAndPatchSceneMaterials(); }
       if (nowMs - lastShadowDisc > 33) { lastShadowDisc = nowMs; updateContactShadows(); }
     }
+
+    if ((realismEnabled || dynamicOn) && now - lastMatScan > 4) { lastMatScan = now; scanAndPatchSceneMaterials(); }
 
     wowUpdate(delta, now, floorBaseY, inXR);
 
@@ -1503,7 +1523,7 @@
 
   function onObjectSpawned(ent) {
     if (!ent || !ent.group || ent.category === 'world_fx' || ent.isStroke) return;
-    if (realismEnabled) patchHierarchyMaterials(ent.group, ent);
+    patchHierarchyMaterials(ent.group, ent);
     if (ent.meta) { ent.meta._matPatched = true; ent.meta._shadowFootprint = null; }
     if (!ent.group.userData._nxrMaterialized) {
       ent.group.userData._nxrMaterialized = true;
@@ -1527,10 +1547,9 @@
     if (typeof unsubEntityReg === 'function') unsubEntityReg();
     if (typeof unsubXRStart === 'function') unsubXRStart();
     if (typeof unsubXREnd === 'function') unsubXREnd();
-    dynBtn?.remove?.(); scene.remove(wow); wow.traverse((n) => { if (!n.isSprite) n.geometry?.dispose?.(); n.material?.dispose?.(); }); haloTex.dispose();
-    [...activeAnims].forEach((a) => { a.restore(true); }); activeAnims.length = 0;
+    dynBtn?.remove?.(); scene.remove(wow); wow.traverse((n) => { if (!n.isSprite) n.geometry?.dispose?.(); n.material?.dispose?.(); }); haloTex.dispose(); coreTex.dispose(); glowTex.dispose();
+    [...activeAnims].forEach((a) => { a.restore(true); for (const s of a.splats) setSplatFade(s, 1); }); activeAnims.length = 0;
     restoreUnlit(); fxEnv.uRim.value = 0;
-    splatFx.forEach((u, s) => { if (u) { u.k.value = 0; u.r.value = 1; s.updateVersion?.(); } });
     burstPool.forEach((b) => { scene.remove(b.pts, b.ring); b.pts.material.dispose(); b.ring.material.dispose(); }); sparkGeo.dispose(); ringGeo.dispose();
     if (renderer?.shadowMap) renderer.shadowMap.autoUpdate = true;
     if (splatLightEdit?.parent) splatLightEdit.parent.remove(splatLightEdit);
@@ -1621,6 +1640,7 @@
   }
   await ensureSparkExtensions();
   await setRealism(false);
+  setDynamicLights(true);
   diag.initialized = true;
 
   APP.registerAbilityHandler?.('visual_world_fx', async function (text) {
