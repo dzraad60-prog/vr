@@ -1530,6 +1530,7 @@
     catch (e) { if (diag.lastError !== e.message) console.error('[VisualRealism]', e); diag.lastError = e.message; }
 
     stepObjectScaling(delta);
+    if (diag.initialized) updateVRButton();
 
     if (genActive && genGroup.visible) {
       genOuterMesh.rotation.y = now * 0.95; genOuterMesh.rotation.x = Math.sin(now * 0.7) * 0.3;
@@ -1604,6 +1605,7 @@
   const unsubXREnd = APP.on ? APP.on('xr:end', () => { syncFloorVisibility(1.0); updateRealismButtonUI(); }) : null;
 
   APP._visualCleanup = function () {
+    window.removeEventListener?.('pointerdown', onTap, true); xrInputs.forEach(([c, f]) => c.removeEventListener('selectstart', f));
     if (typeof unsubFrame === 'function') unsubFrame(); else APP.frameHooks?.delete(update);
     if (typeof unsubEntityCreated === 'function') unsubEntityCreated();
     if (typeof unsubEntityReg === 'function') unsubEntityReg();
@@ -1701,6 +1703,52 @@
     document.body.appendChild(dynBtn); updateDynButton();
     if (envMenu) envMenu.style.bottom = '134px';
   }
+  // In-scene switch: visible inside VR, where HTML buttons are not
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 160;
+  const tex = new THREE.CanvasTexture(cv);
+  const vrBtn = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.08), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, toneMapped: false }));
+  vrBtn.renderOrder = 20000; vrBtn.userData.skipRealism = true; wow.add(vrBtn);
+  const ray = new THREE.Raycaster(), tip = new THREE.Vector3(), rot = new THREE.Matrix4();
+  let label = '', placed = false, lastToggle = 0, touching = false;
+  function toggle() { const t = performance.now(); if (t - lastToggle > 700) { lastToggle = t; setDynamicLights(!dynamicOn); } }
+  function updateVRButton() {
+    const text = '🔦 ' + (dynamicOn ? 'ON' : 'OFF') + '  splats ' + litSplats.size;
+    const next = text + (diag.lastError || '');
+    if (next !== label) {
+      label = next; const g = cv.getContext('2d'); g.clearRect(0, 0, 512, 160);
+      g.fillStyle = dynamicOn ? '#7c3a0c' : '#1c2028'; g.fillRect(0, 0, 512, 160);
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 52px sans-serif'; g.fillText(text, 256, 80);
+      g.font = '20px sans-serif'; g.fillStyle = '#ffb4a0'; g.fillText(String(diag.lastError || '').slice(0, 48), 256, 130);
+      tex.needsUpdate = true;
+    }
+    vrBtn.visible = true;
+    if (!placed || vrBtn.position.distanceTo(tmpCamPos) > 1.6) {
+      flatDir.set(tmpCamDir.x, 0, tmpCamDir.z).normalize();
+      vrBtn.position.copy(tmpCamPos).addScaledVector(flatDir, 0.65); vrBtn.position.y -= 0.32;
+      vrBtn.lookAt(tmpCamPos); placed = tmpCamPos.lengthSq() > 0.01;
+    }
+    let near = false;
+    for (const h of hands) { const j = h.joints?.['index-finger-tip']; if (j?.visible) { j.getWorldPosition(tip); if (tip.distanceTo(vrBtn.position) < 0.07) near = true; } }
+    if (near && !touching) toggle();
+    touching = near;
+  }
+  const hands = [], xrInputs = [];
+  if (renderer?.xr?.getController) for (let i = 0; i < 2; i++) {
+    const c = renderer.xr.getController(i), onSelect = () => {
+      rot.extractRotation(c.matrixWorld); ray.ray.origin.setFromMatrixPosition(c.matrixWorld); ray.ray.direction.set(0, 0, -1).applyMatrix4(rot);
+      if (ray.intersectObject(vrBtn).length) toggle();
+    };
+    c.addEventListener('selectstart', onSelect); if (!c.parent) scene.add(c); xrInputs.push([c, onSelect]);
+    const h = renderer.xr.getHand?.(i); if (h) { if (!h.parent) scene.add(h); hands.push(h); }
+  }
+  const onTap = (e) => {
+    const el = renderer?.domElement, cam = APP.camera; if (!el || !cam || e.target !== el) return;
+    const r = el.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam);
+    if (ray.intersectObject(vrBtn).length) toggle();
+  };
+  window.addEventListener?.('pointerdown', onTap, true);
+
   await ensureSparkExtensions();
   await setRealism(true);
   setDynamicLights(false);
