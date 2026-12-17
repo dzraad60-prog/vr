@@ -1744,6 +1744,7 @@
         APP.ui.toast(`🎞️ Added animation "${filename}" to ${targetItem.name}`); return { ok: true };
       } finally { if (isFile) URL.revokeObjectURL(url); }
     }
+    const SPEECH_TAG_RE = /talk|speak|speech|convers|explain|gesture|present|argue|discuss|narrat/i;
     async function applyViggleAnimation(source, filename, targetItem) {
       if (!targetItem || targetItem.type !== 'VSPLAT') { APP.ui.toast('Select a VSPLAT character first.'); return { ok: false }; }
       const isFile = source instanceof File, ext = filename.split('.').pop().toLowerCase();
@@ -1758,7 +1759,7 @@
             const retargeted = APP.ik?.retargetMixamoFbx
               ? APP.ik.retargetMixamoFbx(targetItem, fbx, sc, filename)
               : APP.ik.retargetGltfClip(targetItem, fbx, sc, canonicalBoneKey);
-            targetItem.clips.push({ name: srcAnims.length > 1 ? `${filename}: ${sc.name}` : filename, clip: retargeted, audio: null, kind: 'retarget' });
+            targetItem.clips.push({ name: srcAnims.length > 1 ? `${filename}: ${sc.name}` : filename, clip: retargeted, audio: null, kind: 'retarget', speech: SPEECH_TAG_RE.test(`${filename} ${sc.name || ''}`) });
           }
           playItemClip(targetItem, targetItem.clips.length - 1);
           APP.ui.toast(`🎞️ Retargeted Mixamo FBX "${filename}" to ${targetItem.name}`); return { ok: true };
@@ -1781,7 +1782,7 @@
               const clip = APP.ik?.retargetMixamoFbx
                 ? APP.ik.retargetMixamoFbx(targetItem, gltf.scene, sc, filename)
                 : APP.ik.retargetGltfClip(targetItem, gltf.scene, sc, canonicalBoneKey);
-              targetItem.clips.push({ name: gltf.animations.length > 1 ? `${filename}: ${sc.name}` : filename, clip, audio: null, kind: 'retarget' });
+              targetItem.clips.push({ name: gltf.animations.length > 1 ? `${filename}: ${sc.name}` : filename, clip, audio: null, kind: 'retarget', speech: SPEECH_TAG_RE.test(`${filename} ${sc.name || ''}`) });
             }
             playItemClip(targetItem, targetItem.clips.length - 1);
             APP.ui.toast(`🎞️ Retargeted "${filename}" to ${targetItem.name}`); return { ok: true };

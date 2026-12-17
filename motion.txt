@@ -942,6 +942,12 @@
       const mask = computePhysicalBoneMask(opts);
       if (robot.walkTarget.active && !opts.noWalkAdapt && /excit|happy|disappoint|sad|sneak|swagger|tired|run|march|proud/.test(q)) setWalkStyle(q, robot.walkStyle?.tracks || null);
 
+      // Talk-type requests use the character's imported talk FBX clips (full joint retarget) before overlay proxies or procedural fallback.
+      if (/talk|speak|explain|chat|convers/.test(q) && !opts.proceduralOnly && APP.ik?.pickSpeechClip) {
+        const spItem = robot.activeAIItem;
+        const spIdx = APP.ik.pickSpeechClip(spItem);
+        if (spIdx >= 0 && APP.ik.playSpeechClip(spItem, spIdx)) return { status: 'speech_retarget_clip', clip: spItem.clips[spIdx].name, mask: mask.summary };
+      }
       if (opts.preloaded?.tracks) { activateOverlayClip(opts.preloaded, q, opts, mask); return { status: 'layered_fbx', fbx: opts.preloaded.match.path, mask: mask.summary, mirror: robot.animLayer.overlay.mirror }; }
 
       const cleanKey = q.replace(/[^a-z0-9_ ]+/g, '').trim();
