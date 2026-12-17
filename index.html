@@ -1755,22 +1755,12 @@
           const srcAnims = fbx.animations || [];
           if (!srcAnims.length) throw new Error('No animation clips found inside Mixamo FBX.');
           if (!targetItem.ik && !targetItem.isAICharacter) setItemClassification(targetItem, 'character');
-          const newEntries = [];
           for (const sc of srcAnims) {
-            let retargeted;
-            try {
-              retargeted = APP.ik?.retargetMixamoFbx
-                ? APP.ik.retargetMixamoFbx(targetItem, fbx, sc, filename)
-                : APP.ik.retargetGltfClip(targetItem, fbx, sc, canonicalBoneKey);
-            } catch (err) {
-              if (!targetItem.rigSource && /No joints matched|Missing rig|humanoid/i.test(String(err?.message || err))) {
-                throw new Error('No compatible humanoid skeleton was found on this VSPLAT. Load a rigged GLB first, then add the Mixamo FBX animation.');
-              }
-              throw err;
-            }
-            newEntries.push({ name: srcAnims.length > 1 ? `${filename}: ${sc.name}` : filename, clip: retargeted, audio: null, kind: 'retarget', speech: SPEECH_TAG_RE.test(`${filename} ${sc.name || ''}`) });
+            const retargeted = APP.ik?.retargetMixamoFbx
+              ? APP.ik.retargetMixamoFbx(targetItem, fbx, sc, filename)
+              : APP.ik.retargetGltfClip(targetItem, fbx, sc, canonicalBoneKey);
+            targetItem.clips.push({ name: srcAnims.length > 1 ? `${filename}: ${sc.name}` : filename, clip: retargeted, audio: null, kind: 'retarget', speech: SPEECH_TAG_RE.test(`${filename} ${sc.name || ''}`) });
           }
-          targetItem.clips.push(...newEntries);
           playItemClip(targetItem, targetItem.clips.length - 1);
           APP.ui.toast(`🎞️ Retargeted Mixamo FBX "${filename}" to ${targetItem.name}`); return { ok: true };
         } finally { if (isFile) URL.revokeObjectURL(url); }
@@ -1792,6 +1782,7 @@
             if (targetItem.rigSourceFile !== filename || !targetItem.rigSource) {
               const rigWrap = new THREE.Group(); rigWrap.name = `${targetItem.name}_rig`;
               rigWrap.add(SkeletonUtils.clone(gltf.scene));
+              rigWrap.children[0].rotation.y = Math.PI / 2; // VSplat body faces 90deg from the GLB rig
               const bH = computeRawBounds(targetItem.object, false).getSize(new THREE.Vector3()).y;
               const rH = computeRawBounds(rigWrap, false).getSize(new THREE.Vector3()).y;
               const s = (bH > 1e-3 && rH > 1e-3) ? bH / rH : 1;
@@ -1799,14 +1790,17 @@
               targetItem.rigSource = rigWrap; targetItem.rigSourceFile = filename;
             }
             if (!targetItem.ik && !targetItem.isAICharacter) setItemClassification(targetItem, 'character');
-            const newEntries = [];
             for (const sc of gltf.animations) {
               const clip = APP.ik?.retargetMixamoFbx
                 ? APP.ik.retargetMixamoFbx(targetItem, gltf.scene, sc, filename)
                 : APP.ik.retargetGltfClip(targetItem, gltf.scene, sc, canonicalBoneKey);
-              newEntries.push({ name: gltf.animations.length > 1 ? `${filename}: ${sc.name}` : filename, clip, audio: null, kind: 'retarget', speech: SPEECH_TAG_RE.test(`${filename} ${sc.name || ''}`) });
+              targetItem.clips.push({ name: gltf.animations.length > 1 ? `${filename}: ${sc.name}` : filename, clip, audio: null, kind: 'retarget', speech: SPEECH_TAG_RE.test(`${filename} ${sc.name || ''}`) });
             }
-            targetItem.clips.push(...newEntries);
+            // The skeleton rig now exists. If this VSplat is already the active robot, re-initialise the IK skeleton on it.
+            if (targetItem.isAICharacter && APP.bot?.setActiveAICharacter) {
+              APP.bot.setActiveAICharacter(null);
+              APP.bot.setActiveAICharacter(targetItem);
+            }
             playItemClip(targetItem, targetItem.clips.length - 1);
             APP.ui.toast(`🎞️ Retargeted "${filename}" to ${targetItem.name}`); return { ok: true };
           } finally { if (isFile) URL.revokeObjectURL(url); }
