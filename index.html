@@ -3490,16 +3490,13 @@
       for (const hook of APP.frameHooks) { try { hook(dt, now * 0.001); } catch (err) { console.error('[FrameHook Error]', err); } }
       APP.ik?.updateNonAICharacters?.(dt);
 
-      // Post-IK VSplat splat-deformation pass: ensures zero-lag Gaussian splat skinning for active AI VSplats & Mixamo-retargeted VSplats
+      // Post-IK VSplat splat-deformation pass: flush once per frame when native playback is not driving the VSplat.
       for (let i = 0; i < sceneItems.length; i++) {
         const item = sceneItems[i];
         if (item.type !== 'VSPLAT' || !item.object.visible) continue;
         const activeEntry = item.clips[item.activeClipIdx];
         const hasNativePlaying = !item.isAICharacter && item.clips.length > 0 && activeEntry?.kind !== 'retarget' && getEffectiveTimeScale(item) !== 0;
-        if (!hasNativePlaying) {
-          APP.ik?.flushVSplatItem?.(item);
-          if (typeof item.object.update === 'function') { try { item.object.update(0); } catch (_) {} }
-        }
+        if (!hasNativePlaying) APP.ik?.flushVSplatItem?.(item);
       }
 
       stepPhysics(dt);
