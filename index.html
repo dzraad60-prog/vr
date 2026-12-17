@@ -1797,6 +1797,9 @@
               const s = (bH > 1e-3 && rH > 1e-3) ? bH / rH : 1;
               rigWrap.scale.setScalar(s);
               targetItem.rigSource = rigWrap; targetItem.rigSourceFile = filename;
+              // If this VSPLAT is already the active AI body, rebuild the IK binding now.
+              // Otherwise robot.bones would still point at the old proxy/rest skeleton.
+              if (targetItem.isAICharacter) APP.ik?.initRobot?.(targetItem.object, targetItem);
             }
             if (!targetItem.ik && !targetItem.isAICharacter) setItemClassification(targetItem, 'character');
             const newEntries = [];
@@ -3480,12 +3483,16 @@
           const dur = activeEntry?.clip?.duration || 0;
           if (dur > 0) { while (item.animClock < 0) item.animClock += dur; while (item.animClock >= dur) item.animClock -= dur; }
         }
-        if (item.isAICharacter && !aiDrivenByClip) {
+        if (item.type === 'VSPLAT' && isRetarget) {
+          // Sample the shared GLB/Viggle rig before frameHooks run, including AI characters.
+          // Previously the AI branch skipped this, leaving the IK skeleton in its rest pose.
+          if (scale !== 0 && (!item.isAICharacter || aiDrivenByClip)) {
+            APP.ik?.sampleRetargetedClip?.(activeEntry.clip, item.animClock);
+          }
+        } else if (item.isAICharacter && !aiDrivenByClip) {
           // Driven by updateIKFrame() via APP.frameHooks
         } else if (item.mixer) {
           item.mixer.timeScale = scale; item.mixer.update(dt);
-        } else if (item.type === 'VSPLAT' && isRetarget) {
-          if (scale !== 0) APP.ik?.sampleRetargetedClip?.(activeEntry.clip, item.animClock);
         } else if (item.type === 'VSPLAT' && typeof item.object.update === 'function') {
           if (item.clips.length > 0) {
             if (scale < 0) {
