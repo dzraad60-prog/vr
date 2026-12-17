@@ -2,12 +2,12 @@
 
 # ======================================================================
 # ik.txt — Unified Biomechanical IK, VSPLAT/GLB Universal Rig,
-#          Runtime Mixamo Retargeting & Multi-Character Physics (v6.7)
+#          Runtime Mixamo Retargeting & Multi-Character Physics (v6.6)
 # ======================================================================
 
 @ability: robot_ik_physics
 @autorun
-@desc: Runtime Mixamo FBX->VSplat retargeting with cached bone mappings & T/A-pose alignment, interchangeable VSplat AI robot bodies, MetaHuman/Viggle 86/441-joint rig discovery & splat skinning flush, singularity-free torso-plane 2-bone IK, anatomical forearm roll limiter, single-leg balance/hop support, realistic IK handle pull/push, Cannon-es colliders, phalanx BVH wrapping, and facial jaw/morph lip-sync.
+@desc: Runtime Mixamo FBX->VSplat retargeting with cached bone mappings & T/A-pose alignment, interchangeable VSplat AI robot bodies, singularity-free torso-plane 2-bone IK, anatomical forearm roll limiter, realistic IK handle pull/push with balance steps, Cannon-es colliders, phalanx BVH wrapping, and facial jaw/morph lip-sync.
 @match: ik physics
 @code:
 (function () {
@@ -18,6 +18,7 @@
     const {
       getEntRoot, ensureEntityProps, syncEntityPhysicsBody, isEntityHeldByRobot, isAttachedToRobot, isRobotTargetEntity,
       getEntityCollider, getEntityBoundsWorld, getEntityWorldCenter, getEntityMinY,
+      resolveEntityWorldCollisions, addEntitySpin,
       normalizeAngle, robotLocalToWorld, robotFloorToWorld, robotDirToWorld, worldToRobotLocal, worldDirToRobotLocal,
       setRobotMode, saveLearnerState
     } = C;
@@ -128,7 +129,7 @@
     // 1. UNIVERSAL VSPLAT / GLB RIG DISCOVERY, REST POSE & FLUSHING
     // ==================================================================
     const STANDARD_JOINT_NAMES = [
-      'root', 'pelvis', 'hips', 'Pelvis', 'Hips', 'mixamorigHips',
+      'pelvis', 'hips', 'Pelvis', 'Hips', 'mixamorigHips',
       'spine_01', 'spine_02', 'spine_03', 'spine_04', 'spine_05', 'spine', 'spine1', 'spine2',
       'neck_01', 'neck_02', 'neck', 'head', 'Neck_01', 'Neck', 'Head',
       'clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l', 'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r',
@@ -141,17 +142,6 @@
     ];
     const BONE_NAME_HINT_RE = /(pelvis|hip|spine|chest|neck|head|clavicle|shoulder|upperarm|lowerarm|forearm|arm|hand|wrist|thumb|index|middle|ring|pinky|thigh|calf|shin|leg|knee|foot|ankle|toe|ball_[lr]|facial|jaw|lip|eyelid)/i;
     const dirtyBones = new Set();
-
-    function removeProxyBones(root) {
-      if (!root) return;
-      const toRemove = [];
-      root.traverse((o) => { if (o.userData?.ikProxy || /^ikProxy/i.test(o.name || '')) toRemove.push(o); });
-      for (let i = 0; i < toRemove.length; i++) {
-        const b = toRemove[i];
-        if (b.parent) b.parent.remove(b);
-        dirtyBones.delete(b);
-      }
-    }
 
     function saveRestPoseForBones(bones) {
       for (let i = 0; i < bones.length; i++) {
@@ -171,25 +161,11 @@
       root.updateMatrixWorld(true);
     }
 
-    function isDescendantOf(node, root) {
-      let cur = node;
-      while (cur) { if (cur === root) return true; cur = cur.parent; }
-      return false;
-    }
-
     function collectAllBonesAndSkeletons(root) {
       const bones = [], seenBones = new Set(), skeletons = new Set(), boneTextures = new Set(), skinTargets = new Set(), engineBoneLinks = new Map(), visited = new Set();
-      const rawJointRecords = [];
-
       const addNode = (b, forceName = null) => {
-        if (!b || typeof b !== 'object' || b.userData?.ikProxy || /^ikProxy/i.test(b.name || '')) return null;
-        if (seenBones.has(b)) return b;
-        if (b.quaternion && b.position && (b.isObject3D || b.rotation)) {
-          seenBones.add(b);
-          if (forceName && !b.name) b.name = forceName;
-          bones.push(b);
-          return b;
-        }
+        if (!b || typeof b !== 'object' || seenBones.has(b)) return null;
+        if (b.quaternion && b.position && (b.isObject3D || b.rotation)) { seenBones.add(b); if (forceName && !b.name) b.name = forceName; bones.push(b); return b; }
         return null;
       };
       const linkEngine = (name, rec) => {
@@ -199,108 +175,55 @@
           const arr = engineBoneLinks.get(k); if (!arr.includes(rec)) arr.push(rec);
         }
       };
-      const maybeRecordRawJoint = (rec, fallbackName = null) => {
-        if (!rec || typeof rec !== 'object') return;
-        const jName = rec.name || rec.jointName || fallbackName;
-        if (!jName) return;
-        linkEngine(jName, rec);
-        if (!rec.isObject3D && (rec.quaternion || rec.localRotation || rec.rotation || rec.position || rec.localPosition)) {
-          rawJointRecords.push({ name: jName, rec });
-        }
-      };
       const addCol = (col) => {
         if (!col) return;
-        if (Array.isArray(col)) col.forEach(b => { const a = addNode(b); if (!a) maybeRecordRawJoint(b); else if (a?.name) linkEngine(a.name, a); });
-        else if (col instanceof Set) col.forEach(b => { const a = addNode(b); if (!a) maybeRecordRawJoint(b); });
-        else if (col instanceof Map) col.forEach((b, k) => { const a = addNode(b, String(k)); if (!a) maybeRecordRawJoint(b, String(k)); else linkEngine(String(k), b); });
-        else if (typeof col === 'object') for (const [k, b] of Object.entries(col)) { const a = addNode(b, k); if (!a) maybeRecordRawJoint(b, k); else linkEngine(k, b); }
+        if (Array.isArray(col)) col.forEach(b => { const a = addNode(b); if (!a && b && (b.name || b.id)) linkEngine(b.name || b.id, b); else if (a?.name) linkEngine(a.name, a); });
+        else if (col instanceof Set) col.forEach(b => addNode(b));
+        else if (col instanceof Map) col.forEach((b, k) => { addNode(b, String(k)); if (b && typeof b === 'object') linkEngine(String(k), b); });
+        else if (typeof col === 'object') for (const [k, b] of Object.entries(col)) { addNode(b, k); if (b && typeof b === 'object') linkEngine(k, b); }
       };
       const inspect = (obj, depth = 0) => {
-        if (!obj || typeof obj !== 'object' || visited.has(obj) || depth > 5) return; visited.add(obj);
+        if (!obj || typeof obj !== 'object' || visited.has(obj) || depth > 4) return; visited.add(obj);
         if (obj.isSkeleton || (Array.isArray(obj.bones) && typeof obj.update === 'function')) { skeletons.add(obj); if (obj.boneTexture) boneTextures.add(obj.boneTexture); }
         if (obj.isDataTexture || obj.isTexture) { boneTextures.add(obj); return; }
-        if (obj.skin || obj.updateSkinning || obj.updateMatrices || obj.computeWorldMatrices || obj.updateWorldMatrices || obj.applyPose || obj.updatePose || obj.syncPose || obj.updateJoints || obj.upload || obj.computeSkinning || obj.updateBoneMatrices) skinTargets.add(obj);
-        [obj.bones, obj._bones, obj.joints, obj._joints, obj.jointMap, obj._jointMap, obj.boneMap, obj._boneMap, obj.byName, obj.nodes, obj._nodes, obj.jointNodes].forEach(addCol);
+        if (obj.skin || obj.updateSkinning || obj.updateMatrices || obj.computeWorldMatrices || obj.updateWorldMatrices || obj.applyPose || obj.updatePose || obj.syncPose || obj.updateJoints || obj.upload || obj.computeSkinning) skinTargets.add(obj);
+        [obj.bones, obj._bones, obj.joints, obj._joints, obj.jointMap, obj._jointMap, obj.boneMap, obj._boneMap, obj.byName, obj.nodes, obj._nodes].forEach(addCol);
         if (obj.rootBone) addNode(obj.rootBone);
         if (obj.skeleton) inspect(obj.skeleton, depth + 1); if (obj._skeleton) inspect(obj._skeleton, depth + 1);
         if (obj.armature) inspect(obj.armature, depth + 1); if (obj._armature) inspect(obj._armature, depth + 1);
         if (obj.boneTexture) boneTextures.add(obj.boneTexture);
-        for (const fn of ['joint', 'getJoint', 'getBone', 'bone', 'findJoint', 'getNode']) if (typeof obj[fn] === 'function') for (const jn of STANDARD_JOINT_NAMES) try { const j = obj[fn](jn); if (j) { const a = addNode(j, jn); if (!a) maybeRecordRawJoint(j, jn); linkEngine(jn, j); } } catch (_) {}
-        for (const k of ['character', '_character', 'rig', '_rig', 'armature', '_armature', 'pose', '_pose', 'mesh', '_mesh', 'splat', '_splat', 'splatMesh', '_splatMesh', 'skin', '_skin', 'state', '_state', 'model', '_model']) {
+        for (const fn of ['joint', 'getJoint', 'getBone', 'bone']) if (typeof obj[fn] === 'function') for (const jn of STANDARD_JOINT_NAMES) try { const j = obj[fn](jn); if (j) { addNode(j, jn); linkEngine(jn, j); } } catch (_) {}
+        for (const k of ['character', '_character', 'rig', '_rig', 'armature', '_armature', 'pose', '_pose', 'mesh', '_mesh', 'splat', '_splat', 'splatMesh', '_splatMesh', 'skin', '_skin', 'state', '_state']) {
           if (obj[k] && typeof obj[k] === 'object') inspect(obj[k], depth + 1);
         }
       };
       inspect(root, 0);
       root.traverse((o) => {
-        if (o.userData?.ikProxy || /^ikProxy/i.test(o.name || '')) return;
         if (o.skeleton) inspect(o.skeleton, 1); if (o._skeleton) inspect(o._skeleton, 1);
         if (o.material?.uniforms) for (const [uN, u] of Object.entries(o.material.uniforms)) if (u?.value && (u.value.isDataTexture || u.value.isTexture) && /bone|skin|pose|joint|mat/i.test(uN)) boneTextures.add(u.value);
         if (o.isBone || (o.name && BONE_NAME_HINT_RE.test(o.name) && o !== root)) addNode(o);
-        if (o.skin || o.updateSkinning || o.updateMatrices || o.computeWorldMatrices || o.applyPose || o.updatePose) skinTargets.add(o);
+        if (o.skin || o.updateSkinning || o.updateMatrices || o.computeWorldMatrices || o.applyPose) skinTargets.add(o);
       });
-
-      // If the VSplat engine exposed plain joint objects (not Three.js Object3Ds), synthesize live mirror Bones attached to root!
-      let mirrorRoot = null;
-      if (bones.length === 0 && rawJointRecords.length > 0) {
-        mirrorRoot = new THREE.Group(); mirrorRoot.name = '__vsplatMirrorRig'; mirrorRoot.userData.ikMirrorRig = true;
-        const byName = new Map(), byRec = new Map();
-        for (const item of rawJointRecords) {
-          const b = new THREE.Bone(); b.name = item.name; b.userData.ikMirror = true;
-          const r = item.rec, p = r.position || r.localPosition || r.translation, q = r.quaternion || r.localRotation;
-          if (p) { if (Array.isArray(p) || ArrayBuffer.isView(p)) b.position.set(p[0] || 0, p[1] || 0, p[2] || 0); else if (p.x !== undefined) b.position.set(p.x, p.y, p.z); }
-          if (q) { if (Array.isArray(q) || ArrayBuffer.isView(q)) b.quaternion.set(q[0] || 0, q[1] || 0, q[2] || 0, q[3] ?? 1); else if (q.x !== undefined) b.quaternion.set(q.x, q.y, q.z, q.w ?? 1); }
-          byName.set(item.name, b); byRec.set(r, b); bones.push(b); linkEngine(item.name, r);
-        }
-        for (const item of rawJointRecords) {
-          const b = byName.get(item.name), r = item.rec;
-          const pBone = (r.parent && typeof r.parent === 'object' ? byRec.get(r.parent) : null)
-            || (typeof r.parent === 'string' ? byName.get(r.parent) : null)
-            || (typeof r.parentName === 'string' ? byName.get(r.parentName) : null)
-            || (Number.isInteger(r.parentIndex) && r.parentIndex >= 0 && rawJointRecords[r.parentIndex] ? byName.get(rawJointRecords[r.parentIndex].name) : null);
-          (pBone || mirrorRoot).add(b);
-        }
-        root.add(mirrorRoot);
-        mirrorRoot.updateMatrixWorld(true);
-      }
-
-      // Collect any detached top-level bone roots so flushVSplatRig can update their matrixWorld cleanly
-      const detachedRoots = new Set();
-      for (let i = 0; i < bones.length; i++) {
-        let top = bones[i];
-        while (top.parent) top = top.parent;
-        if (top !== root && !isDescendantOf(top, root)) detachedRoots.add(top);
-      }
-
       saveRestPoseForBones(bones);
-      return { bones, skeletons: Array.from(skeletons), boneTextures: Array.from(boneTextures), skinTargets: Array.from(skinTargets), engineBoneLinks, detachedRoots: Array.from(detachedRoots), mirrorRoot };
+      return { bones, skeletons: Array.from(skeletons), boneTextures: Array.from(boneTextures), skinTargets: Array.from(skinTargets), engineBoneLinks };
     }
 
     function flushVSplatRig(rootObj, rigMeta, bonesList) {
       if (!rootObj || !rigMeta || rigMeta.isProxy) return;
-      const allBones = bonesList || rigMeta.bones || [];
-      const toPush = allBones.filter(b => dirtyBones.has(b));
-      const hadDirty = toPush.length > 0;
-      if (!hadDirty && !rigMeta._forceNextSkin) return;
-      rigMeta._forceNextSkin = false;
-
+      if (!flushVSplatRig._reported) {
+        flushVSplatRig._reported = true;
+        const rb = bonesList || rigMeta.bones || [];
+        const linked = rb.filter(b => rigMeta.engineBoneLinks?.has(String(b.name).toLowerCase()) || rigMeta.engineBoneLinks?.has(canonKey(b.name))).length;
+        console.log('[VSplat] rig bones linked to splat:', linked, 'of', rb.length, '| splat joint keys:', rigMeta.engineBoneLinks ? rigMeta.engineBoneLinks.size : 0);
+      }
+      const toPush = (bonesList || rigMeta.bones || []).filter(b => dirtyBones.has(b));
+      if (!toPush.length) return;
       for (let i = 0; i < toPush.length; i++) {
         const b = toPush[i];
         if (b.matrixAutoUpdate === false && typeof b.updateMatrix === 'function') b.updateMatrix();
         b.matrixWorldNeedsUpdate = true;
       }
       rootObj.updateMatrixWorld(true);
-      if (rigMeta.detachedRoots?.length) {
-        for (let i = 0; i < rigMeta.detachedRoots.length; i++) {
-          const dr = rigMeta.detachedRoots[i];
-          if (dr) {
-            dr.position.copy(rootObj.position);
-            dr.quaternion.copy(rootObj.quaternion);
-            dr.scale.copy(rootObj.scale);
-            dr.updateMatrixWorld(true);
-          }
-        }
-      }
-
       if (rigMeta.engineBoneLinks && rigMeta.engineBoneLinks.size) {
         for (let i = 0; i < toPush.length; i++) {
           const b = toPush[i], links = rigMeta.engineBoneLinks.get(String(b.name || '').toLowerCase()) || rigMeta.engineBoneLinks.get(canonKey(b.name));
@@ -312,46 +235,23 @@
               else if (Array.isArray(rec.quaternion) || ArrayBuffer.isView(rec.quaternion)) { rec.quaternion[0] = b.quaternion.x; rec.quaternion[1] = b.quaternion.y; rec.quaternion[2] = b.quaternion.z; rec.quaternion[3] = b.quaternion.w; }
               else if (rec.rotation?.set) rec.rotation.set(b.rotation.x, b.rotation.y, b.rotation.z);
               if (rec.localRotation?.set) rec.localRotation.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
-              else if (Array.isArray(rec.localRotation) || ArrayBuffer.isView(rec.localRotation)) { rec.localRotation[0] = b.quaternion.x; rec.localRotation[1] = b.quaternion.y; rec.localRotation[2] = b.quaternion.z; rec.localRotation[3] = b.quaternion.w; }
-              if (rec.position?.copy) rec.position.copy(b.position);
-              else if (Array.isArray(rec.position) || ArrayBuffer.isView(rec.position)) { rec.position[0] = b.position.x; rec.position[1] = b.position.y; rec.position[2] = b.position.z; }
-              rec.matrix?.copy?.(b.matrix); rec.matrixWorld?.copy?.(b.matrixWorld);
+              rec.position?.copy?.(b.position); rec.matrix?.copy?.(b.matrix); rec.matrixWorld?.copy?.(b.matrixWorld);
               rec.updateMatrix?.();
             } catch (_) {}
           }
         }
       }
-
       const arm = rootObj.character?.armature || rootObj.armature;
       if (arm) {
         if (typeof arm.setJointRotation === 'function' || typeof arm.setLocalRotation === 'function') {
-          for (let i = 0; i < toPush.length; i++) {
-            const b = toPush[i];
-            try { arm.setJointRotation?.(b.name, b.quaternion); } catch (_) {}
-            try { arm.setLocalRotation?.(b.name, b.quaternion); } catch (_) {}
-            if (b === toPush[0] && typeof arm.setJointPosition === 'function') {
-              try { arm.setJointPosition(b.name, b.position); } catch (_) {}
-            }
-          }
+          for (let i = 0; i < toPush.length; i++) { const b = toPush[i]; try { arm.setJointRotation?.(b.name, b.quaternion); } catch (_) {} try { arm.setLocalRotation?.(b.name, b.quaternion); } catch (_) {} }
         }
         ['update', 'updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices'].forEach(fn => { if (typeof arm[fn] === 'function') try { arm[fn](); } catch (_) {} });
       }
       for (const sk of (rigMeta.skeletons || [])) try { sk.update(); if (sk.boneTexture) sk.boneTexture.needsUpdate = true; } catch (_) {}
       for (const tex of (rigMeta.boneTextures || [])) try { tex.needsUpdate = true; } catch (_) {}
-      let skinnedViaTarget = false;
-      for (const tgt of (rigMeta.skinTargets || [])) {
-        for (const fn of ['updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices', 'updateBoneMatrices', 'skin', 'computeSkinning', 'updateSkinning', 'updateSkin', 'applyPose', 'updatePose', 'syncPose', 'uploadBones', 'upload', 'updateJoints']) {
-          if (typeof tgt[fn] === 'function') {
-            try { tgt[fn](); if (fn === 'skin' || fn === 'computeSkinning' || fn === 'updateSkinning' || fn === 'updateSkin' || fn === 'applyPose') skinnedViaTarget = true; } catch (_) {}
-          }
-        }
-      }
-      if (!skinnedViaTarget && typeof rootObj.character?.skin === 'function') {
-        try { rootObj.character.skin(); skinnedViaTarget = true; } catch (_) {}
-      }
-      // Some VSplat builds only push GPU splat vertices inside update(0) when no native clip is attached
-      if (!skinnedViaTarget && typeof rootObj.update === 'function' && !rootObj.clip && !rootObj._clip && !rootObj.activeClip && !rootObj._activeClip) {
-        try { rootObj.update(0); } catch (_) {}
+      for (const tgt of (rigMeta.skinTargets || [])) for (const fn of ['updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices', 'updateBoneMatrices', 'skin', 'computeSkinning', 'updateSkinning', 'updateSkin', 'applyPose', 'updatePose', 'syncPose', 'uploadBones', 'upload', 'updateJoints']) {
+        if (typeof tgt[fn] === 'function') try { tgt[fn](); } catch (_) {}
       }
       for (let i = 0; i < toPush.length; i++) dirtyBones.delete(toPush[i]);
     }
@@ -395,26 +295,19 @@
     function toggleHandles() { return setHandlesVisible(!ikMode); }
     function syncHandlesToBones() {
       if (!robot.ready || !handlesGroup.visible) return;
-      if (robot.root) robot.root.updateMatrixWorld(true);
-      const b = robot.bones;
-      const snap = (id, bone, upOff = 0, fwdOff = 0) => {
-        const h = ikHandles[id]; if (!h || h.grabbed) return;
-        if (!bone) { h.mesh.visible = false; return; }
-        h.mesh.visible = true;
-        bone.updateMatrixWorld(true);
-        bone.getWorldPosition(_v1);
-        h.mesh.position.set(_v1.x + Math.sin(robot.bodyYaw) * fwdOff, _v1.y + upOff, _v1.z + Math.cos(robot.bodyYaw) * fwdOff);
+      const b = robot.bones, snap = (id, bone, ox = 0, oy = 0, oz = 0) => {
+        const h = ikHandles[id]; if (!h || h.grabbed || !bone) return;
+        bone.getWorldPosition(_v1); h.mesh.position.set(_v1.x + ox, _v1.y + oy, _v1.z + oz);
         if (!h.overrideActive) h.worldPos.copy(h.mesh.position);
       };
-      const sc = THREE.MathUtils.clamp((embodiedSelf.body.estimatedHeight || 1.65) / 1.65, 0.4, 2.2);
-      snap('head', b.head, 0.12 * sc, 0.04 * sc); snap('hips', b.hips); snap('left_hand', b.lefthand); snap('right_hand', b.righthand);
+      snap('head', b.head, 0, 0.14, 0.06); snap('hips', b.hips); snap('left_hand', b.lefthand); snap('right_hand', b.righthand);
       snap('left_elbow', b.leftforearm); snap('right_elbow', b.rightforearm); snap('left_foot', b.leftfoot); snap('right_foot', b.rightfoot);
       snap('left_knee', b.leftleg); snap('right_knee', b.rightleg);
     }
     function tryGrabHandle(worldPos, handQuat) {
       if (!ikMode) return null;
-      let best = null, bestDist = 0.14;
-      for (const h of Object.values(ikHandles)) { if (!h.mesh.visible) continue; const d = worldPos.distanceTo(h.mesh.position); if (d < bestDist) { bestDist = d; best = h; } }
+      let best = null, bestDist = 0.12;
+      for (const h of Object.values(ikHandles)) { const d = worldPos.distanceTo(h.mesh.position); if (d < bestDist) { bestDist = d; best = h; } }
       if (best) { best.grabbed = true; best.overrideActive = true; best.mat.emissiveIntensity = 1.4; best.worldPos.copy(best.mesh.position); best.grabStartPos.copy(best.mesh.position); if (handQuat) { best.hasQuat = true; best.worldQuat.copy(handQuat); } setRobotMode('ik_edit', 0.16); return best; }
       const hitNonAI = findNonAIGrabHandle(new THREE.Ray(worldPos, _up), worldPos);
       if (hitNonAI) { beginNonAIGrab(hitNonAI.handle, hitNonAI.point); return hitNonAI.handle; }
@@ -422,7 +315,7 @@
     }
     function raycastHandles(rc) {
       if (!ikMode) return null;
-      const hits = rc.intersectObjects(ikHandleMeshes.filter(m => m.visible), false);
+      const hits = rc.intersectObjects(ikHandleMeshes, false);
       if (hits.length) {
         const h = Object.values(ikHandles).find(it => it.mesh === hits[0].object) || null;
         if (h) { h.grabbed = true; h.overrideActive = true; h.mat.emissiveIntensity = 1.4; h.grabStartPos.copy(h.mesh.position); setRobotMode('ik_edit', 0.16); return h; }
@@ -470,15 +363,12 @@
     // 3. UNIFIED CANONICAL HUMANOID BONE MAPPING & SKELETON CACHE
     // ==================================================================
     const FINGER_KEY_RE = /^(left|right)(?:hand)?(thumb|index|middle|ring|pinky)(?:finger)?0?([1-4])$/;
-    const HELPER_BONE_RE = /(twist|roll|helper|ik|pole|socket|end|nub|leaf|attachment|weapon|eye|jaw|hair|skirt|breast|cloth|metacarpal|bicep|corrective|drv|pec|deltoid|wristin|wristout|anklebck|kneefwd|elbowbck|calfknee|thighin|thighout)/i;
     const CANON_ALIASES = {
-      // IMPORTANT: NEVER alias 'root' to 'hips'! MetaHuman/Viggle has 'root' at floor (0,0,0) and 'pelvis' at hip height!
-      pelvis:'hips', hip:'hips', hips:'hips', waist:'hips', cog:'hips',
+      pelvis:'hips', hip:'hips', hips:'hips', root:'hips', rootmotion:'hips', waist:'hips', cog:'hips',
       abdomen:'spine', lowerback:'spine', spine0:'spine', spine01:'spine', spine:'spine',
       midspine:'spine1', spine02:'spine1', spine1:'spine1',
       chest:'spine2', upperchest:'spine2', ribcage:'spine2', spine03:'spine2', spine2:'spine2',
-      spine04:'spine3', spine3:'spine3', spine05:'spine4', spine4:'spine4',
-      neck01:'neck', neck1:'neck', neck02:'neck2', neck2:'neck2', neck:'neck', head:'head',
+      neck01:'neck', neck1:'neck', neck:'neck', head:'head',
       leftclavicle:'leftshoulder', leftcollar:'leftshoulder', claviclel:'leftshoulder', lclavicle:'leftshoulder', collarl:'leftshoulder', shoulderl:'leftshoulder', leftshoulder:'leftshoulder',
       rightclavicle:'rightshoulder', rightcollar:'rightshoulder', clavicler:'rightshoulder', rclavicle:'rightshoulder', collarr:'rightshoulder', shoulderr:'rightshoulder', rightshoulder:'rightshoulder',
       leftupperarm:'leftarm', upperarml:'leftarm', lupperarm:'leftarm', arml:'leftarm', leftbicep:'leftarm', leftarm:'leftarm',
@@ -538,14 +428,13 @@
         if (liveMap.size > 0) return { sig, map: liveMap };
       }
       const map = new Map();
+      const isHelper = (n) => /(twist|roll|helper|ik|pole|socket|end|nub|leaf|attachment|weapon|eye|jaw|hair|skirt|breast|cloth|metacarpal)/i.test(n || '');
       for (let i = 0; i < bones.length; i++) {
         const b = bones[i]; if (!b || !b.name) continue;
-        if (HELPER_BONE_RE.test(b.name)) continue;
+        if (isHelper(b.name)) continue;
         const ck = canonKey(b.name);
         if (ck && !map.has(ck)) map.set(ck, b);
       }
-      // Map MetaHuman spine_04 / spine_05 -> spine2 if upper chest is spine_05
-      if (map.has('spine4') && !map.has('spine2')) map.set('spine2', map.get('spine4'));
       const nameDict = new Map();
       for (const [ck, b] of map.entries()) nameDict.set(ck, b.name);
       skeletonBoneMapCache.set(sig, nameDict);
@@ -554,43 +443,36 @@
     }
 
     function resolveHumanoidBones(model) {
-      removeProxyBones(model);
       const collected = collectAllBonesAndSkeletons(model);
       const rawMap = {}, list = [], uniqBones = [], seenB = new Set(), used = new Set();
       const reg = (bone) => {
-        if (!bone || bone.userData?.ikProxy || /^ikProxy/i.test(bone.name || '')) return;
-        const k = canonKey(bone.name);
+        if (!bone) return; const k = canonKey(bone.name);
         if (k && !rawMap[k]) rawMap[k] = bone;
         if (!seenB.has(bone)) { seenB.add(bone); uniqBones.push(bone); list.push({ k, raw: String(bone.name || '').toLowerCase(), bone }); }
       };
       collected.bones.forEach(reg);
       model.traverse((n) => {
-        if (n.userData?.ikProxy || /^ikProxy/i.test(n.name || '')) return;
         if (n.isMesh) { n.castShadow = false; n.receiveShadow = false; n.frustumCulled = false; }
         if (n.isBone || n.type === 'Bone') reg(n);
         if (n.isSkinnedMesh && n.skeleton) { try { n.skeleton.update(); } catch (_) {} (n.skeleton.bones || []).forEach(reg); }
       });
       saveRestPoseForBones(uniqBones);
 
-      const isHelper = (it) => HELPER_BONE_RE.test(it.raw);
+      const isHelper = (it) => /(twist|roll|helper|ik|pole|socket|end|nub|leaf|attachment|weapon|eye|jaw|hair|skirt|breast|cloth|metacarpal)/i.test(it.raw);
       const claim = (bn) => { if (!bn || used.has(bn)) return null; used.add(bn); return bn; };
       const pick = (cands, sideFilter = null) => {
-        for (const c of cands) { const bn = rawMap[c]; if (bn && !used.has(bn) && !HELPER_BONE_RE.test(bn.name || '')) return claim(bn); }
+        for (const c of cands) { const bn = rawMap[c]; if (bn && !used.has(bn) && !/(twist|roll|helper|ik|pole)/i.test(bn.name || '')) return claim(bn); }
         for (const c of cands) { const hit = list.find((it) => !used.has(it.bone) && !isHelper(it) && it.k.includes(c) && (!sideFilter || it.k.startsWith(sideFilter))); if (hit) return claim(hit.bone); }
         return null;
       };
       const bones = Object.assign({}, rawMap);
-      bones.hips = pick(['hips', 'pelvis', 'hip', 'waist', 'cog']);
+      bones.hips = pick(['hips', 'pelvis', 'hip', 'rootmotion', 'waist', 'cog']);
       bones.spine = pick(['spine', 'spine01', 'spine1', 'spine0', 'abdomen', 'lowerback']);
-      bones.spine1 = pick(['spine1', 'spine02', 'spine2', 'midspine', 'torso']);
-      // Prefer highest chest bone (spine_05 / spine_04 / spine_03 / spine2) so chest aiming & shoulder attachment match MetaHuman proportions
-      bones.spine2 = pick(['spine4', 'spine3', 'spine2', 'upperchest', 'chest', 'ribcage']);
-      bones.spineExtra = ['spine2', 'spine3', 'spine4'].map(k => rawMap[k]).filter(bn => bn && bn !== bones.spine && bn !== bones.spine1 && bn !== bones.spine2);
-      bones.neck = pick(['neck', 'neck01', 'neck1']);
-      bones.neck2 = pick(['neck2', 'neck02']);
-      bones.head = pick(['head']);
-      bones.leftarm = pick(['leftarm', 'leftupperarm', 'upperarml', 'arml'], 'left');
-      bones.rightarm = pick(['rightarm', 'rightupperarm', 'upperarmr', 'armr'], 'right');
+      bones.spine1 = pick(['spine1', 'spine02', 'spine2', 'chest', 'torso', 'midspine']);
+      bones.spine2 = pick(['spine2', 'spine03', 'spine3', 'upperchest', 'chest', 'ribcage']);
+      bones.neck = pick(['neck', 'neck01', 'neck1']); bones.head = pick(['head']);
+      bones.leftarm = pick(['leftarm', 'leftupperarm', 'upperarml', 'arml', 'leftbicep'], 'left');
+      bones.rightarm = pick(['rightarm', 'rightupperarm', 'upperarmr', 'armr', 'rightbicep'], 'right');
       bones.leftshoulder = pick(['leftshoulder', 'leftclavicle', 'leftcollar', 'claviclel'], 'left');
       bones.rightshoulder = pick(['rightshoulder', 'rightclavicle', 'rightcollar', 'clavicler'], 'right');
       if (!bones.leftarm && bones.leftshoulder) { bones.leftarm = bones.leftshoulder; bones.leftshoulder = null; }
@@ -612,10 +494,10 @@
         const b0 = bones[k0], b1 = bones[k1], b2 = bones[k2];
         if (b0 && b1 && !isAncestor(b0, b1)) {
           if (isAncestor(b1, b0)) { bones[k0] = b1; bones[k1] = b0; }
-          else { const kids = (b0.children || []).filter((c) => (c.isBone || c.type === 'Bone') && !HELPER_BONE_RE.test(c.name || '')); if (kids.length) bones[k1] = kids[0]; }
+          else { const kids = (b0.children || []).filter((c) => (c.isBone || c.type === 'Bone') && !/(twist|roll|helper|ik)/i.test(c.name || '')); if (kids.length) bones[k1] = kids[0]; }
         }
         if (bones[k1] && bones[k2] && !isAncestor(bones[k1], bones[k2])) {
-          const kids = (bones[k1].children || []).filter((c) => (c.isBone || c.type === 'Bone') && !HELPER_BONE_RE.test(c.name || '')); if (kids.length) bones[k2] = kids[0];
+          const kids = (bones[k1].children || []).filter((c) => (c.isBone || c.type === 'Bone') && !/(twist|roll|helper|ik)/i.test(c.name || '')); if (kids.length) bones[k2] = kids[0];
         }
       };
       fixLimbChain('leftarm', 'leftforearm', 'lefthand'); fixLimbChain('rightarm', 'rightforearm', 'righthand');
@@ -720,7 +602,6 @@
         robot.root.position.set(0, 0, 0);
         robot.root.rotation.set(0, 0, 0);
       }
-      removeProxyBones(model);
       restoreModelRestPose(model);
 
       robot.boneCal = {};
@@ -731,23 +612,20 @@
       _organic.poleAvoidBiasL.set(0, 0, 0); _organic.poleAvoidBiasR.set(0, 0, 0);
       robot.vrLastOutsideNormal.clear();
 
-      // Always bind robot.bones to the actual character model's skeleton (NOT a detached rigSource)
-      robot.bones = resolveHumanoidBones(model);
-      robot._rigRoot = null;
-      robot._rigBonesList = null;
+      const rigRoot = item?.rigSource || null;
+      const bodyMeta = collectAllBonesAndSkeletons(model);
+      if (rigRoot) restoreModelRestPose(rigRoot);
+      robot.bones = resolveHumanoidBones(rigRoot || model);
+      robot._rigRoot = rigRoot;
+      robot._rigBonesList = rigRoot ? robot._vsplatMeta.bones : null;
+      if (rigRoot) { robot._vsplatMeta = bodyMeta; robot._rigRoot.matrixAutoUpdate = false; }
       const b = robot.bones;
 
-      // Ensure detached bone roots match model's world transform before calibrating lengths/positions
-      model.updateMatrixWorld(true);
-      if (robot._vsplatMeta?.detachedRoots?.length) {
-        for (const dr of robot._vsplatMeta.detachedRoots) {
-          dr.position.copy(model.position); dr.quaternion.copy(model.quaternion); dr.scale.copy(model.scale); dr.updateMatrixWorld(true);
-        }
-      }
-
-      const skelFwdLocal = detectModelLocalForward(model, b);
+      const skelFwdLocal = detectModelLocalForward(rigRoot || model, b);
       robot.modelFacingOffsetYaw = item ? Math.atan2(skelFwdLocal.x, skelFwdLocal.z) : 0;
 
+      // Measure lengths and calibrate in model's current world orientation
+      model.updateMatrixWorld(true);
       const rootY = model.position.y || 0;
       const worldYaw = item ? normalizeAngle(model.rotation.y + robot.modelFacingOffsetYaw) : 0;
       const fwdZ = new THREE.Vector3(Math.sin(worldYaw), 0, Math.cos(worldYaw)).normalize();
@@ -755,9 +633,9 @@
       const rightX = leftX.clone().negate();
       const upY = new THREE.Vector3(0, 1, 0);
 
-      const wp = (bone, out) => { if (bone) { bone.updateMatrixWorld(true); bone.getWorldPosition(out); } return out; };
-      const dist = (bA, bB, fb = 0.28) => { if (!bA || !bB) return fb; wp(bA, _v1); wp(bB, _v2); const d = _v1.distanceTo(_v2); return Number.isFinite(d) ? Math.max(0.08, d) : fb; };
-      const rawDist = (bA, bB) => { if (!bA || !bB) return 0; wp(bA, _v1); wp(bB, _v2); const d = _v1.distanceTo(_v2); return Number.isFinite(d) ? d : 0; };
+      const wp = (bone, out) => { if (bone) bone.getWorldPosition(out); return out; };
+      const dist = (bA, bB, fb = 0.28) => { if (!bA || !bB) return fb; bA.getWorldPosition(_v1); bB.getWorldPosition(_v2); const d = _v1.distanceTo(_v2); return Number.isFinite(d) ? Math.max(0.08, d) : fb; };
+      const rawDist = (bA, bB) => { if (!bA || !bB) return 0; bA.getWorldPosition(_v1); bB.getWorldPosition(_v2); const d = _v1.distanceTo(_v2); return Number.isFinite(d) ? d : 0; };
       const dirBetween = (a, c, fb) => { if (!a || !c) return fb.clone(); const d = wp(c, new THREE.Vector3()).sub(wp(a, new THREE.Vector3())); return d.lengthSq() > 0.0002 ? d.normalize() : fb.clone(); };
 
       robot.lengths.lUpper = dist(b.leftarm, b.leftforearm, 0.28); robot.lengths.lFore = dist(b.leftforearm, b.lefthand, 0.25);
@@ -768,7 +646,7 @@
       if (b.leftarm && b.rightarm) robot.shoulderHalfW = THREE.MathUtils.clamp(dist(b.leftarm, b.rightarm, 0.36) * 0.5, 0.12, 0.28);
 
       if (b.hips) {
-        wp(b.hips, _v1);
+        b.hips.getWorldPosition(_v1);
         robot.hipsRestWorldY = THREE.MathUtils.clamp(Number.isFinite(_v1.y - rootY) ? (_v1.y - rootY) : 0.94, 0.62, 1.32);
         const relHips = _v1.clone().sub(model.position);
         robot.hipsRestOffsetX = THREE.MathUtils.clamp(relHips.dot(leftX), -0.06, 0.06);
@@ -782,8 +660,8 @@
 
       const floorY = APP.getFloorYAt ? APP.getFloorYAt(robot.worldPos.x, robot.worldPos.z) : 0;
       const halfFootW = THREE.MathUtils.clamp(robot.shoulderHalfW * 0.68, 0.10, 0.15);
-      if (b.leftfoot) { wp(b.leftfoot, _v1); robot.ankleRestY = THREE.MathUtils.clamp(Number.isFinite(_v1.y - rootY) ? (_v1.y - rootY) : 0.08, 0.03, 0.16); }
-      if (b.rightfoot && !b.leftfoot) { wp(b.rightfoot, _v1); robot.ankleRestY = THREE.MathUtils.clamp(Number.isFinite(_v1.y - rootY) ? (_v1.y - rootY) : 0.08, 0.03, 0.16); }
+      if (b.leftfoot) { b.leftfoot.getWorldPosition(_v1); robot.ankleRestY = THREE.MathUtils.clamp(Number.isFinite(_v1.y - rootY) ? (_v1.y - rootY) : 0.08, 0.03, 0.16); }
+      if (b.rightfoot && !b.leftfoot) { b.rightfoot.getWorldPosition(_v1); robot.ankleRestY = THREE.MathUtils.clamp(Number.isFinite(_v1.y - rootY) ? (_v1.y - rootY) : 0.08, 0.03, 0.16); }
 
       robotFloorToWorld(halfFootW, floorY + robot.ankleRestY, 0, robot.feet.left.cur);
       robot.feet.left.start.copy(robot.feet.left.cur); robot.feet.left.target.copy(robot.feet.left.cur);
@@ -793,19 +671,9 @@
       robot.feet.right.start.copy(robot.feet.right.cur); robot.feet.right.target.copy(robot.feet.right.cur);
       robot.feet.right.yaw = robot.bodyYaw; robot.feet.right.startYaw = robot.bodyYaw; robot.feet.right.targetYaw = robot.bodyYaw; robot.feet.right.stepping = false;
 
-      calibrateBoneAim('hips', b.hips, upY, fwdZ);
-      calibrateBoneAim('spine', b.spine, dirBetween(b.spine, b.spine1 || b.spine2 || b.neck, upY), fwdZ);
-      calibrateBoneAim('spine1', b.spine1, dirBetween(b.spine1, (b.spineExtra?.[0]) || b.spine2 || b.neck, upY), fwdZ);
-      if (b.spineExtra?.length) {
-        b.spineExtra.forEach((eb, i) => {
-          const nextB = b.spineExtra[i + 1] || b.spine2 || b.neck;
-          calibrateBoneAim(`spineExtra_${i}`, eb, dirBetween(eb, nextB, upY), fwdZ);
-        });
-      }
-      calibrateBoneAim('spine2', b.spine2, dirBetween(b.spine2, b.neck || b.head, upY), fwdZ);
-      calibrateBoneAim('neck', b.neck, dirBetween(b.neck, b.neck2 || b.head, upY), fwdZ);
-      if (b.neck2) calibrateBoneAim('neck2', b.neck2, dirBetween(b.neck2, b.head, upY), fwdZ);
-      calibrateBoneAim('head', b.head, upY, fwdZ);
+      calibrateBoneAim('hips', b.hips, upY, fwdZ); calibrateBoneAim('spine', b.spine, dirBetween(b.spine, b.spine1 || b.spine2 || b.neck, upY), fwdZ);
+      calibrateBoneAim('spine1', b.spine1, dirBetween(b.spine1, b.spine2 || b.neck, upY), fwdZ); calibrateBoneAim('spine2', b.spine2, dirBetween(b.spine2, b.neck || b.head, upY), fwdZ);
+      calibrateBoneAim('neck', b.neck, dirBetween(b.neck, b.head, upY), fwdZ); calibrateBoneAim('head', b.head, upY, fwdZ);
       if (rawDist(b.leftshoulder, b.leftarm) > 0.025) calibrateBoneAim('leftshoulder', b.leftshoulder, dirBetween(b.leftshoulder, b.leftarm, leftX), upY);
       if (rawDist(b.rightshoulder, b.rightarm) > 0.025) calibrateBoneAim('rightshoulder', b.rightshoulder, dirBetween(b.rightshoulder, b.rightarm, rightX), upY);
       calibrateBoneAim('leftarm', b.leftarm, dirBetween(b.leftarm, b.leftforearm, leftX), upY);
@@ -832,14 +700,14 @@
         const handBone = b[`${side}hand`], idx1 = b[`${side}handindex1`], mid1 = b[`${side}handmiddle1`], pky1 = b[`${side}handpinky1`], idx4 = b[`${side}handindex4`] || b[`${side}handindex3`], foreBone = b[`${side}forearm`];
         let dorsalWorld = upY.clone(), palmFwd = dirBetween(foreBone, handBone, side === 'left' ? leftX : rightX), acrossWorld = fwdZ.clone().negate();
         if (handBone && idx1 && mid1 && pky1) {
-          wp(handBone, _v1); wp(mid1, _v2); wp(idx1, _v3); wp(pky1, _v4);
+          handBone.getWorldPosition(_v1); mid1.getWorldPosition(_v2); idx1.getWorldPosition(_v3); pky1.getWorldPosition(_v4);
           const pf = _v2.clone().sub(_v1), aw = _v4.clone().sub(_v3);
           if (pf.lengthSq() > 0.00014) palmFwd = pf.normalize();
           if (aw.lengthSq() > 0.00010) { acrossWorld = aw.normalize(); if (side === 'left') dorsalWorld.crossVectors(palmFwd, acrossWorld); else dorsalWorld.crossVectors(acrossWorld, palmFwd); if (dorsalWorld.lengthSq() < 0.04) dorsalWorld.copy(upY); else dorsalWorld.normalize(); }
           calibrateBoneAim(`${side}hand`, handBone, palmFwd, dorsalWorld); handBone.getWorldQuaternion(_q1).invert();
           robot.handCal[side] = { fwdLocal: palmFwd.clone().applyQuaternion(_q1).normalize(), dorsalLocal: dorsalWorld.clone().applyQuaternion(_q1).normalize(), palmLocal: dorsalWorld.clone().negate().applyQuaternion(_q1).normalize() };
           robot.handGeom[side].palmFwd = THREE.MathUtils.clamp(_v1.distanceTo(_v2) * 0.88, 0.054, 0.085);
-          if (idx4) { wp(idx4, _v3); robot.handGeom[side].indexTipLen = THREE.MathUtils.clamp(_v1.distanceTo(_v3) + 0.012, 0.11, 0.185); }
+          if (idx4) { idx4.getWorldPosition(_v3); robot.handGeom[side].indexTipLen = THREE.MathUtils.clamp(_v1.distanceTo(_v3) + 0.012, 0.11, 0.185); }
         } else if (handBone) {
           dorsalWorld.copy(upY); calibrateBoneAim(`${side}hand`, handBone, palmFwd, dorsalWorld); handBone.getWorldQuaternion(_q1).invert();
           robot.handCal[side] = { fwdLocal: palmFwd.clone().applyQuaternion(_q1).normalize(), dorsalLocal: dorsalWorld.clone().applyQuaternion(_q1).normalize(), palmLocal: dorsalWorld.clone().negate().applyQuaternion(_q1).normalize() };
@@ -851,14 +719,14 @@
           for (let j = 1; j <= 3; j++) {
             const fBone = b[`${side}hand${fName}${j}`]; if (!fBone) continue;
             const childBone = b[`${side}hand${fName}${j + 1}`] || fBone.children?.[0]; if (!childBone) continue;
-            wp(fBone, _v1); wp(childBone, _v2);
+            fBone.getWorldPosition(_v1); childBone.getWorldPosition(_v2);
             const boneDir = _v2.clone().sub(_v1);
             if (boneDir.lengthSq() < 1e-6) continue; boneDir.normalize();
             const flexTargetDir = fName === 'thumb' ? (j === 1 ? acrossToPinky.clone().multiplyScalar(0.62).addScaledVector(palmInward, 0.78).normalize() : acrossToPinky.clone().multiplyScalar(0.45).addScaledVector(palmInward, 0.88).normalize()) : palmInward.clone();
             let curlAxisWorld = new THREE.Vector3().crossVectors(boneDir, flexTargetDir); if (curlAxisWorld.lengthSq() < 1e-5) curlAxisWorld.copy(acrossToPinky); curlAxisWorld.normalize();
             fBone.getWorldQuaternion(_q1); const localAxis = curlAxisWorld.clone().applyQuaternion(_q1.clone().invert()).normalize(), origQ = fBone.quaternion.clone();
             _q2.setFromAxisAngle(localAxis, 0.25); fBone.quaternion.copy(origQ).multiply(_q2); fBone.updateMatrixWorld(true);
-            wp(fBone, _v1); wp(childBone, _v2); const sign = _v2.sub(_v1).normalize().dot(flexTargetDir) >= 0 ? 1 : -1;
+            fBone.getWorldPosition(_v1); childBone.getWorldPosition(_v2); const sign = _v2.sub(_v1).normalize().dot(flexTargetDir) >= 0 ? 1 : -1;
             fBone.quaternion.copy(origQ); fBone.updateMatrixWorld(true);
             list.push({ bone: fBone, child: childBone, restQuat: origQ, curlAxis: localAxis, curlSign: sign, segLen: Math.max(0.014, _v1.distanceTo(_v2)), maxAng: fName === 'thumb' ? (j === 1 ? 0.82 : j === 2 ? 1.05 : 1.18) : (j === 1 ? 1.48 : j === 2 ? 1.62 : 1.30) });
           }
@@ -866,6 +734,7 @@
         });
       });
 
+      // Adapt embodied self proportions & capability to selected character
       const estArmReach = THREE.MathUtils.clamp(robot.lengths.rUpper + robot.lengths.rFore, 0.44, 0.92);
       const estLegH = Math.max(robot.lengths.lThigh + robot.lengths.lShin, robot.lengths.rThigh + robot.lengths.rShin) + robot.ankleRestY;
       embodiedSelf.body.pelvisHeightM = Number(robot.hipsRestWorldY.toFixed(3));
@@ -877,7 +746,6 @@
       robot.ready = true;
       robot.root.visible = C.isEnabled();
       APP.setRobotPhysicsBodiesEnabled?.(C.isEnabled());
-      if (robot.isVsplatAI && robot._vsplatMeta) robot._vsplatMeta._forceNextSkin = true;
       syncHandlesToBones();
     }
 
@@ -885,6 +753,7 @@
       const prevItem = robot.activeAIItem || null;
       if (itemOrNull === prevItem) return { ok: true, activeItem: prevItem };
 
+      // Clear active tasks & grabs cleanly without resetting AI memory/brain/Live WS
       clearHandleOverrides();
       robot.bodyGrabs.left = null; robot.bodyGrabs.right = null;
       robot.legGrabOverride.left = null; robot.legGrabOverride.right = null;
@@ -916,7 +785,6 @@
       if (itemOrNull) {
         if (itemOrNull.classification !== 'character') return { ok: false, error: 'Target must be a character.' };
         detachNonAICharacter(itemOrNull);
-        removeProxyBones(itemOrNull.object);
         APP.modes?.stopVSplatNativePlayback?.(itemOrNull);
         itemOrNull.playing = false;
         itemOrNull.isAICharacter = true;
@@ -1524,7 +1392,7 @@
       return null;
     }
 
-        function triggerSupportLossFall(reason = 'support_removed', vx = 0, vz = 0, pitchHint = -0.35) {
+    function triggerSupportLossFall(reason = 'support_removed', vx = 0, vz = 0, pitchHint = -0.35) {
       if (robot.fallTask?.active) return;
       const wasSeated = !!(robot.mountTask && robot.mountTask.style !== 'stand'), seatY = robot.mountTask?.seatY ?? 0.46, floorY = APP.getFloorYAt ? APP.getFloorYAt(robot.worldPos.x, robot.worldPos.z) : 0;
       const curRootY = Math.max(robot.worldPos.y || floorY, robot.mountTask ? Math.max(floorY + 0.08, seatY - 0.12) : floorY);
@@ -1594,10 +1462,10 @@
       const geo = APP.bvh?.analyzeEntityGeometry?.(targetEnt), b = geo?.bounds || getEntityBoundsWorld(targetEnt), sx = b ? b.size[0] : 0.12, sy = b ? b.size[1] : 0.12, sz = b ? b.size[2] : 0.12, minD = Math.min(sx, sy, sz), maxD = Math.max(sx, sy, sz), shape = geo?.shape || 'box_or_block';
       if (shape === 'wheel_ring') return [[0.58,0.68,0.72],[0.88,0.98,0.78],[0.88,0.98,0.78],[0.82,0.92,0.72],[0.75,0.85,0.68]];
       if (shape === 'flat_board_or_tray' || shape === 'soft_cloth') { const ec = THREE.MathUtils.clamp(0.45 + (0.08 - Math.min(0.08, minD)) * 3.5, 0.35, 0.78); return [[0.22,0.28,0.30],[ec,ec*0.9,0.45],[ec,ec*0.9,0.45],[ec*0.95,ec*0.85,0.42],[ec*0.9,ec*0.8,0.40]]; }
-      if (shape === 'sphere') { const c = THREE.MathUtils.clamp(0.92 - maxD * 1.2, 0.28, 0.88); return [[c*0.65,c*0.75,0.80],[c*0.85,c*0.95,0.72],[c*0.88,c*0.98,0.75],[c*0.85,c*0.95,0.72],[c*0.78,c*0.88,0.68]]; }
-      if (shape === 'cylinder_or_bottle' || shape === 'tall_pole_or_rod') { const c = THREE.MathUtils.clamp(1.12 - Math.min(sx, sz) * 2.1, 0.42, 1.15); return [[c*0.72,c*0.82,0.85],[c,c*1.05,0.82],[c,c*1.05,0.82],[c*0.98,c*1.02,0.80],[c*0.92,c*0.96,0.76]]; }
+      if (shape === 'sphere') { const c = THREE.MathUtils.clamp(0.92 - maxD * 1.2, 0.28, 0.88); return [[c*0.65,c*0.75,c*0.80],[c*0.85,c*0.95,c*0.72],[c*0.88,c*0.98,c*0.75],[c*0.85,c*0.95,c*0.72],[c*0.78,c*0.88,c*0.68]]; }
+      if (shape === 'cylinder_or_bottle' || shape === 'tall_pole_or_rod') { const c = THREE.MathUtils.clamp(1.12 - Math.min(sx, sz) * 2.1, 0.42, 1.15); return [[c*0.72,c*0.82,c*0.85],[c,c*1.05,c*0.82],[c,c*1.05,c*0.82],[c*0.98,c*1.02,c*0.80],[c*0.92,c*0.96,c*0.76]]; }
       const bc = THREE.MathUtils.clamp(0.86 - minD * 1.4, 0.28, 0.92);
-      return [[bc*0.60,bc*0.72,0.75],[bc,bc*0.95,0.72],[bc,bc*0.95,0.72],[bc*0.96,bc*0.92,0.70],[bc*0.90,bc*0.88,0.66]];
+      return [[bc*0.60,bc*0.72,bc*0.75],[bc,bc*0.95,bc*0.72],[bc,bc*0.95,bc*0.72],[bc*0.96,bc*0.92,bc*0.70],[bc*0.90,bc*0.88,bc*0.66]];
     }
     function fitPerPhalanxToBVH(side, targetEnt, startMatrix = null) {
       const prior = targetEnt ? computeShapeFingerPrior(targetEnt) : [[0.65,0.78,0.84],[0.95,1.08,0.85],[0.95,1.08,0.85],[0.95,1.08,0.85],[0.95,1.08,0.85]];
@@ -1804,7 +1672,7 @@
       slot.history.length = 0;
     }
 
-    function releaseHeldEntity(ent) {
+        function releaseHeldEntity(ent) {
       if (!ent) return; ent._stolenFromRobotMs = performance.now();
       if (isAttachedToRobot(ent)) detachEntityFromRobot(ent, true);
       if (robot.activeGoal?.targetId === ent.id) robot.activeGoal = null;
@@ -1945,6 +1813,7 @@
       }
       C.fn.stepDroppedObjectRecovery?.(dt, nowMs);
 
+      // If AI character is playing a Scene Panel retargeted Mixamo clip and user issues a command/walk, yield back to AI smoothly
       if (robot.aiClipOverride && (robot.walkTarget.active || robot.jumpTask?.active || robot.fallTask?.active || robot.handTasks.left || robot.handTasks.right || robot.bimanual.active || robot.mode !== 'idle')) {
         robot.aiClipOverride = false;
         if (APP.modes?.getAnimMode?.()) APP.modes.setAnimMode(false);
@@ -1968,7 +1837,7 @@
           const spLevel = isSpeakingNow ? THREE.MathUtils.clamp(APP.botSpeaking ? (APP.botSpeechEnergy || 0.5) : 0.35, 0, 1) : 0;
           applyFacialLipSyncToRig(robot._faceRig, { open: spLevel * 0.85, wide: spLevel * 0.42, pucker: spLevel * 0.25, energy: spLevel }, blinkAmt);
         }
-        if (robot.isVsplatAI && robot.root && robot._vsplatMeta) { robot._vsplatMeta._forceNextSkin = true; flushRobotBody(); }
+        if (robot.isVsplatAI && robot.root && robot._vsplatMeta) flushRobotBody();
         syncHandlesToBones();
         return;
       }
@@ -2290,11 +2159,7 @@
         const applyIA = (spec, side, pPos, pFwd, pPalm, tArm, hF, hP) => {
           const s = side === 'left' ? 1 : -1, rRes = C.fn.resolveArmTargetLocal(spec, side, _v4, robot.improvIntent); robot.improvSelfContact[side] = !!rRes?.selfContact; tArm.lerpVectors(pPos, _v4, ease);
           if (!robot.improvSelfContact[side] && !spec.aim_dir) C.fn.reachBodyAssist?.(side, tArm, tgtState);
-          if (Array.isArray(spec.aim_dir) && spec.aim_dir.length >= 3) {
-            _v1.set(Number(spec.aim_dir[0]) || 0, Number(spec.aim_dir[1]) || 0, Number(spec.aim_dir[2]) || 1);
-            if (_v1.lengthSq() > 1e-5) hF.lerpVectors(pFwd, _v1.normalize(), ease).normalize();
-            if (spec.palm) { applyPalmPreset(spec.palm, side, _v2, _v3); hP.lerpVectors(pPalm, _v3, ease).normalize(); } else hP.copy(pPalm);
-          } else if (spec.palm) { applyPalmPreset(spec.palm, side, _v1, _v2); hF.lerpVectors(pFwd, _v1, ease).normalize(); hP.lerpVectors(pPalm, _v2, ease).normalize(); }
+          if (spec.palm) { applyPalmPreset(spec.palm, side, _v1, _v2); hF.lerpVectors(pFwd, _v1, ease).normalize(); hP.lerpVectors(pPalm, _v2, ease).normalize(); }
           else { _v1.set(_v4.x - s * robot.shoulderHalfW, _v4.y - (1.36 - tgtState.crouch), _v4.z); if (_v1.lengthSq() > 0.01) hF.lerpVectors(pFwd, _v1.normalize(), ease).normalize(); else hF.copy(pFwd); hP.copy(pPalm); }
           robot.elbowOutHint[side] = Number(spec.elbow_out ?? spec.elbowOut) || 0;
           if (spec.fingers !== undefined) parseFingerShapeToTargets(spec.fingers, side);
@@ -2309,7 +2174,7 @@
           if (robot.improvIdx < robot.improvKeyframes.length - 1) { robot.improvPrev = snapIst(); robot.improvIdx++; robot.improvElapsed = 0; C.fn.handleKeyframeTurn?.(robot.improvKeyframes[robot.improvIdx]); }
           else if (robot.improvLoop && !holdAutoExpired) { robot.improvPrev = snapIst(); robot.improvIdx = 0; robot.improvElapsed = 0; }
           else { robot.improvHoldingFinal = true; robot.improvHoldTimer = 0; }
-        } else if ((robot.improvHoldingFinal && !robot.improvHold && robot.improvHoldTimer > (robot.improvHoldDuration || 1.4)) || holdAutoExpired) {
+        } else if ((robot.improvHoldingFinal && !robot.improvHold && robot.improvHoldTimer > (robot.improvHoldDuration || 3.2)) || holdAutoExpired) {
           robot.improvHoldingFinal = false; robot.improvHold = false; robot.improvLoop = false; robot.improvHoldMaxSec = 0; robot.improvLoopMaxSec = 0;
           robot.improvState = null; robot.improvSelfContact.left = false; robot.improvSelfContact.right = false; robot.posture = 'standing'; robot.activePostureHold = false; setRobotMode('idle', 0.28); C.fn.runNextQueuedAction?.();
         }
@@ -2342,7 +2207,7 @@
         if (robot.clipTime >= dur && !robot.activePostureHold) { setRobotMode('idle', 0.26); C.fn.runNextQueuedAction?.(); }
         else {
           const sCT = Math.min(robot.clipTime, dur); let idx = 0; while (idx < frames.length - 2 && frames[idx + 1].t < sCT) idx++;
-          const fA = frames[idx], fB = frames[Math.min(idx + 1, frames.length - 1)], alpha = THREE.MathUtils.clamp((sCT - fA.t) / Math.max(1e-4, fB.t - fA.t), 0, 1), amp = robot.clipAmp;
+          const fA = frames[idx], fB = THREE.MathUtils.clamp(idx + 1, 0, frames.length - 1) ? frames[Math.min(idx + 1, frames.length - 1)] : frames[idx], alpha = THREE.MathUtils.clamp((sCT - fA.t) / Math.max(1e-4, fB.t - fA.t), 0, 1), amp = robot.clipAmp;
           tgtState.crouch = THREE.MathUtils.lerp(fA.crouch || 0, fB.crouch || 0, alpha) * amp; tgtState.leanX = THREE.MathUtils.lerp(fA.lean?.[0] || 0, fB.lean?.[0] || 0, alpha) * amp; tgtState.leanZ = THREE.MathUtils.lerp(fA.lean?.[1] || 0, fB.lean?.[1] || 0, alpha) * amp;
           tgtYaw = THREE.MathUtils.lerp(fA.yaw || 0, fB.yaw || 0, alpha) * amp; tgtPitch = THREE.MathUtils.lerp(fA.pitch || 0, fB.pitch || 0, alpha) * amp;
           if (fA.l && fB.l && lFree) _tgtArmL.set(THREE.MathUtils.lerp(fA.l.p[0], fB.l.p[0], alpha), THREE.MathUtils.lerp(fA.l.p[1], fB.l.p[1], alpha), THREE.MathUtils.lerp(fA.l.p[2], fB.l.p[2], alpha));
@@ -2353,6 +2218,7 @@
       solveWholeBodyCoherence(tgtState, _tgtArmL, _tgtArmR, isTwoHandCarry, moveSpeed, lFree, rFree, customLFoot, customRFoot);
       sampleAllVRHandContacts(dt, nowMs);
 
+      // Realistic IK Handle pulling & pushing on Active AI Robot (with torso pull, neck limits, and balance steps)
       if (ikHandles.hips.overrideActive) {
         worldToRobotLocal(ikHandles.hips.worldPos.x, ikHandles.hips.worldPos.y, ikHandles.hips.worldPos.z, _v4);
         tgtState.crouch = THREE.MathUtils.clamp(robot.hipsRestWorldY - _v4.y, -0.25, 0.82);
@@ -2438,18 +2304,13 @@
       const rootY = robot.worldPos.y || 0, isFloorBodyPose = Math.abs(robot.curBodyPitch) > 0.25 || robot.curHipCrouch > 0.56, maxLegReach = Math.min(robot.lengths.lThigh + robot.lengths.lShin, robot.lengths.rThigh + robot.lengths.rShin) * 0.985;
       const plantedFootLocalY = ((robot.legGrabOverride.left && !robot.legGrabOverride.right) ? robot.feet.right.cur.y : ((robot.legGrabOverride.right && !robot.legGrabOverride.left) ? robot.feet.left.cur.y : Math.min(robot.feet.left.cur.y, robot.feet.right.cur.y))) - rootY;
       const rawHipY = Math.max(0.11, robot.hipsRestWorldY - robot.curHipCrouch), hipY = Math.abs(robot.curBodyPitch) > 0.25 ? rawHipY : THREE.MathUtils.lerp(Math.min(rawHipY, plantedFootLocalY + maxLegReach), rawHipY, (robot.hangTask || robot.mountTask || isJumpingNow || isFallingNow) ? 1 : THREE.MathUtils.clamp((robot.curHipCrouch - 0.42) / 0.16, 0, 1));
-      const oneFootSupportSide = (customLFoot && customRFoot && Math.abs((customLFoot[1] || 0) - (customRFoot[1] || 0)) > 0.08)
-        ? ((customLFoot[1] || 0) < (customRFoot[1] || 0) ? 'left' : 'right')
-        : (isJumpingNow && robot.jumpTask?.oneFoot ? (robot.jumpTask.plantedLeg || 'left') : null);
 
       const syncHipsAndTorso = () => {
         if (b.hips && b.hips.parent) {
           b.hips.parent.updateMatrixWorld(true);
           robotLocalToWorld(robot.curHipLateral + (robot.hipsRestOffsetX || 0), hipY, robot.curHipFore + (robot.hipsRestOffsetZ || 0), _tmpWorld);
           if (!robot.hangTask && !robot.mountTask && robot.mode !== 'improvise' && !isJumpingNow && !isFallingNow && !isFloorBodyPose && !robot.legGrabOverride.left && !robot.legGrabOverride.right) {
-            const fmx = oneFootSupportSide === 'left' ? robot.feet.left.cur.x : (oneFootSupportSide === 'right' ? robot.feet.right.cur.x : (robot.feet.left.cur.x + robot.feet.right.cur.x) * 0.5);
-            const fmz = oneFootSupportSide === 'left' ? robot.feet.left.cur.z : (oneFootSupportSide === 'right' ? robot.feet.right.cur.z : (robot.feet.left.cur.z + robot.feet.right.cur.z) * 0.5);
-            const dxF = _tmpWorld.x - fmx, dzF = _tmpWorld.z - fmz, horizF = Math.hypot(dxF, dzF), maxF = isActivelyReaching ? 0.46 : 0.36;
+            const fmx = (robot.feet.left.cur.x + robot.feet.right.cur.x) * 0.5, fmz = (robot.feet.left.cur.z + robot.feet.right.cur.z) * 0.5, dxF = _tmpWorld.x - fmx, dzF = _tmpWorld.z - fmz, horizF = Math.hypot(dxF, dzF), maxF = isActivelyReaching ? 0.46 : 0.36;
             if (horizF > maxF) { _tmpWorld.x = fmx + (dxF / horizF) * maxF; _tmpWorld.z = fmz + (dzF / horizF) * maxF; }
           }
           b.hips.parent.worldToLocal(_tmpWorld); b.hips.position.copy(_tmpWorld); dirtyBones.add(b.hips);
@@ -2458,31 +2319,24 @@
           if (robot.boneCal.hips) aimBoneWorld(b.hips, robot.boneCal.hips.dirLocal, robot.boneCal.hips.upLocal, _v1.set(0, 1, 0).applyQuaternion(_q1), _v2.set(0, 0, 1).applyQuaternion(_q1));
         }
         const breath = (robot.mode === 'improvise' || isJumpingNow || isFallingNow) ? 0 : (robot.animLayer?.secondary?.chestBreath || organicWave(elapsedSec, _organic.seed + 2.3, 0.42) * 0.005);
-        const aimChainBone = (bone, cal, p, y, r, isChest = false) => {
-          if (!bone || !cal) return;
+        const aimChainBone = (k, p, y, r) => {
+          const bone = b[k], cal = robot.boneCal[k]; if (!bone || !cal) return;
           _e1.set(p, robot.bodyYaw + y, r, 'YXZ'); _q1.setFromEuler(_e1); _v1.set(0, 1, 0).applyQuaternion(_q1); _v2.set(0, 0, 1).applyQuaternion(_q1);
           aimBoneWorld(bone, cal.dirLocal, cal.upLocal, _v1, _v2);
-          if (isChest) { _torsoUp.copy(_v1).normalize(); _torsoFwd.copy(_v2).normalize(); _torsoRight.crossVectors(_torsoUp, _torsoFwd).normalize(); }
+          if (k === 'spine2') { _torsoUp.copy(_v1).normalize(); _torsoFwd.copy(_v2).normalize(); _torsoRight.crossVectors(_torsoUp, _torsoFwd).normalize(); }
         };
         _torsoUp.set(0, 1, 0); _torsoFwd.copy(_bodyFwd); _torsoRight.copy(_bodyRight);
         const baseP = robot.curBodyPitch, deepLeanFrac = THREE.MathUtils.clamp((robot.curTorsoLean.x - 0.35) / 0.35, 0, 1);
         const spine2Pitch = baseP + robot.curTorsoLean.x + breath, spine2Yaw = robot.curTorsoLean.y + robot.curYaw * 0.16, spine2Roll = robot.curTorsoLean.z;
-        aimChainBone(b.spine, robot.boneCal.spine, baseP + robot.curTorsoLean.x * THREE.MathUtils.lerp(0.42, 0.65, deepLeanFrac), robot.curTorsoLean.y * 0.32, robot.curTorsoLean.z * 0.36);
-        aimChainBone(b.spine1, robot.boneCal.spine1, baseP + robot.curTorsoLean.x * THREE.MathUtils.lerp(0.68, 0.82, deepLeanFrac) + breath * 0.5, robot.curTorsoLean.y * 0.58, robot.curTorsoLean.z * 0.62);
-        if (b.spineExtra?.length) {
-          for (let i = 0; i < b.spineExtra.length; i++) {
-            const frac = 0.78 + ((i + 1) / (b.spineExtra.length + 1)) * 0.18;
-            aimChainBone(b.spineExtra[i], robot.boneCal[`spineExtra_${i}`], THREE.MathUtils.lerp(baseP, spine2Pitch, frac), spine2Yaw * frac, spine2Roll * frac);
-          }
-        }
-        aimChainBone(b.spine2, robot.boneCal.spine2, spine2Pitch, spine2Yaw, spine2Roll, true);
+        aimChainBone('spine', baseP + robot.curTorsoLean.x * THREE.MathUtils.lerp(0.45, 0.68, deepLeanFrac), robot.curTorsoLean.y * 0.34, robot.curTorsoLean.z * 0.38);
+        aimChainBone('spine1', baseP + robot.curTorsoLean.x * THREE.MathUtils.lerp(0.78, 0.88, deepLeanFrac) + breath * 0.6, robot.curTorsoLean.y * 0.68, robot.curTorsoLean.z * 0.72);
+        aimChainBone('spine2', spine2Pitch, spine2Yaw, spine2Roll);
         const speakNod = isSpeakingNow && robot.mode !== 'improvise' ? organicWave(elapsedSec, _organic.speechSeed + 4.1, 1.2) * (0.009 + speechAmp * 0.020) : 0;
         const clP = THREE.MathUtils.clamp((baseP * 0.65) + robot.curPitch + speakNod, spine2Pitch - 0.85, spine2Pitch + 0.78);
         const clY = THREE.MathUtils.clamp(robot.curYaw, spine2Yaw - 0.95, spine2Yaw + 0.95);
         const clR = THREE.MathUtils.clamp(robot.curRoll, spine2Roll - 0.42, spine2Roll + 0.42);
-        aimChainBone(b.neck, robot.boneCal.neck, THREE.MathUtils.lerp(spine2Pitch, clP, 0.42), THREE.MathUtils.lerp(spine2Yaw, clY, 0.42), THREE.MathUtils.lerp(spine2Roll, clR, 0.42));
-        if (b.neck2) aimChainBone(b.neck2, robot.boneCal.neck2, THREE.MathUtils.lerp(spine2Pitch, clP, 0.72), THREE.MathUtils.lerp(spine2Yaw, clY, 0.72), THREE.MathUtils.lerp(spine2Roll, clR, 0.72));
-        aimChainBone(b.head, robot.boneCal.head, clP, clY, clR);
+        aimChainBone('neck', THREE.MathUtils.lerp(spine2Pitch, clP, 0.46), THREE.MathUtils.lerp(spine2Yaw, clY, 0.46), THREE.MathUtils.lerp(spine2Roll, clR, 0.46));
+        aimChainBone('head', clP, clY, clR);
       };
       syncHipsAndTorso();
 
@@ -2521,14 +2375,13 @@
       };
       aimClavicle('left', robot.curLArmLocal); aimClavicle('right', robot.curRArmLocal);
 
-      const activeIntentStr = String(robot.improvIntent || robot.animLayer?.overlay?.intent || (robot.sparring?.active ? 'spar' : '')).toLowerCase();
-      const selfIntentAllow = /cross|fold|hug|scratch|chin|chest|heart|salute|pray|clap|hip|waist|self|point_at_self|face|nose|ear|neck|belly|stomach|knee|foot|shoulder|elbow|sad|shy|think|confus|annoy|relief|proud|skeptic|spar|guard|box/.test(activeIntentStr);
+      const selfIntentAllow = /cross|fold|hug|scratch|chin|chest|heart|salute|pray|clap|hip|waist|self|face|nose|ear|neck|belly|stomach|knee|foot|shoulder|elbow|sad|shy|think|confus|annoy|relief|proud|skeptic|spar|guard|box/.test(String(robot.improvIntent || robot.animLayer?.overlay?.intent || (robot.sparring?.active ? 'spar' : '')).toLowerCase());
       const solveArm = (side, armCurLocal, fwdLocal, palmLocal, prevW, handVel, basePoleX) => {
         const s = side === 'left' ? 1 : -1, aB = b[`${side}arm`], fB = b[`${side}forearm`], hB = b[`${side}hand`], aCal = robot.boneCal[`${side}arm`], fCal = robot.boneCal[`${side}forearm`], preferForward = armCurLocal.z >= -0.05;
         const task = robot.handTasks[side], isBiPicking = robot.bimanual.active && ['pregrasp','close','await_release','wrap'].includes(robot.bimanual.phase);
         const isBiPlacing = robot.bimanual.active && ['place_on_table','place_on_object'].includes(robot.bimanual.action);
         const isPicking = isBiPicking || !!(task && (task.action === 'pick_up' || task.action === 'assist_two_hand')), isPlacing = isBiPlacing || !!(task && ['place_on_table','place_on_object'].includes(task.action)), isPlacingRelease = !!(isPlacing && ((task?.phase === 'open_release' || task?.phase === 'retract') || (robot.bimanual.phase === 'open_release' || robot.bimanual.phase === 'retract'))), isFloorReach = armCurLocal.y < 0.72;
-        const allowSelf = isFloorReach || isPicking || isPlacing || !!(task?.action === 'touch') || (robot.mode === 'improvise' && armCurLocal.z > 0.08 && Math.abs(armCurLocal.x) < 0.30) || !!robot.sparring?.active || (robot.mode === 'improvise' && (robot.improvSelfContact[side] || selfIntentAllow)) || (!!robot.animLayer?.overlay && selfIntentAllow);
+        const allowSelf = isFloorReach || isPicking || isPlacing || !!(task?.action === 'touch') || (robot.mode === 'improvise' && armCurLocal.z > 0.10 && Math.abs(armCurLocal.x) < 0.25) || !!robot.sparring?.active || (robot.mode === 'improvise' && (robot.improvSelfContact[side] || selfIntentAllow)) || (!!robot.animLayer?.overlay && selfIntentAllow);
         const grabbedLimb = (robot.bodyGrabs.left?.part?.startsWith(side) && !robot.bodyGrabs.left.part.endsWith('_thigh') && !robot.bodyGrabs.left.part.endsWith('_shin') && !robot.bodyGrabs.left.part.endsWith('_foot')) || (robot.bodyGrabs.right?.part?.startsWith(side) && !robot.bodyGrabs.right.part.endsWith('_thigh') && !robot.bodyGrabs.right.part.endsWith('_shin') && !robot.bodyGrabs.right.part.endsWith('_foot'));
         robotLocalToWorld(armCurLocal.x, armCurLocal.y, armCurLocal.z, _armV1); const fy = APP.getFloorYAt ? APP.getFloorYAt(_armV1.x, _armV1.z) : 0; if (_armV1.y < fy + 0.015) _armV1.y = fy + 0.015;
         if (!robot.hasPrevArmW[side]) { prevW.copy(_armV1); robot.hasPrevArmW[side] = true; }
@@ -2537,14 +2390,12 @@
         _ikHandDorsalW.addScaledVector(_ikHandFwdW, -_ikHandDorsalW.dot(_ikHandFwdW)); if (_ikHandDorsalW.lengthSq() < 1e-5) _ikHandDorsalW.copy(_up); _ikHandDorsalW.normalize();
 
         const heldEnt = robot.held[side].obj || robot.held[side].sharedObj, heldExtraRad = (heldEnt && !isTwoHandCarry) ? Math.min(0.11, (getEntityBoundsWorld(heldEnt)?.radius || 0.05) * 0.62) : 0;
-        if (!isTwoHandCarry && !robot.bimanual.active && !grabbedLimb && !allowSelf) {
-          pushPointOutsideBody(_armV1, 0.038 + heldExtraRad, preferForward, false);
-          if (aB && !isFloorReach) { aB.getWorldPosition(_armV2); ensureWristClearsTorsoSegment(_armV2, _armV1, 0.036 + heldExtraRad * 0.55, preferForward, false); }
-        } else if (allowSelf && !grabbedLimb && !isTwoHandCarry && !robot.bimanual.active) {
-          pushPointOutsideBody(_armV1, 0.008, preferForward, true);
+        if (!isTwoHandCarry && !robot.bimanual.active && !grabbedLimb) {
+          pushPointOutsideBody(_armV1, 0.038 + heldExtraRad, preferForward, allowSelf);
+          if (aB && !isFloorReach) { aB.getWorldPosition(_armV2); ensureWristClearsTorsoSegment(_armV2, _armV1, 0.036 + heldExtraRad * 0.55, preferForward, allowSelf); }
         }
         const otherKey = (side === 'left' ? 'right' : 'left') + 'Arm';
-        if (!robot.dualTask && !robot.propTask && !isTwoHandCarry && !robot.bimanual.active && !grabbedLimb && !allowSelf) pushHandOutsideOtherArm(_armV1, _ikHandFwdW, _limbPts[otherKey], 0.042);
+        if (!robot.dualTask && !robot.propTask && !isTwoHandCarry && !robot.bimanual.active && !grabbedLimb) pushHandOutsideOtherArm(_armV1, _ikHandFwdW, _limbPts[otherKey], allowSelf ? 0.016 : 0.042);
 
         if (!robot.hangTask && !grabbedLimb && !isPlacingRelease && !isJumpingNow && !isFallingNow) {
           const inActivePickSurface = isPicking && (task?.phase === 'pregrasp' || task?.phase === 'close' || task?.phase === 'wrap' || robot.bimanual.phase === 'pregrasp' || robot.bimanual.phase === 'close' || robot.bimanual.phase === 'wrap');
@@ -2556,7 +2407,6 @@
 
         const eh = ikHandles[`${side}_elbow`], avoidBias = side === 'left' ? _organic.poleAvoidBiasL : _organic.poleAvoidBiasR;
         avoidBias.multiplyScalar(Math.exp(-8.5 * dt));
-        const fbxElbowLocal = side === 'left' ? robot.animLayer?.elbowHintL : robot.animLayer?.elbowHintR;
         if (eh.overrideActive && aB) { aB.getWorldPosition(_armV2); _ikPole.copy(eh.worldPos).sub(_armV2).normalize(); }
         else if (isTwoHandCarry || task?.twoHanded || robot.bimanual.active) {
           const low2h = THREE.MathUtils.clamp((0.75 - armCurLocal.y) / 0.45, 0, 1);
@@ -2564,11 +2414,6 @@
         } else {
           const crossBlend = THREE.MathUtils.clamp((0.06 - s * armCurLocal.x) / 0.24, 0, 1), overheadBlend = THREE.MathUtils.clamp((armCurLocal.y - 1.36) / 0.42, 0, 1), lowArmBlend = THREE.MathUtils.clamp((0.72 - armCurLocal.y) / 0.45, 0, 1);
           _ikPole.copy(_torsoRight).multiplyScalar(s * (Math.abs(basePoleX) * (1 + crossBlend * 0.35) + (robot.elbowOutHint[side] || 0))).addScaledVector(_torsoUp, THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.72, -0.14, overheadBlend), 0.22, lowArmBlend)).addScaledVector(_torsoFwd, THREE.MathUtils.lerp(THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.46, 0.14, crossBlend), 0.24, overheadBlend), -0.58, lowArmBlend)).add(avoidBias);
-          if (fbxElbowLocal && robot.animLayer?.overlay?.weight > 0.08 && aB) {
-            robotLocalToWorld(fbxElbowLocal.x, fbxElbowLocal.y, fbxElbowLocal.z, _armV3);
-            aB.getWorldPosition(_armV2); _armV3.sub(_armV2);
-            if (_armV3.lengthSq() > 0.002) { _armV3.normalize(); _ikPole.lerp(_armV3, THREE.MathUtils.clamp(robot.animLayer.overlay.weight * 0.72, 0, 0.72)); }
-          }
           const latDot = _ikPole.dot(_torsoRight) * s; if (overheadBlend < 0.4 && latDot < 0.24) _ikPole.addScaledVector(_torsoRight, s * (0.24 - latDot));
           _ikPole.normalize();
         }
@@ -2585,7 +2430,7 @@
         }
         if (fB && hB && robot.boneCal[`${side}hand`]) {
           fB.getWorldPosition(_armV3); const foreDir = _armV2.subVectors(_armV1, _armV3).normalize();
-          if (!isPointingMode && !robot.copyTeacherActive && !allowSelf) { const minD = 0.42, dot = _ikHandFwdW.dot(foreDir); if (dot < minD) _ikHandFwdW.addScaledVector(foreDir, minD - dot).normalize(); }
+          if (!isPointingMode && !robot.copyTeacherActive) { const minD = allowSelf ? 0.36 : 0.42, dot = _ikHandFwdW.dot(foreDir); if (dot < minD) _ikHandFwdW.addScaledVector(foreDir, minD - dot).normalize(); }
           _foreProjDorsal.copy(_ikForeDorsal).addScaledVector(_ikHandFwdW, -_ikForeDorsal.dot(_ikHandFwdW)); if (_foreProjDorsal.lengthSq() < 1e-5) _foreProjDorsal.copy(_ikForeDorsal); else _foreProjDorsal.normalize();
           _ikHandDorsalW.addScaledVector(_ikHandFwdW, -_ikHandDorsalW.dot(_ikHandFwdW)); if (_ikHandDorsalW.lengthSq() < 1e-5) _ikHandDorsalW.copy(_foreProjDorsal); _ikHandDorsalW.normalize();
           const wTwist = signedAngleAround(_foreProjDorsal, _ikHandDorsalW, _ikHandFwdW);
@@ -2627,8 +2472,8 @@
 
     function getBodyPartsWorld() {
       if (!robot.ready) return null; const b = robot.bones;
-      const pt = (bone) => { if (!bone) return null; bone.updateMatrixWorld(true); bone.getWorldPosition(_v1); return [Number(_v1.x.toFixed(2)), Number(_v1.y.toFixed(2)), Number(_v1.z.toFixed(2))]; };
-      const lPt = (bone) => { if (!bone) return null; bone.updateMatrixWorld(true); bone.getWorldPosition(_v1); worldToRobotLocal(_v1.x, _v1.y, _v1.z, _v2); return { left_m: Number(_v2.x.toFixed(2)), height_m: Number(_v2.y.toFixed(2)), forward_m: Number(_v2.z.toFixed(2)) }; };
+      const pt = (bone) => { if (!bone) return null; bone.getWorldPosition(_v1); return [Number(_v1.x.toFixed(2)), Number(_v1.y.toFixed(2)), Number(_v1.z.toFixed(2))]; };
+      const lPt = (bone) => { if (!bone) return null; bone.getWorldPosition(_v1); worldToRobotLocal(_v1.x, _v1.y, _v1.z, _v2); return { left_m: Number(_v2.x.toFixed(2)), height_m: Number(_v2.y.toFixed(2)), forward_m: Number(_v2.z.toFixed(2)) }; };
       const palmPos = (side) => { getRobotPalmWorldCenter(side, _bodyFwd, _up, _v1); return [Number(_v1.x.toFixed(2)), Number(_v1.y.toFixed(2)), Number(_v1.z.toFixed(2))]; };
       return {
         head: pt(b.head), neck: pt(b.neck), chest: pt(b.spine2 || b.spine1 || b.spine), spine: pt(b.spine1 || b.spine), hips: pt(b.hips),
@@ -2656,14 +2501,13 @@
     const _nGripInvMat = new THREE.Matrix4();
 
     function mapNonAIRig(root) {
-      removeProxyBones(root);
       const col = collectAllBonesAndSkeletons(root), bones = col.bones;
       const { map: cMap } = getCanonicalBoneLookup(bones);
-      const findB = (cKey, pats) => cMap.get(cKey) || (() => { for (const p of pats) { const re = p instanceof RegExp ? p : new RegExp(p, 'i'); const m = bones.find(b => !HELPER_BONE_RE.test(b.name || '') && re.test(b.name || '')); if (m) return m; } return null; })();
+      const findB = (cKey, pats) => cMap.get(cKey) || (() => { for (const p of pats) { const re = p instanceof RegExp ? p : new RegExp(p, 'i'); const m = bones.find(b => !/(twist|roll|helper|ik|pole|metacarpal)/i.test(b.name || '') && re.test(b.name || '')); if (m) return m; } return null; })();
       const map = {
         hips: findB('hips', [/^pelvis$/i, /^hips?$/i, /pelvis/i, /hips?/i]),
         spine: findB('spine', [/^spine_01$/i, /^spine$/i, /spine_?0?1/i, /abdomen/i]),
-        chest: findB('spine4', [/^spine_05$/i]) || findB('spine3', [/^spine_04$/i]) || findB('spine2', [/^spine_03$/i, /^spine_02$/i, /spine2/i, /spine1/i, /chest/i]) || findB('spine1', [/spine_?0?2/i]),
+        chest: findB('spine2', [/^spine_03$/i, /^spine_02$/i, /spine2/i, /spine1/i, /chest/i]) || findB('spine1', [/spine_?0?2/i]),
         neck: findB('neck', [/^neck_01$/i, /^neck$/i, /neck/i]),
         head: findB('head', [/^head$/i, /head(?!_end|top)/i]),
         leftShoulder: findB('leftshoulder', [/clavicle_l$/i, /leftshoulder/i, /shoulder[_.]?l/i]),
@@ -2675,11 +2519,11 @@
         rightForeArm: findB('rightforearm', [/lowerarm_r$/i, /rightforearm/i, /forearm[_.]?r/i]),
         rightHand: findB('righthand', [/^hand_r$/i, /righthand$/i, /hand[_.]?r/i]),
         leftThigh: findB('leftupleg', [/^thigh_l$/i, /leftupleg/i, /thigh[_.]?l/i]),
-        leftCalf: findB('leftleg', [/^calf_l$/i, /leftleg/i, /shin[_.]?l/i]),
+        leftCalf: findB('leftleg', [/^calf_l$/i, /leftleg$/i, /shin[_.]?l/i]),
         leftFoot: findB('leftfoot', [/^foot_l$/i, /leftfoot$/i, /foot[_.]?l/i]),
         leftToe: findB('lefttoebase', [/^ball_l$/i, /lefttoebase/i, /toe[_.]?l/i]),
         rightThigh: findB('rightupleg', [/^thigh_r$/i, /rightupleg/i, /thigh[_.]?r/i]),
-        rightCalf: findB('rightleg', [/^calf_r$/i, /rightleg/i, /shin[_.]?r/i]),
+        rightCalf: findB('rightleg', [/^calf_r$/i, /rightleg$/i, /shin[_.]?r/i]),
         rightFoot: findB('rightfoot', [/^foot_r$/i, /rightfoot$/i, /foot[_.]?r/i]),
         rightToe: findB('righttoebase', [/^ball_r$/i, /righttoebase/i, /toe[_.]?r/i]),
         jaw: bones.find(b => /^FACIAL_C_Jaw$|facial.*jaw$|^jaw$/i.test(b.name || '')) || null,
@@ -2702,10 +2546,10 @@
       const hips = addB('ikProxyHips', null, 0, 0.88, 0); m.hips = hips;
       m.spine = addB('ikProxySpine', hips, 0, 0.18, 0); m.chest = addB('ikProxyChest', m.spine, 0, 0.22, 0);
       m.neck = addB('ikProxyNeck', m.chest, 0, 0.17, 0); m.head = addB('ikProxyHead', m.neck, 0, 0.14, 0);
-      m.leftShoulder = addB('ikProxyLeftShoulder', m.chest, 0.17, 0.06, 0); m.leftUpperArm = addB('ikProxyLeftUpperArm', m.leftShoulder, 0.12, 0, 0); m.leftForeArm = addB('ikProxyLeftForeArm', m.leftUpperArm, 0.23, 0, 0); m.leftHand = addB('ikProxyLeftHand', m.leftForeArm, 0.20, 0, 0);
-      m.rightShoulder = addB('ikProxyRightShoulder', m.chest, -0.17, 0.06, 0); m.rightUpperArm = addB('ikProxyRightUpperArm', m.rightShoulder, -0.12, 0, 0); m.rightForeArm = addB('ikProxyRightForeArm', m.rightUpperArm, -0.23, 0, 0); m.rightHand = addB('ikProxyRightHand', m.rightForeArm, -0.20, 0, 0);
-      m.leftThigh = addB('ikProxyLeftThigh', hips, 0.10, -0.08, 0); m.leftCalf = addB('ikProxyLeftCalf', m.leftThigh, 0, -0.40, 0); m.leftFoot = addB('ikProxyLeftFoot', m.leftCalf, 0, -0.38, 0.04); m.leftToe = addB('ikProxyLeftToe', m.leftFoot, 0, 0, 0.12);
-      m.rightThigh = addB('ikProxyRightThigh', hips, -0.10, -0.08, 0); m.rightCalf = addB('ikProxyRightCalf', m.rightThigh, 0, -0.40, 0); m.rightFoot = addB('ikProxyRightFoot', m.rightCalf, 0, -0.38, 0.04); m.rightToe = addB('ikProxyRightToe', m.rightFoot, 0, 0, 0.12);
+      m.leftShoulder = addB('ikProxyLeftShoulder', m.chest, -0.17, 0.06, 0); m.leftUpperArm = addB('ikProxyLeftUpperArm', m.leftShoulder, -0.12, 0, 0); m.leftForeArm = addB('ikProxyLeftForeArm', m.leftUpperArm, -0.23, 0, 0); m.leftHand = addB('ikProxyLeftHand', m.leftForeArm, -0.20, 0, 0);
+      m.rightShoulder = addB('ikProxyRightShoulder', m.chest, 0.17, 0.06, 0); m.rightUpperArm = addB('ikProxyRightUpperArm', m.rightShoulder, 0.12, 0, 0); m.rightForeArm = addB('ikProxyRightForeArm', m.rightUpperArm, 0.23, 0, 0); m.rightHand = addB('ikProxyRightHand', m.rightForeArm, 0.20, 0, 0);
+      m.leftThigh = addB('ikProxyLeftThigh', hips, -0.10, -0.08, 0); m.leftCalf = addB('ikProxyLeftCalf', m.leftThigh, 0, -0.40, 0); m.leftFoot = addB('ikProxyLeftFoot', m.leftCalf, 0, -0.38, 0.04); m.leftToe = addB('ikProxyLeftToe', m.leftFoot, 0, 0, -0.12);
+      m.rightThigh = addB('ikProxyRightThigh', hips, 0.10, -0.08, 0); m.rightCalf = addB('ikProxyRightCalf', m.rightThigh, 0, -0.40, 0); m.rightFoot = addB('ikProxyRightFoot', m.rightCalf, 0, -0.38, 0.04); m.rightToe = addB('ikProxyRightToe', m.rightFoot, 0, 0, -0.12);
       rig.bones.push(...bones); rig.isProxy = true; rig.hasLegs = true; rig.rigSummary = 'Proxy Rig'; saveRestPoseForBones(bones); item.object.updateMatrixWorld(true);
     }
 
@@ -2714,9 +2558,6 @@
       const rig = mapNonAIRig(item.object);
       if (item.type === 'VSPLAT' && !rig.bones.length) addVSplatProxyRig(item, rig);
       item.object.updateMatrixWorld(true);
-      if (rig.detachedRoots?.length) {
-        for (const dr of rig.detachedRoots) { dr.position.copy(item.object.position); dr.quaternion.copy(item.object.quaternion); dr.scale.copy(item.object.scale); dr.updateMatrixWorld(true); }
-      }
       const m = rig.map, fwdWorld = new THREE.Vector3(0, 0, 1);
       if (m.leftUpperArm && m.rightUpperArm) { m.leftUpperArm.getWorldPosition(_nA); m.rightUpperArm.getWorldPosition(_nB); _nC.subVectors(_nA, _nB).setY(0); if (_nC.lengthSq() > 1e-5) fwdWorld.crossVectors(_nC.normalize(), _up).normalize(); }
       const foot = m.leftFoot || m.rightFoot, toe = m.leftToe || m.rightToe;
@@ -2814,9 +2655,6 @@
         s.has = false;
       }
       item.object.updateMatrixWorld(true);
-      if (ik.rig.detachedRoots?.length) {
-        for (const dr of ik.rig.detachedRoots) { dr.position.copy(item.object.position); dr.quaternion.copy(item.object.quaternion); dr.scale.copy(item.object.scale); dr.updateMatrixWorld(true); }
-      }
       item.object.getWorldQuaternion(_nQWorld); _nCharFwd.copy(ik.charLocalFwd).applyQuaternion(_nQWorld).setY(0); if (_nCharFwd.lengthSq() < 1e-5) _nCharFwd.set(0, 0, 1); else _nCharFwd.normalize(); _nCharRight.crossVectors(_up, _nCharFwd).normalize();
 
       const hasLegL = !!(m.leftThigh && m.leftCalf && m.leftFoot), hasLegR = !!(m.rightThigh && m.rightCalf && m.rightFoot);
@@ -2939,10 +2777,8 @@
         }
         if (item.object.visible) applyNonAICharacterPose(item, true, dt);
         const m = ik.rig.map, bMap = { leftHand: m.leftHand, rightHand: m.rightHand, leftElbow: m.leftForeArm, rightElbow: m.rightForeArm, leftKnee: m.leftCalf, rightKnee: m.rightCalf, leftFoot: m.leftFoot, rightFoot: m.rightFoot, head: m.head, hips: m.hips };
-        item.object.updateMatrixWorld(true);
         for (const [part, h] of Object.entries(ik.handles)) {
           const bone = bMap[part]; if (!ikMode || !item.object.visible || !bone) { h.mesh.visible = false; continue; }
-          bone.updateMatrixWorld(true);
           h.mesh.visible = true; bone.getWorldPosition(h.mesh.position);
           h.mesh.material.color.setHex(h.grabbed ? 0xf43f5e : (hoveredNonAIHandle === h ? 0xffffff : h.baseColor));
           h.mesh.scale.setScalar(THREE.MathUtils.clamp(scale * (h.grabbed ? 1.35 : 0.95), 0.35, 3.5));
@@ -2994,7 +2830,7 @@
         if (!item?.ik || item.isAICharacter || !item.object.visible || item.classification !== 'character') continue;
         const sc = Math.max(0.1, item.object.scale.x);
         for (const h of Object.values(item.ik.handles)) {
-          const bone = nonAIBoneForHandle(h); if (!bone) continue; bone.updateMatrixWorld(true); bone.getWorldPosition(_nA);
+          const bone = nonAIBoneForHandle(h); if (!bone) continue; bone.getWorldPosition(_nA);
           if (handW) { const hd = handW.distanceTo(_nA); if (hd < 0.16 * sc && hd < bestS) { bestS = hd; best = { handle: h, item, dist: hd, point: _nA.clone() }; } }
           ray.closestPointToPoint(_nA, _nB); const perp = _nB.distanceTo(_nA), dr = ray.origin.distanceTo(_nA);
           if (perp < 0.16 * Math.min(2.5, sc) && dr < 12 && (perp + dr * 0.02) < bestS) { bestS = perp + dr * 0.02; best = { handle: h, item, dist: dr, point: _nA.clone() }; }
@@ -3004,7 +2840,7 @@
     }
     function beginNonAIGrab(h, wp) {
       if (!h) return; h.grabbed = true; if (!h.gripOffset) h.gripOffset = new THREE.Vector3();
-      const b = nonAIBoneForHandle(h); if (b) { b.updateMatrixWorld(true); b.getWorldPosition(_nA); h.gripOffset.subVectors(_nA, wp); if (h.gripOffset.length() > 0.25) h.gripOffset.setLength(0.25); }
+      const b = nonAIBoneForHandle(h); if (b) { b.getWorldPosition(_nA); h.gripOffset.subVectors(_nA, wp); if (h.gripOffset.length() > 0.25) h.gripOffset.setLength(0.25); }
       h.target.copy(wp).add(h.gripOffset); h.grabStartY = wp.y;
     }
     function moveNonAIGrab(h, wp, dt = 0.016) {
@@ -3080,13 +2916,11 @@
 
     function retargetMixamoFbx(item, sourceRoot, clip, label = '') {
       if (!item?.object || !sourceRoot || !clip) throw new Error('Missing rig or animation clip.');
-      // Always retarget directly onto item.object's real skeleton (so VSplat splats move!)
-      const targetRoot = item.object;
+      const targetRoot = item.rigSource || item.object;
 
+      // Collect and cache canonical bone lookups for source & target skeletons
       const srcCol = collectAllBonesAndSkeletons(sourceRoot);
-      const tgtCol = item.isAICharacter && robot._vsplatMeta?.bones?.length
-        ? robot._vsplatMeta
-        : (item.ik?.rig?.bones?.length && !item.ik.rig.isProxy ? item.ik.rig : collectAllBonesAndSkeletons(targetRoot));
+      const tgtCol = item.rigSource ? collectAllBonesAndSkeletons(targetRoot) : (item.ik?.rig || collectAllBonesAndSkeletons(targetRoot));
       const srcLookup = getCanonicalBoneLookup(srcCol.bones);
       const tgtLookup = getCanonicalBoneLookup(tgtCol.bones);
 
@@ -3100,6 +2934,7 @@
       const savedSrcPos = sourceRoot.position.clone(), savedSrcQuat = sourceRoot.quaternion.clone();
       const savedTgtPos = targetRoot.position.clone(), savedTgtQuat = targetRoot.quaternion.clone(), savedTgtScale = targetRoot.scale.clone();
 
+      // Snapshot and restore target bones around bind-pose calibration
       const tgtSnapshots = tgtCol.bones.map(b => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
       const srcSnapshots = srcCol.bones.map(b => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
 
@@ -3107,17 +2942,14 @@
         restoreModelRestPose(sourceRoot);
         restoreModelRestPose(targetRoot);
 
+        // Align both skeletons to face +Z at world origin
         sourceRoot.position.set(0, 0, 0); sourceRoot.quaternion.identity(); sourceRoot.updateMatrixWorld(true);
         targetRoot.position.set(0, 0, 0); targetRoot.quaternion.identity(); targetRoot.updateMatrixWorld(true);
-        if (tgtCol.detachedRoots?.length) {
-          for (const dr of tgtCol.detachedRoots) { dr.position.set(0, 0, 0); dr.quaternion.identity(); dr.scale.copy(targetRoot.scale); dr.updateMatrixWorld(true); }
-        }
 
         const srcMap = srcLookup.map, tgtMap = tgtLookup.map;
-        const alignFacingToZ = (root, bMap, extraRoots = null) => {
+        const alignFacingToZ = (root, bMap) => {
           const lA = bMap.get('leftarm') || bMap.get('leftupleg'), rA = bMap.get('rightarm') || bMap.get('rightupleg');
           if (!lA || !rA) return;
-          lA.updateMatrixWorld(true); rA.updateMatrixWorld(true);
           lA.getWorldPosition(_nA); rA.getWorldPosition(_nB);
           _nC.subVectors(_nA, _nB).setY(0);
           if (_nC.lengthSq() > 1e-4) {
@@ -3125,15 +2957,13 @@
             const fB = bMap.get('leftfoot') || bMap.get('rightfoot'), tB = bMap.get('lefttoebase') || bMap.get('righttoebase');
             if (fB && tB) { fB.getWorldPosition(_nA); tB.getWorldPosition(_nB); if (_nB.sub(_nA).setY(0).dot(fwd) < -0.05) fwd.negate(); }
             const yaw = Math.atan2(fwd.x, fwd.z);
-            if (Math.abs(yaw) > 0.02) {
-              root.rotation.y = -yaw; root.updateMatrixWorld(true);
-              if (extraRoots?.length) for (const dr of extraRoots) { dr.rotation.y = -yaw; dr.updateMatrixWorld(true); }
-            }
+            if (Math.abs(yaw) > 0.02) { root.rotation.y = -yaw; root.updateMatrixWorld(true); }
           }
         };
         alignFacingToZ(sourceRoot, srcMap);
-        alignFacingToZ(targetRoot, tgtMap, tgtCol.detachedRoots);
+        alignFacingToZ(targetRoot, tgtMap);
 
+        // Automatically align Target A-pose limbs to match Source T-pose limb vectors
         const dirSrc = new THREE.Vector3(), dirTgt = new THREE.Vector3(), qAlign = new THREE.Quaternion();
         for (const [k0, k1] of LIMB_ALIGNMENT_PAIRS) {
           const s0 = srcMap.get(k0), s1 = srcMap.get(k1), t0 = tgtMap.get(k0), t1 = tgtMap.get(k1);
@@ -3150,10 +2980,10 @@
             if (t0.parent) { t0.parent.getWorldQuaternion(_nQParent); t0.quaternion.copy(_nQParent.invert().multiply(_nQWorld)).normalize(); }
             else t0.quaternion.copy(_nQWorld);
             targetRoot.updateMatrixWorld(true);
-            if (tgtCol.detachedRoots?.length) for (const dr of tgtCol.detachedRoots) dr.updateMatrixWorld(true);
           }
         }
 
+        // Measure rest hip height ratio for root translation scaling
         const sHip = srcMap.get('hips'), tHip = tgtMap.get('hips');
         let scaleRatio = 1.0;
         if (sHip && tHip) {
@@ -3161,6 +2991,7 @@
           if (_nA.y > 0.05 && _nB.y > 0.05) scaleRatio = THREE.MathUtils.clamp(_nB.y / _nA.y, 0.004, 250.0);
         }
 
+        // Build or reuse cached per-bone bind matrices
         const pairData = new Map();
         const tgtByName = new Map(tgtCol.bones.map(b => [b.name, b]));
         const srcByName = new Map(srcCol.bones.map(b => [b.name, b]));
@@ -3233,9 +3064,6 @@
         for (let i = 0; i < srcSnapshots.length; i++) { srcSnapshots[i].b.quaternion.copy(srcSnapshots[i].q); srcSnapshots[i].b.position.copy(srcSnapshots[i].p); }
         sourceRoot.position.copy(savedSrcPos); sourceRoot.quaternion.copy(savedSrcQuat); sourceRoot.updateMatrixWorld(true);
         targetRoot.position.copy(savedTgtPos); targetRoot.quaternion.copy(savedTgtQuat); targetRoot.scale.copy(savedTgtScale); targetRoot.updateMatrixWorld(true);
-        if (tgtCol.detachedRoots?.length) {
-          for (const dr of tgtCol.detachedRoots) { dr.position.copy(savedTgtPos); dr.quaternion.copy(savedTgtQuat); dr.scale.copy(savedTgtScale); dr.updateMatrixWorld(true); }
-        }
       }
     }
 
@@ -3290,11 +3118,23 @@
       syncRobotTransformFromRoot, setAICharacterAnimOverride: (v) => { robot.aiClipOverride = !!v; }
     });
 
+    // ---- Realtime rig -> splat body write-back ----
+    const _rigM = new THREE.Matrix4(), _rigS = new THREE.Matrix4();
     function flushRobotBody() {
       if (!robot.root || !robot._vsplatMeta) return;
-      flushVSplatRig(robot.root, robot._vsplatMeta, robot._vsplatMeta.bones);
+      if (robot._rigRoot) {
+        robot.root.updateMatrixWorld(true);
+        const rr = robot._rigRoot, s = rr.scale.x || 1;
+        rr.matrix.copy(_rigM.copy(robot.root.matrixWorld).multiply(_rigS.makeScale(s, s, s)));
+        rr.matrixWorld.copy(rr.matrix);
+        rr.children.forEach((c) => c.updateMatrixWorld(true));
+        flushVSplatRig(robot.root, robot._vsplatMeta, robot._rigBonesList);
+      } else {
+        flushVSplatRig(robot.root, robot._vsplatMeta, robot._vsplatMeta.bones);
+      }
     }
 
+    // ---- Speech clip routing: imported talk FBX clips (full-joint retarget) ----
     const SPEECH_CLIP_RE = /talk|speak|speech|convers|explain|gesture|present|argue|discuss|narrat/i;
     const _speechRecentByItem = new WeakMap();
     function pickSpeechClip(item) {
@@ -3332,7 +3172,6 @@
         initRobot, pickSpeechClip, playSpeechClip, stopSpeechClip,
         getEyeTransform: (outPos, outLookAt) => {
           if (!robot.ready || !robot.bones.head) return false;
-          robot.bones.head.updateMatrixWorld(true);
           robot.bones.head.getWorldPosition(_eyePosTmp);
           robot.bones.head.getWorldQuaternion(_eyeQuatTmp);
           if (robot.boneCal?.head?.upLocal) _eyeFwdTmp.copy(robot.boneCal.head.upLocal).applyQuaternion(_eyeQuatTmp).normalize();
