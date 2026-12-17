@@ -2,12 +2,12 @@
 
 # ======================================================================
 # ik.txt — Unified Biomechanical IK, VSPLAT/GLB Universal Rig,
-#          Runtime Mixamo Retargeting & Multi-Character Physics (v6.6)
+#          Runtime Mixamo Retargeting & Multi-Character Physics (v6.7)
 # ======================================================================
 
 @ability: robot_ik_physics
 @autorun
-@desc: Runtime Mixamo FBX->VSplat retargeting with cached bone mappings & T/A-pose alignment, interchangeable VSplat AI robot bodies, singularity-free torso-plane 2-bone IK, anatomical forearm roll limiter, realistic IK handle pull/push with balance steps, Cannon-es colliders, phalanx BVH wrapping, and facial jaw/morph lip-sync.
+@desc: Runtime Mixamo FBX->VSplat retargeting with cached bone mappings & T/A-pose alignment, interchangeable VSplat AI robot bodies, deep VSplat skinning flush, auto-facing calibration, singularity-free torso-plane 2-bone IK, realistic IK handle pull/push with balance steps, Cannon-es colliders, phalanx BVH wrapping, and facial jaw/morph lip-sync.
 @match: ik physics
 @code:
 (function () {
@@ -18,7 +18,6 @@
     const {
       getEntRoot, ensureEntityProps, syncEntityPhysicsBody, isEntityHeldByRobot, isAttachedToRobot, isRobotTargetEntity,
       getEntityCollider, getEntityBoundsWorld, getEntityWorldCenter, getEntityMinY,
-      resolveEntityWorldCollisions, addEntitySpin,
       normalizeAngle, robotLocalToWorld, robotFloorToWorld, robotDirToWorld, worldToRobotLocal, worldDirToRobotLocal,
       setRobotMode, saveLearnerState
     } = C;
@@ -86,7 +85,8 @@
     const _organic = {
       seed: Math.random() * 100, speechSeed: Math.random() * 100, lastSpeechStart: -1, yawVel: 0, prevMoveSpeed: 0,
       smoothedPoleL: new THREE.Vector3(0.56, -0.82, -0.36).normalize(), smoothedPoleR: new THREE.Vector3(-0.56, -0.82, -0.36).normalize(),
-      hasPoleL: false, hasPoleR: false, poleAvoidBiasL: new THREE.Vector3(), poleAvoidBiasR: new THREE.Vector3()
+      hasPoleL: false, hasPoleR: false, poleAvoidBiasL: new THREE.Vector3(), poleAvoidBiasR: new THREE.Vector3(),
+      speechBeatIdx: 0, speechNextBeatMs: 0
     };
     const organicWave = (t, seed, fBase = 0.45) => (math ? math.fbm1D(t * fBase, seed, 3) : Math.sin(t * fBase + seed) * 0.5);
 
@@ -126,7 +126,7 @@
     }
 
     // ==================================================================
-    // 1. UNIVERSAL VSPLAT / GLB RIG DISCOVERY, REST POSE & FLUSHING
+    // 1. UNIVERSAL VSPLAT / GLB RIG DISCOVERY, REST POSE & SKIN FLUSHING
     // ==================================================================
     const STANDARD_JOINT_NAMES = [
       'pelvis', 'hips', 'Pelvis', 'Hips', 'mixamorigHips',
@@ -141,6 +141,7 @@
       'FACIAL_C_Jaw', 'FACIAL_C_LowerLipRotation', 'FACIAL_C_UpperLipRaise', 'FACIAL_L_LipCorner', 'FACIAL_R_LipCorner'
     ];
     const BONE_NAME_HINT_RE = /(pelvis|hip|spine|chest|neck|head|clavicle|shoulder|upperarm|lowerarm|forearm|arm|hand|wrist|thumb|index|middle|ring|pinky|thigh|calf|shin|leg|knee|foot|ankle|toe|ball_[lr]|facial|jaw|lip|eyelid)/i;
+    const SKIP_PROP_KEYS = new Set(['parent', 'children', 'geometry', 'material', 'matrix', 'matrixWorld', 'matrixAutoUpdate', 'quaternion', 'position', 'scale', 'rotation', 'up', 'userData', 'animations', 'clips', '_listeners', 'layers', 'onBeforeRender', 'onAfterRender']);
     const dirtyBones = new Set();
 
     function saveRestPoseForBones(bones) {
@@ -157,12 +158,13 @@
       root.traverse((o) => {
         if (o.userData?.restQuat && o.quaternion) { o.quaternion.copy(o.userData.restQuat); dirtyBones.add(o); }
         if (o.userData?.restPos && o.position) { o.position.copy(o.userData.restPos); dirtyBones.add(o); }
+        if (o.matrixAutoUpdate === false && typeof o.updateMatrix === 'function') o.updateMatrix();
       });
       root.updateMatrixWorld(true);
     }
 
     function collectAllBonesAndSkeletons(root) {
-      const bones = [], seenBones = new Set(), skeletons = new Set(), boneTextures = new Set(), skinTargets = new Set(), engineBoneLinks = new Map(), visited = new Set();
+      const bones = [], seenBones = new Set(), skeletons = new Set(), boneTextures = new Set(), skinTargets = new Set(), skinUniforms = [], engineBoneLinks = new Map(), visited = new Set();
       const addNode = (b, forceName = null) => {
         if (!b || typeof b !== 'object' || seenBones.has(b)) return null;
         if (b.quaternion && b.position && (b.isObject3D || b.rotation)) { seenBones.add(b); if (forceName && !b.name) b.name = forceName; bones.push(b); return b; }
@@ -175,50 +177,75 @@
       };
       const addCol = (col) => {
         if (!col) return;
-        if (Array.isArray(col)) col.forEach(b => { const a = addNode(b); if (!a && b && (b.name || b.id)) linkEngine(b.name || b.id, b); else if (a?.name) linkEngine(a.name, a); });
+        if (Array.isArray(col)) col.forEach(b => { const a = addNode(b); if (!a && b && typeof b === 'object' && (b.name || b.id)) linkEngine(b.name || b.id, b); else if (a?.name) linkEngine(a.name, a); });
         else if (col instanceof Set) col.forEach(b => addNode(b));
-        else if (col instanceof Map) col.forEach((b, k) => { addNode(b, String(k)); if (b && typeof b === 'object') linkEngine(String(k), b); });
-        else if (typeof col === 'object') for (const [k, b] of Object.entries(col)) { addNode(b, k); if (b && typeof b === 'object') linkEngine(k, b); }
-      };
-      const inspect = (obj, depth = 0) => {
-        if (!obj || typeof obj !== 'object' || visited.has(obj) || depth > 4) return; visited.add(obj);
-        if (obj.isSkeleton || (Array.isArray(obj.bones) && typeof obj.update === 'function')) { skeletons.add(obj); if (obj.boneTexture) boneTextures.add(obj.boneTexture); }
-        if (obj.isDataTexture || obj.isTexture) { boneTextures.add(obj); return; }
-        if (obj.skin || obj.updateSkinning || obj.updateMatrices || obj.computeWorldMatrices || obj.updateWorldMatrices || obj.applyPose || obj.updatePose || obj.syncPose || obj.updateJoints || obj.upload || obj.computeSkinning) skinTargets.add(obj);
-        [obj.bones, obj._bones, obj.joints, obj._joints, obj.jointMap, obj._jointMap, obj.boneMap, obj._boneMap, obj.byName, obj.nodes, obj._nodes].forEach(addCol);
-        if (obj.rootBone) addNode(obj.rootBone);
-        if (obj.skeleton) inspect(obj.skeleton, depth + 1); if (obj._skeleton) inspect(obj._skeleton, depth + 1);
-        if (obj.armature) inspect(obj.armature, depth + 1); if (obj._armature) inspect(obj._armature, depth + 1);
-        if (obj.boneTexture) boneTextures.add(obj.boneTexture);
-        for (const fn of ['joint', 'getJoint', 'getBone', 'bone']) if (typeof obj[fn] === 'function') for (const jn of STANDARD_JOINT_NAMES) try { const j = obj[fn](jn); if (j) { addNode(j, jn); linkEngine(jn, j); } } catch (_) {}
-        for (const k of ['character', '_character', 'rig', '_rig', 'armature', '_armature', 'pose', '_pose', 'mesh', '_mesh', 'splat', '_splat', 'splatMesh', '_splatMesh', 'skin', '_skin', 'state', '_state']) {
-          if (obj[k] && typeof obj[k] === 'object') inspect(obj[k], depth + 1);
+        else if (col instanceof Map) col.forEach((b, k) => { const a = addNode(b, String(k)); if (!a && b && typeof b === 'object') linkEngine(String(k), b); });
+        else if (typeof col === 'object' && !col.isVector3 && !col.isQuaternion && !col.isMatrix4 && !ArrayBuffer.isView(col)) {
+          for (const [k, b] of Object.entries(col)) { if (b && typeof b === 'object') { const a = addNode(b, k); if (!a) linkEngine(k, b); } }
         }
       };
+
+      const inspect = (obj, depth = 0) => {
+        if (!obj || typeof obj !== 'object' || visited.has(obj) || depth > 4) return;
+        if (obj.isVector3 || obj.isQuaternion || obj.isMatrix4 || obj.isEuler || obj.isBox3 || obj.isBufferGeometry || obj.isBufferAttribute || ArrayBuffer.isView(obj)) return;
+        visited.add(obj);
+        if (obj.isSkeleton || (Array.isArray(obj.bones) && typeof obj.update === 'function')) { skeletons.add(obj); if (obj.boneTexture) boneTextures.add(obj.boneTexture); }
+        if (obj.isDataTexture || obj.isTexture) { boneTextures.add(obj); return; }
+        if (obj.skin || obj.updateSkinning || obj.updateMatrices || obj.computeWorldMatrices || obj.updateWorldMatrices || obj.applyPose || obj.updatePose || obj.syncPose || obj.updateJoints || obj.upload || obj.computeSkinning || obj.updateBoneMatrices || obj.uploadBones) skinTargets.add(obj);
+
+        for (const fn of ['joint', 'getJoint', 'getBone', 'bone']) if (typeof obj[fn] === 'function') for (const jn of STANDARD_JOINT_NAMES) try { const j = obj[fn](jn); if (j) { addNode(j, jn); linkEngine(jn, j); } } catch (_) {}
+
+        let keys;
+        try { keys = Object.getOwnPropertyNames(obj); } catch (_) { keys = Object.keys(obj); }
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          if (SKIP_PROP_KEYS.has(k)) continue;
+          let val; try { val = obj[k]; } catch (_) { continue; }
+          if (!val || typeof val !== 'object') continue;
+          if (val.isDataTexture || (val.isTexture && /bone|skin|pose|joint|mat/i.test(k))) { boneTextures.add(val); continue; }
+          if (val.isSkeleton) { inspect(val, depth + 1); continue; }
+          if (/bone|joint|rig|armature|skel|pose|skin|char|splat|body|model|node|byName/i.test(k)) {
+            if (Array.isArray(val) || val instanceof Map || val instanceof Set || (!val.isObject3D && !val.isMaterial)) addCol(val);
+            inspect(val, depth + 1);
+          }
+        }
+      };
+
       inspect(root, 0);
       root.traverse((o) => {
         if (o.skeleton) inspect(o.skeleton, 1); if (o._skeleton) inspect(o._skeleton, 1);
-        if (o.material?.uniforms) for (const [uN, u] of Object.entries(o.material.uniforms)) if (u?.value && (u.value.isDataTexture || u.value.isTexture) && /bone|skin|pose|joint|mat/i.test(uN)) boneTextures.add(u.value);
-        if (o.isBone || (o.name && BONE_NAME_HINT_RE.test(o.name) && o !== root)) addNode(o);
+        const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+        for (const mat of mats) {
+          if (mat?.uniforms) {
+            for (const [uN, u] of Object.entries(mat.uniforms)) {
+              if (!u) continue;
+              if (u.value && (u.value.isDataTexture || u.value.isTexture) && /bone|skin|pose|joint|mat/i.test(uN)) { boneTextures.add(u.value); skinUniforms.push({ mat, name: uN, uniform: u }); }
+              else if (u.value && (Array.isArray(u.value) || ArrayBuffer.isView(u.value)) && /bone|skin|pose|joint|mat/i.test(uN)) skinUniforms.push({ mat, name: uN, uniform: u });
+            }
+          }
+        }
+        if (o.isBone || o.type === 'Bone' || (o.name && BONE_NAME_HINT_RE.test(o.name) && o !== root)) addNode(o);
         if (o.skin || o.updateSkinning || o.updateMatrices || o.computeWorldMatrices || o.applyPose) skinTargets.add(o);
       });
+
       saveRestPoseForBones(bones);
-      return { bones, skeletons: Array.from(skeletons), boneTextures: Array.from(boneTextures), skinTargets: Array.from(skinTargets), engineBoneLinks };
+      return { bones, skeletons: Array.from(skeletons), boneTextures: Array.from(boneTextures), skinTargets: Array.from(skinTargets), skinUniforms, engineBoneLinks };
     }
 
-    function flushVSplatRig(rootObj, rigMeta, bonesList) {
+    const _flushMatTmp = new THREE.Matrix4();
+    function flushVSplatRig(rootObj, rigMeta) {
       if (!rootObj || !rigMeta || rigMeta.isProxy) return;
-      const toPush = (bonesList || rigMeta.bones || []).filter(b => dirtyBones.has(b));
-      if (!toPush.length) return;
-      for (let i = 0; i < toPush.length; i++) {
-        const b = toPush[i];
+      const allBones = rigMeta.bones || [];
+      for (let i = 0; i < allBones.length; i++) {
+        const b = allBones[i];
         if (b.matrixAutoUpdate === false && typeof b.updateMatrix === 'function') b.updateMatrix();
         b.matrixWorldNeedsUpdate = true;
       }
       rootObj.updateMatrixWorld(true);
+
       if (rigMeta.engineBoneLinks && rigMeta.engineBoneLinks.size) {
-        for (let i = 0; i < toPush.length; i++) {
-          const b = toPush[i], links = rigMeta.engineBoneLinks.get(String(b.name || '').toLowerCase());
+        for (let i = 0; i < allBones.length; i++) {
+          const b = allBones[i], links = rigMeta.engineBoneLinks.get(String(b.name || '').toLowerCase());
           if (!links) continue;
           for (let j = 0; j < links.length; j++) {
             const rec = links[j]; if (!rec || rec === b) continue;
@@ -233,25 +260,83 @@
           }
         }
       }
+
       const arm = rootObj.character?.armature || rootObj.armature;
       if (arm) {
         if (typeof arm.setJointRotation === 'function' || typeof arm.setLocalRotation === 'function') {
-          for (let i = 0; i < toPush.length; i++) { const b = toPush[i]; try { arm.setJointRotation?.(b.name, b.quaternion); } catch (_) {} try { arm.setLocalRotation?.(b.name, b.quaternion); } catch (_) {} }
+          for (let i = 0; i < allBones.length; i++) { const b = allBones[i]; try { arm.setJointRotation?.(b.name, b.quaternion); } catch (_) {} try { arm.setLocalRotation?.(b.name, b.quaternion); } catch (_) {} }
         }
         ['update', 'updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices'].forEach(fn => { if (typeof arm[fn] === 'function') try { arm[fn](); } catch (_) {} });
       }
-      for (const sk of (rigMeta.skeletons || [])) try { sk.update(); if (sk.boneTexture) sk.boneTexture.needsUpdate = true; } catch (_) {}
-      for (const tex of (rigMeta.boneTextures || [])) try { tex.needsUpdate = true; } catch (_) {}
-      for (const tgt of (rigMeta.skinTargets || [])) for (const fn of ['updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices', 'updateBoneMatrices', 'skin', 'computeSkinning', 'updateSkinning', 'updateSkin', 'applyPose', 'updatePose', 'syncPose', 'uploadBones', 'upload', 'updateJoints']) {
-        if (typeof tgt[fn] === 'function') try { tgt[fn](); } catch (_) {}
+
+      for (const sk of (rigMeta.skeletons || [])) {
+        try { sk.update(); if (sk.boneTexture) sk.boneTexture.needsUpdate = true; } catch (_) {}
       }
-      for (let i = 0; i < toPush.length; i++) dirtyBones.delete(toPush[i]);
+      for (const tex of (rigMeta.boneTextures || [])) try { tex.needsUpdate = true; } catch (_) {}
+
+      // If a custom ShaderMaterial stores raw bone matrix arrays/textures outside a Skeleton, push updates
+      if (rigMeta.skinUniforms?.length && rigMeta.skeletons?.length === 0 && allBones.length) {
+        for (let ui = 0; ui < rigMeta.skinUniforms.length; ui++) {
+          const su = rigMeta.skinUniforms[ui], val = su.uniform?.value;
+          if (!val) continue;
+          if (val.isDataTexture) { val.needsUpdate = true; continue; }
+          if (ArrayBuffer.isView(val) && val.length >= allBones.length * 16) {
+            for (let bi = 0; bi < allBones.length; bi++) {
+              const inv = allBones[bi].userData?._bindInvMat;
+              if (inv) _flushMatTmp.multiplyMatrices(allBones[bi].matrixWorld, inv);
+              else _flushMatTmp.copy(allBones[bi].matrixWorld);
+              _flushMatTmp.toArray(val, bi * 16);
+            }
+          }
+        }
+      }
+
+      for (const tgt of (rigMeta.skinTargets || [])) {
+        for (const fn of ['updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices', 'updateBoneMatrices', 'skin', 'computeSkinning', 'updateSkinning', 'updateSkin', 'applyPose', 'updatePose', 'syncPose', 'uploadBones', 'upload', 'updateJoints']) {
+          if (typeof tgt[fn] === 'function') try { tgt[fn](); } catch (_) {}
+        }
+      }
+      for (let i = 0; i < allBones.length; i++) dirtyBones.delete(allBones[i]);
+    }
+
+    function wrapVSplatUpdate(item, rigMeta) {
+      const obj = item?.object;
+      if (!obj || typeof obj.update !== 'function' || obj._nxrUpdateWrapped) return;
+      const origUpdate = obj.update.bind(obj);
+      obj._nxrUpdateWrapped = true;
+      obj._nxrOrigUpdate = origUpdate;
+      obj.update = function (dtArg) {
+        const isIK = !!(item.isAICharacter || (item.ik && (!item.clips?.length || item.clips[item.activeClipIdx]?.kind === 'retarget')));
+        if (!isIK) return origUpdate(dtArg);
+        if (item._nxrSkipRawUpdate) {
+          flushVSplatRig(obj, rigMeta);
+          return;
+        }
+        const bones = rigMeta?.bones || [];
+        const snapQ = bones.map(b => b.quaternion.clone());
+        const snapP = bones.map(b => b.position.clone());
+        const res = origUpdate(0);
+        let overwrote = false;
+        for (let i = 0; i < bones.length; i++) {
+          if (Math.abs(bones[i].quaternion.dot(snapQ[i])) < 0.9999 || bones[i].position.distanceToSquared(snapP[i]) > 1e-8) { overwrote = true; break; }
+        }
+        if (overwrote) {
+          item._nxrSkipRawUpdate = true;
+          for (let i = 0; i < bones.length; i++) { bones[i].quaternion.copy(snapQ[i]); bones[i].position.copy(snapP[i]); }
+        }
+        flushVSplatRig(obj, rigMeta);
+        return res;
+      };
     }
 
     function flushVSplatItem(item) {
       if (!item || !item.object) return;
-      if (item.isAICharacter && robot._vsplatMeta) flushVSplatRig(item.object, robot._vsplatMeta, robot._vsplatMeta.bones);
-      else if (item.ik?.rig) flushVSplatRig(item.object, item.ik.rig, item.ik.rig.bones);
+      const meta = item.isAICharacter ? robot._vsplatMeta : item.ik?.rig;
+      if (!meta) return;
+      flushVSplatRig(item.object, meta);
+      if (typeof item.object.update === 'function' && !item._nxrSkipRawUpdate) {
+        try { item.object.update(0); } catch (_) {}
+      }
     }
 
     // ==================================================================
@@ -287,10 +372,16 @@
     function toggleHandles() { return setHandlesVisible(!ikMode); }
     function syncHandlesToBones() {
       if (!robot.ready || !handlesGroup.visible) return;
-      const b = robot.bones, snap = (id, bone, ox = 0, oy = 0, oz = 0) => {
+      const b = robot.bones;
+      const snap = (id, bone, ox = 0, oy = 0, oz = 0) => {
         const h = ikHandles[id]; if (!h || h.grabbed || !bone) return;
-        bone.getWorldPosition(_v1); h.mesh.position.set(_v1.x + ox, _v1.y + oy, _v1.z + oz);
-        if (!h.overrideActive) h.worldPos.copy(h.mesh.position);
+        bone.getWorldPosition(_v1);
+        if (ox || oy || oz) {
+          const s = Math.sin(robot.bodyYaw), c = Math.cos(robot.bodyYaw);
+          _v1.x += ox * c + oz * s; _v1.y += oy; _v1.z += -ox * s + oz * c;
+        }
+        h.mesh.position.copy(_v1);
+        if (!h.overrideActive) h.worldPos.copy(_v1);
       };
       snap('head', b.head, 0, 0.14, 0.06); snap('hips', b.hips); snap('left_hand', b.lefthand); snap('right_hand', b.righthand);
       snap('left_elbow', b.leftforearm); snap('right_elbow', b.rightforearm); snap('left_foot', b.leftfoot); snap('right_foot', b.rightfoot);
@@ -575,13 +666,43 @@
         _v3.subVectors(_v1, _v2).setY(0);
         if (_v3.lengthSq() > 1e-4) fwd.crossVectors(_v3.normalize(), _up).normalize();
       }
+      // Cross-check with toe direction and knee forward bend so facing can never flip 90 or 180 deg
       const fB = bones.leftfoot || bones.rightfoot, tB = bones.lefttoebase || bones.righttoebase;
       if (fB && tB) {
         fB.getWorldPosition(_v1); tB.getWorldPosition(_v2); _v3.subVectors(_v2, _v1).setY(0);
-        if (_v3.lengthSq() > 1e-4 && _v3.normalize().dot(fwd) < -0.15) fwd.negate();
+        if (_v3.lengthSq() > 1e-4) {
+          _v3.normalize();
+          if (_v3.dot(fwd) < -0.25) fwd.negate();
+          else if (Math.abs(_v3.dot(fwd)) < 0.35) fwd.copy(_v3);
+        }
+      } else if (bones.leftupleg && bones.leftleg && bones.leftfoot) {
+        bones.leftupleg.getWorldPosition(_v1); bones.leftfoot.getWorldPosition(_v2); bones.leftleg.getWorldPosition(_v3);
+        _v1.add(_v2).multiplyScalar(0.5); _v3.sub(_v1).setY(0);
+        if (_v3.lengthSq() > 1e-5 && _v3.normalize().dot(fwd) < -0.25) fwd.negate();
       }
       model.position.copy(savedPos); model.quaternion.copy(savedQuat); model.updateMatrixWorld(true);
       return fwd;
+    }
+
+    function inspectVSplat(targetItem = null) {
+      const it = targetItem || robot.activeAIItem || APP.modes?.getSelectedItem?.() || null;
+      const obj = it?.object || robot.root;
+      if (!obj) return null;
+      const meta = collectAllBonesAndSkeletons(obj);
+      const childSummary = [];
+      obj.traverse(c => { childSummary.push({ name: c.name, type: c.type, isBone: !!c.isBone, isMesh: !!c.isMesh, hasSkeleton: !!c.skeleton, rot: [Number(c.rotation.x.toFixed(2)), Number(c.rotation.y.toFixed(2)), Number(c.rotation.z.toFixed(2))] }); });
+      return {
+        keys: Object.getOwnPropertyNames(obj),
+        protoMethods: Object.getOwnPropertyNames(Object.getPrototypeOf(obj) || {}),
+        bonesFound: meta.bones.length,
+        skeletons: meta.skeletons.length,
+        boneTextures: meta.boneTextures.length,
+        skinTargets: meta.skinTargets.length,
+        skinUniforms: meta.skinUniforms.map(u => u.name),
+        engineLinks: meta.engineBoneLinks.size,
+        firstBoneNames: meta.bones.slice(0, 12).map(b => b.name),
+        childSummary: childSummary.slice(0, 24)
+      };
     }
 
     function initRobot(model, item = null) {
@@ -606,11 +727,11 @@
 
       robot.bones = resolveHumanoidBones(model);
       const b = robot.bones;
+      if (item?.type === 'VSPLAT') wrapVSplatUpdate(item, robot._vsplatMeta);
 
       const skelFwdLocal = detectModelLocalForward(model, b);
       robot.modelFacingOffsetYaw = item ? Math.atan2(skelFwdLocal.x, skelFwdLocal.z) : 0;
 
-      // Measure lengths and calibrate in model's current world orientation
       model.updateMatrixWorld(true);
       const rootY = model.position.y || 0;
       const worldYaw = item ? normalizeAngle(model.rotation.y + robot.modelFacingOffsetYaw) : 0;
@@ -720,7 +841,6 @@
         });
       });
 
-      // Adapt embodied self proportions & capability to selected character
       const estArmReach = THREE.MathUtils.clamp(robot.lengths.rUpper + robot.lengths.rFore, 0.44, 0.92);
       const estLegH = Math.max(robot.lengths.lThigh + robot.lengths.lShin, robot.lengths.rThigh + robot.lengths.rShin) + robot.ankleRestY;
       embodiedSelf.body.pelvisHeightM = Number(robot.hipsRestWorldY.toFixed(3));
@@ -739,7 +859,6 @@
       const prevItem = robot.activeAIItem || null;
       if (itemOrNull === prevItem) return { ok: true, activeItem: prevItem };
 
-      // Clear active tasks & grabs cleanly without resetting AI memory/brain/Live WS
       clearHandleOverrides();
       robot.bodyGrabs.left = null; robot.bodyGrabs.right = null;
       robot.legGrabOverride.left = null; robot.legGrabOverride.right = null;
@@ -770,6 +889,10 @@
 
       if (itemOrNull) {
         if (itemOrNull.classification !== 'character') return { ok: false, error: 'Target must be a character.' };
+        if (itemOrNull.type === 'GLB' && itemOrNull.tris === 0) {
+          const vsplatChar = (APP.modes?.getSceneItems?.() || []).find(it => it.type === 'VSPLAT' && it.classification === 'character');
+          if (vsplatChar) APP.ui?.toast?.('Tip: .vsplat already contains its own skeleton! Select the VSPLAT item directly to animate its body.', 5200);
+        }
         detachNonAICharacter(itemOrNull);
         APP.modes?.stopVSplatNativePlayback?.(itemOrNull);
         itemOrNull.playing = false;
@@ -802,6 +925,17 @@
       robotFloorToWorld(halfFootW, floorY + robot.ankleRestY, 0, robot.feet.left.cur);
       robotFloorToWorld(-halfFootW, floorY + robot.ankleRestY, 0, robot.feet.right.cur);
       robot.feet.left.yaw = robot.bodyYaw; robot.feet.right.yaw = robot.bodyYaw;
+    }
+
+    function faceObjectTowardPoint(item, targetPt) {
+      if (!item?.object || !targetPt) return;
+      const bones = resolveHumanoidBones(item.object);
+      const fwdLocal = detectModelLocalForward(item.object, bones);
+      const offsetYaw = Math.atan2(fwdLocal.x, fwdLocal.z);
+      const dx = targetPt.x - item.object.position.x, dz = targetPt.z - item.object.position.z;
+      if (Math.hypot(dx, dz) < 0.05) return;
+      item.object.rotation.y = normalizeAngle(Math.atan2(dx, dz) - offsetYaw);
+      item.object.updateMatrixWorld(true);
     }
 
     // ==================================================================
@@ -893,7 +1027,7 @@
       const yFootL = customLFoot ? (customLFoot[1] || 0) : 0, yFootR = customRFoot ? (customRFoot[1] || 0) : 0;
       if (Math.abs(yFootL - yFootR) > 0.05) { const plantedX = yFootL < yFootR ? (customLFoot?.[0] ?? 0.12) : (customRFoot?.[0] ?? -0.12); tgtState.hipLat = THREE.MathUtils.lerp(tgtState.hipLat, plantedX * 0.85, 0.78); tgtState.leanZ += -Math.sign(plantedX) * 0.06; }
       const totalMass = isTwoHandCarry ? (robot.held.left.mass || 0.6) : ((robot.held.left.obj ? (robot.held.left.mass || 0.6) : 0) + (robot.held.right.obj ? (robot.held.right.mass || 0.6) : 0));
-      if (totalMass > 0.35) { tgtState.crouch = Math.max(tgtState.crouch, THREE.MathUtils.clamp(totalMass * 0.010, 0.02, 0.06)); }
+      if (totalMass > 0.35) tgtState.crouch = Math.max(tgtState.crouch, THREE.MathUtils.clamp(totalMass * 0.010, 0.02, 0.06));
       if (embodiedSelf.initialized && embodiedSelf.body.allowAutoBalance && moveSpeed < 0.12 && !robot.bodyGrabs.left && !robot.bodyGrabs.right && Math.abs(yFootL - yFootR) < 0.06 && embodiedSelf.body.balanceRisk > 0.84) {
         const bo = embodiedSelf.body.balanceOffset, comp = THREE.MathUtils.clamp((embodiedSelf.body.balanceRisk - 0.84) * 0.90, 0, 0.25);
         tgtState.hipLat -= THREE.MathUtils.clamp((bo.x * _bodyRight.x + bo.z * _bodyRight.z) * comp * 0.24, -0.05, 0.05);
@@ -1031,7 +1165,7 @@
     APP.syncRobotPhysicsBodies = syncRobotPhysicsBodies; APP.setRobotPhysicsBodiesEnabled = setRobotPhysicsBodiesEnabled;
 
     // ==================================================================
-    // 6. ATTACHMENTS, NATURAL TOUCH COMPLIANCE, VR GRAB & FALLING
+    // 6. ATTACHMENTS, TOUCH COMPLIANCE, VR GRAB & FALLING
     // ==================================================================
     function attachEntityToRobotBone(ent, boneKey = 'head') {
       if (!ent || !robot.ready) return false;
@@ -1224,7 +1358,7 @@
           for (const t of bodyCaps) {
             if (!t.bone || !t.a || !t.bBone) continue;
             t.a.getWorldPosition(_v1); t.bBone.getWorldPosition(_v2); _v2.x += t.offB[0]; _v2.y += t.offB[1]; _v2.z += t.offB[2];
-            closestPointOnSegment(gp, _v1, _v2, _capClosest); const dG = gp.distanceTo(_capClosest);
+                        closestPointOnSegment(gp, _v1, _v2, _capClosest); const dG = gp.distanceTo(_capClosest);
             if (dG < t.r && dG < bestDist) { bestDist = dG; bestHit = t; }
           }
           if (bestHit && !isSceneObjectNearUserHand(gp, grip.palmPos, bestDist)) {
@@ -1448,7 +1582,7 @@
       const geo = APP.bvh?.analyzeEntityGeometry?.(targetEnt), b = geo?.bounds || getEntityBoundsWorld(targetEnt), sx = b ? b.size[0] : 0.12, sy = b ? b.size[1] : 0.12, sz = b ? b.size[2] : 0.12, minD = Math.min(sx, sy, sz), maxD = Math.max(sx, sy, sz), shape = geo?.shape || 'box_or_block';
       if (shape === 'wheel_ring') return [[0.58,0.68,0.72],[0.88,0.98,0.78],[0.88,0.98,0.78],[0.82,0.92,0.72],[0.75,0.85,0.68]];
       if (shape === 'flat_board_or_tray' || shape === 'soft_cloth') { const ec = THREE.MathUtils.clamp(0.45 + (0.08 - Math.min(0.08, minD)) * 3.5, 0.35, 0.78); return [[0.22,0.28,0.30],[ec,ec*0.9,0.45],[ec,ec*0.9,0.45],[ec*0.95,ec*0.85,0.42],[ec*0.9,ec*0.8,0.40]]; }
-      if (shape === 'sphere') { const c = THREE.MathUtils.clamp(0.92 - maxD * 1.2, 0.28, 0.88); return [[c*0.65,c*0.75,c*0.80],[c*0.85,c*0.95,c*0.72],[c*0.88,c*0.98,c*0.75],[c*0.85,c*0.95,c*0.72],[c*0.78,c*0.88,c*0.68]]; }
+      if (shape === 'sphere') { const c = THREE.MathUtils.clamp(0.92 - maxD * 1.2, 0.28, 0.88); return [[c*0.65,c*0.75,0.80],[c*0.85,c*0.95,c*0.72],[c*0.88,c*0.98,c*0.75],[c*0.85,c*0.95,c*0.72],[c*0.78,c*0.88,c*0.68]]; }
       if (shape === 'cylinder_or_bottle' || shape === 'tall_pole_or_rod') { const c = THREE.MathUtils.clamp(1.12 - Math.min(sx, sz) * 2.1, 0.42, 1.15); return [[c*0.72,c*0.82,c*0.85],[c,c*1.05,c*0.82],[c,c*1.05,c*0.82],[c*0.98,c*1.02,c*0.80],[c*0.92,c*0.96,c*0.76]]; }
       const bc = THREE.MathUtils.clamp(0.86 - minD * 1.4, 0.28, 0.92);
       return [[bc*0.60,bc*0.72,bc*0.75],[bc,bc*0.95,bc*0.72],[bc,bc*0.95,bc*0.72],[bc*0.96,bc*0.92,bc*0.70],[bc*0.90,bc*0.88,bc*0.66]];
@@ -1658,7 +1792,7 @@
       slot.history.length = 0;
     }
 
-        function releaseHeldEntity(ent) {
+    function releaseHeldEntity(ent) {
       if (!ent) return; ent._stolenFromRobotMs = performance.now();
       if (isAttachedToRobot(ent)) detachEntityFromRobot(ent, true);
       if (robot.activeGoal?.targetId === ent.id) robot.activeGoal = null;
@@ -1799,7 +1933,6 @@
       }
       C.fn.stepDroppedObjectRecovery?.(dt, nowMs);
 
-      // If AI character is playing a Scene Panel retargeted Mixamo clip and user issues a command/walk, yield back to AI smoothly
       if (robot.aiClipOverride && (robot.walkTarget.active || robot.jumpTask?.active || robot.fallTask?.active || robot.handTasks.left || robot.handTasks.right || robot.bimanual.active || robot.mode !== 'idle')) {
         robot.aiClipOverride = false;
         if (APP.modes?.getAnimMode?.()) APP.modes.setAnimMode(false);
@@ -1818,7 +1951,7 @@
           const spLevel = isSpeakingNow ? THREE.MathUtils.clamp(APP.botSpeaking ? (APP.botSpeechEnergy || 0.5) : 0.35, 0, 1) : 0;
           applyFacialLipSyncToRig(robot._faceRig, { open: spLevel * 0.85, wide: spLevel * 0.42, pucker: spLevel * 0.25, energy: spLevel }, blinkAmt);
         }
-        if (robot.isVsplatAI && robot.root && robot._vsplatMeta) flushVSplatRig(robot.root, robot._vsplatMeta, robot._vsplatMeta.bones);
+        if (robot.isVsplatAI && robot.root && robot._vsplatMeta) flushVSplatRig(robot.root, robot._vsplatMeta);
         syncHandlesToBones();
         return;
       }
@@ -1881,7 +2014,12 @@
       if (robot.anticipation?.active) { if (nowMs < robot.anticipation.untilMs) { tgtState.crouch += robot.anticipation.crouch || 0; tgtState.leanX += robot.anticipation.leanX || 0; tgtState.leanZ += robot.anticipation.leanZ || 0; tgtState.leanYaw += robot.anticipation.leanYaw || 0; } else robot.anticipation.active = false; }
 
       const isSpeakingNow = !!(robot.isSpeaking || APP.botSpeaking || APP.isSpeakingTTS || nowMs < speechState.until);
-      if (isSpeakingNow && speechState.startedAt !== _organic.lastSpeechStart) { _organic.lastSpeechStart = speechState.startedAt; _organic.speechSeed = (Math.random() * 60) + (nowMs * 0.001) % 37; }
+      if (isSpeakingNow && speechState.startedAt !== _organic.lastSpeechStart) {
+        _organic.lastSpeechStart = speechState.startedAt;
+        _organic.speechSeed = (Math.random() * 60) + (nowMs * 0.001) % 37;
+        _organic.speechBeatIdx = Math.floor(Math.random() * 5);
+        _organic.speechNextBeatMs = nowMs + 1300;
+      }
       const speechAmp = APP.botSpeaking ? (APP.botSpeechEnergy || 0.5) : (isSpeakingNow ? (0.30 + Math.abs(organicWave(elapsedSec, _organic.speechSeed, 1.3)) * 0.45) : 0);
 
       const walkSwing = gaitAmp > 0.05 ? Math.sin(gaitPh) * Math.min(0.24, moveSpeed * 0.20) * gaitAmp * ((robot.walkTarget.active && robot.activeGoal?.type === 'pick_up') ? 0.22 : 1.0) : 0;
@@ -1997,10 +2135,31 @@
       }
 
       const applyPalmPreset = C.fn.applyPalmPresetLocal || ((p, side, outF, outP) => { outF.set(0, 0, 1); outP.set(side === 'left' ? -1 : 1, 0, 0); });
+      // Varied asymmetric conversational speaking gestures (never repeats one static symmetric pose)
       if (isSpeakingNow && !robot.activePostureHold && !robot.copyTeacherActive && !busyFullBody && !robot.animLayer.overlay && !robot.sparring?.active && speechAmp > 0.14) {
-        const w1 = organicWave(elapsedSec, _organic.speechSeed, 0.9), w2 = organicWave(elapsedSec, _organic.speechSeed + 17.3, 0.7), amp = 0.24 + speechAmp * 0.48;
-        if (lFree) { _tgtArmL.set(0.24 + w2 * 0.03 * amp, 1.00 + speechAmp * 0.09 + w1 * 0.04 * amp, 0.26 + speechAmp * 0.04); applyPalmPreset(w1 > 0.2 ? 'up' : 'inward', 'left', _hLFwd, _hLPalm); setFingerTargetsFromUniform('left', w1 > 0.15 ? FINGER_SHAPES.open : FINGER_SHAPES.relaxed); }
-        if (rFree) { _tgtArmR.set(-0.24 - w1 * 0.03 * amp, 1.00 + speechAmp * 0.09 + w2 * 0.04 * amp, 0.26 + speechAmp * 0.04); applyPalmPreset(w2 > 0.2 ? 'up' : 'inward', 'right', _hRFwd, _hRPalm); setFingerTargetsFromUniform('right', w2 > 0.15 ? FINGER_SHAPES.open : FINGER_SHAPES.relaxed); }
+        if (nowMs >= _organic.speechNextBeatMs) {
+          _organic.speechBeatIdx = (_organic.speechBeatIdx + 1 + Math.floor(Math.random() * 2)) % 5;
+          _organic.speechNextBeatMs = nowMs + 1150 + Math.random() * 1100;
+        }
+        const beat = _organic.speechBeatIdx, w1 = organicWave(elapsedSec, _organic.speechSeed, 1.05), w2 = organicWave(elapsedSec, _organic.speechSeed + 19.7, 0.82), amp = 0.28 + speechAmp * 0.52;
+        if (beat === 0) {
+          if (rFree) { _tgtArmR.set(-0.24 - w1 * 0.05 * amp, 1.06 + speechAmp * 0.11 + w2 * 0.05, 0.32 + speechAmp * 0.06); applyPalmPreset('up', 'right', _hRFwd, _hRPalm); setFingerTargetsFromUniform('right', FINGER_SHAPES.open); }
+          if (lFree) { _tgtArmL.set(0.22, 0.84 + w2 * 0.02, 0.14); applyPalmPreset('inward', 'left', _hLFwd, _hLPalm); setFingerTargetsFromUniform('left', FINGER_SHAPES.relaxed); }
+          tgtState.leanYaw += 0.07;
+        } else if (beat === 1) {
+          if (lFree) { _tgtArmL.set(0.23 + w2 * 0.05 * amp, 1.08 + speechAmp * 0.12 + w1 * 0.05, 0.34 + speechAmp * 0.06); applyPalmPreset('up', 'left', _hLFwd, _hLPalm); setFingerTargetsFromUniform('left', w1 > 0.15 ? FINGER_SHAPES.ok : FINGER_SHAPES.open); }
+          if (rFree) { _tgtArmR.set(-0.18, 0.90 + w1 * 0.02, 0.18); applyPalmPreset('inward', 'right', _hRFwd, _hRPalm); setFingerTargetsFromUniform('right', FINGER_SHAPES.relaxed); }
+          tgtState.leanYaw -= 0.07;
+        } else if (beat === 2) {
+          if (lFree) { _tgtArmL.set(0.28 + Math.abs(w1) * 0.05, 1.04 + speechAmp * 0.08 + w1 * 0.04, 0.30); applyPalmPreset('up', 'left', _hLFwd, _hLPalm); setFingerTargetsFromUniform('left', FINGER_SHAPES.open); }
+          if (rFree) { _tgtArmR.set(-0.28 - Math.abs(w2) * 0.05, 1.02 + speechAmp * 0.08 + w2 * 0.04, 0.28); applyPalmPreset('up', 'right', _hRFwd, _hRPalm); setFingerTargetsFromUniform('right', FINGER_SHAPES.open); }
+        } else if (beat === 3) {
+          if (rFree) { _tgtArmR.set(-0.12 + w1 * 0.03, 1.15 + w2 * 0.03, 0.25); applyPalmPreset('inward', 'right', _hRFwd, _hRPalm); setFingerTargetsFromUniform('right', FINGER_SHAPES.flat); }
+          if (lFree) { _tgtArmL.set(0.25, 0.92 + w1 * 0.04, 0.22); applyPalmPreset('inward', 'left', _hLFwd, _hLPalm); setFingerTargetsFromUniform('left', FINGER_SHAPES.relaxed); }
+        } else {
+          if (lFree) { _tgtArmL.set(0.22, 0.85 + w1 * 0.03, 0.16); setFingerTargetsFromUniform('left', FINGER_SHAPES.relaxed); }
+          if (rFree) { _tgtArmR.set(-0.22, 0.86 + w2 * 0.03, 0.16); setFingerTargetsFromUniform('right', FINGER_SHAPES.relaxed); }
+        }
       }
 
       let isTwoHandCarry = false, twoHandTargetObjPosW = null, twoHandTargetObjQuatW = null;
@@ -2188,7 +2347,7 @@
         if (robot.clipTime >= dur && !robot.activePostureHold) { setRobotMode('idle', 0.26); C.fn.runNextQueuedAction?.(); }
         else {
           const sCT = Math.min(robot.clipTime, dur); let idx = 0; while (idx < frames.length - 2 && frames[idx + 1].t < sCT) idx++;
-          const fA = frames[idx], fB = THREE.MathUtils.clamp(idx + 1, 0, frames.length - 1) ? frames[Math.min(idx + 1, frames.length - 1)] : frames[idx], alpha = THREE.MathUtils.clamp((sCT - fA.t) / Math.max(1e-4, fB.t - fA.t), 0, 1), amp = robot.clipAmp;
+          const fA = frames[idx], fB = frames[Math.min(idx + 1, frames.length - 1)], alpha = THREE.MathUtils.clamp((sCT - fA.t) / Math.max(1e-4, fB.t - fA.t), 0, 1), amp = robot.clipAmp;
           tgtState.crouch = THREE.MathUtils.lerp(fA.crouch || 0, fB.crouch || 0, alpha) * amp; tgtState.leanX = THREE.MathUtils.lerp(fA.lean?.[0] || 0, fB.lean?.[0] || 0, alpha) * amp; tgtState.leanZ = THREE.MathUtils.lerp(fA.lean?.[1] || 0, fB.lean?.[1] || 0, alpha) * amp;
           tgtYaw = THREE.MathUtils.lerp(fA.yaw || 0, fB.yaw || 0, alpha) * amp; tgtPitch = THREE.MathUtils.lerp(fA.pitch || 0, fB.pitch || 0, alpha) * amp;
           if (fA.l && fB.l && lFree) _tgtArmL.set(THREE.MathUtils.lerp(fA.l.p[0], fB.l.p[0], alpha), THREE.MathUtils.lerp(fA.l.p[1], fB.l.p[1], alpha), THREE.MathUtils.lerp(fA.l.p[2], fB.l.p[2], alpha));
@@ -2199,7 +2358,6 @@
       solveWholeBodyCoherence(tgtState, _tgtArmL, _tgtArmR, isTwoHandCarry, moveSpeed, lFree, rFree, customLFoot, customRFoot);
       sampleAllVRHandContacts(dt, nowMs);
 
-      // Realistic IK Handle pulling & pushing on Active AI Robot (with torso pull, neck limits, and balance steps)
       if (ikHandles.hips.overrideActive) {
         worldToRobotLocal(ikHandles.hips.worldPos.x, ikHandles.hips.worldPos.y, ikHandles.hips.worldPos.z, _v4);
         tgtState.crouch = THREE.MathUtils.clamp(robot.hipsRestWorldY - _v4.y, -0.25, 0.82);
@@ -2213,8 +2371,7 @@
       }
       if (ikHandles.head.overrideActive) {
         const hdx = ikHandles.head.worldPos.x - robot.worldPos.x, hdy = ikHandles.head.worldPos.y - ((robot.worldPos.y || 0) + 1.62 - robot.curHipCrouch), hdz = ikHandles.head.worldPos.z - robot.worldPos.z;
-        const rawHeadYaw = normalizeAngle(Math.atan2(hdx, hdz) - robot.bodyYaw);
-        tgtYaw = THREE.MathUtils.clamp(rawHeadYaw, -0.82, 0.82);
+        tgtYaw = THREE.MathUtils.clamp(normalizeAngle(Math.atan2(hdx, hdz) - robot.bodyYaw), -0.82, 0.82);
         tgtPitch = THREE.MathUtils.clamp(-Math.atan2(hdy, Math.max(0.18, Math.hypot(hdx, hdz))), -0.48, 0.52);
         worldToRobotLocal(ikHandles.head.worldPos.x, ikHandles.head.worldPos.y, ikHandles.head.worldPos.z, _v4);
         tgtState.leanX = THREE.MathUtils.clamp(tgtState.leanX + _v4.z * 0.45, -0.28, 0.55);
@@ -2228,8 +2385,7 @@
         if (!h.overrideActive) return;
         worldToRobotLocal(h.worldPos.x, h.worldPos.y, h.worldPos.z, _v4);
         const s = side === 'left' ? 1 : -1, armMax = (side === 'left' ? robot.lengths.lUpper + robot.lengths.lFore : robot.lengths.rUpper + robot.lengths.rFore) * 0.98;
-        const shX = s * shW, shY = 1.38 - tgtState.crouch, dx = _v4.x - shX, dy = _v4.y - shY, dz = _v4.z;
-        const rawD = Math.hypot(dx, dy, dz);
+        const shX = s * shW, shY = 1.38 - tgtState.crouch, dx = _v4.x - shX, dy = _v4.y - shY, dz = _v4.z, rawD = Math.hypot(dx, dy, dz);
         if (rawD > armMax && rawD > 1e-4) {
           const over = rawD - armMax;
           tgtArm.set(shX + (dx / rawD) * armMax, shY + (dy / rawD) * armMax, (dz / rawD) * armMax);
@@ -2444,7 +2600,7 @@
         applyFacialLipSyncToRig(robot._faceRig, { open: spLevel * 0.85, wide: spLevel * 0.42, pucker: spLevel * 0.25, energy: spLevel }, blinkAmt);
       }
 
-      if (robot.isVsplatAI && robot.root && robot._vsplatMeta) flushVSplatRig(robot.root, robot._vsplatMeta, robot._vsplatMeta.bones);
+      if (robot.isVsplatAI && robot.root && robot._vsplatMeta) flushVSplatRig(robot.root, robot._vsplatMeta);
 
       stepHeldObjectsPhysics(dt, nowMs, twoHandTargetObjPosW, twoHandTargetObjQuatW);
       stepRobotAttachments(dt, nowMs);
@@ -2470,7 +2626,7 @@
     }
 
     // ==================================================================
-    // 9. NON-AI CHARACTER IK, REALISTIC HANDLE PULLING & RUNTIME MIXAMO RETARGETING
+    // 9. NON-AI CHARACTER IK, REALISTIC HANDLE PULLING & MIXAMO RETARGETER
     // ==================================================================
     const nonAISphereGeo = new THREE.SphereGeometry(0.044, 14, 12);
     const NONAI_HANDLE_COLORS = { leftHand: 0x38bdf8, rightHand: 0x38bdf8, leftElbow: 0x818cf8, rightElbow: 0x818cf8, leftKnee: 0xc084fc, rightKnee: 0xc084fc, leftFoot: 0x2dd4bf, rightFoot: 0x2dd4bf, head: 0x34d399, hips: 0xfbbf24 };
@@ -2517,7 +2673,8 @@
       const morphMeshes = [];
       root.traverse(o => { if ((o.isMesh || o.isSkinnedMesh) && o.morphTargetDictionary && o.morphTargetInfluences) morphMeshes.push(o); });
       const hasLegs = !!(map.leftThigh && map.leftCalf && map.leftFoot && map.rightThigh && map.rightCalf && map.rightFoot);
-      const rigSummary = bones.length ? `${bones.length} joints${hasLegs ? ' | Full IK' : ''}${map.jaw || morphMeshes.length ? ' | Lip-Sync' : ''}` : 'Proxy Rig';
+      const skinNote = col.skinTargets.length || col.boneTextures.length || col.skeletons.length ? 'Live Skin' : 'Transform';
+      const rigSummary = bones.length ? `${bones.length} joints (${skinNote})${hasLegs ? ' | Full IK' : ''}${map.jaw || morphMeshes.length ? ' | Lip-Sync' : ''}` : 'Proxy Rig (No VSplat Joints Exposed)';
       return Object.assign(col, { map, morphMeshes, hasLegs, rigSummary });
     }
 
@@ -2527,24 +2684,48 @@
       const hips = addB('ikProxyHips', null, 0, 0.88, 0); m.hips = hips;
       m.spine = addB('ikProxySpine', hips, 0, 0.18, 0); m.chest = addB('ikProxyChest', m.spine, 0, 0.22, 0);
       m.neck = addB('ikProxyNeck', m.chest, 0, 0.17, 0); m.head = addB('ikProxyHead', m.neck, 0, 0.14, 0);
-      m.leftShoulder = addB('ikProxyLeftShoulder', m.chest, -0.17, 0.06, 0); m.leftUpperArm = addB('ikProxyLeftUpperArm', m.leftShoulder, -0.12, 0, 0); m.leftForeArm = addB('ikProxyLeftForeArm', m.leftUpperArm, -0.23, 0, 0); m.leftHand = addB('ikProxyLeftHand', m.leftForeArm, -0.20, 0, 0);
-      m.rightShoulder = addB('ikProxyRightShoulder', m.chest, 0.17, 0.06, 0); m.rightUpperArm = addB('ikProxyRightUpperArm', m.rightShoulder, 0.12, 0, 0); m.rightForeArm = addB('ikProxyRightForeArm', m.rightUpperArm, 0.23, 0, 0); m.rightHand = addB('ikProxyRightHand', m.rightForeArm, 0.20, 0, 0);
-      m.leftThigh = addB('ikProxyLeftThigh', hips, -0.10, -0.08, 0); m.leftCalf = addB('ikProxyLeftCalf', m.leftThigh, 0, -0.40, 0); m.leftFoot = addB('ikProxyLeftFoot', m.leftCalf, 0, -0.38, 0.04); m.leftToe = addB('ikProxyLeftToe', m.leftFoot, 0, 0, -0.12);
-      m.rightThigh = addB('ikProxyRightThigh', hips, 0.10, -0.08, 0); m.rightCalf = addB('ikProxyRightCalf', m.rightThigh, 0, -0.40, 0); m.rightFoot = addB('ikProxyRightFoot', m.rightCalf, 0, -0.38, 0.04); m.rightToe = addB('ikProxyRightToe', m.rightFoot, 0, 0, -0.12);
+      m.leftShoulder = addB('ikProxyLeftShoulder', m.chest, 0.17, 0.06, 0); m.leftUpperArm = addB('ikProxyLeftUpperArm', m.leftShoulder, 0.12, 0, 0); m.leftForeArm = addB('ikProxyLeftForeArm', m.leftUpperArm, 0.23, 0, 0); m.leftHand = addB('ikProxyLeftHand', m.leftForeArm, 0.20, 0, 0);
+      m.rightShoulder = addB('ikProxyRightShoulder', m.chest, -0.17, 0.06, 0); m.rightUpperArm = addB('ikProxyRightUpperArm', m.rightShoulder, -0.12, 0, 0); m.rightForeArm = addB('ikProxyRightForeArm', m.rightUpperArm, -0.23, 0, 0); m.rightHand = addB('ikProxyRightHand', m.rightForeArm, -0.20, 0, 0);
+      m.leftThigh = addB('ikProxyLeftThigh', hips, 0.10, -0.08, 0); m.leftCalf = addB('ikProxyLeftCalf', m.leftThigh, 0, -0.40, 0); m.leftFoot = addB('ikProxyLeftFoot', m.leftCalf, 0, -0.38, 0.04); m.leftToe = addB('ikProxyLeftToe', m.leftFoot, 0, 0, 0.12);
+      m.rightThigh = addB('ikProxyRightThigh', hips, -0.10, -0.08, 0); m.rightCalf = addB('ikProxyRightCalf', m.rightThigh, 0, -0.40, 0); m.rightFoot = addB('ikProxyRightFoot', m.rightCalf, 0, -0.38, 0.04); m.rightToe = addB('ikProxyRightToe', m.rightFoot, 0, 0, 0.12);
       rig.bones.push(...bones); rig.isProxy = true; rig.hasLegs = true; rig.rigSummary = 'Proxy Rig'; saveRestPoseForBones(bones); item.object.updateMatrixWorld(true);
+      console.warn('[VSplat IK] No native joints found on VSplat object; inspect:', inspectVSplat(item));
     }
 
     function attachNonAICharacter(item) {
       if (!item || item.ik || item.isAICharacter) return;
       const rig = mapNonAIRig(item.object);
       if (item.type === 'VSPLAT' && !rig.bones.length) addVSplatProxyRig(item, rig);
-      item.object.updateMatrixWorld(true);
-      const m = rig.map, fwdWorld = new THREE.Vector3(0, 0, 1);
-      if (m.leftUpperArm && m.rightUpperArm) { m.leftUpperArm.getWorldPosition(_nA); m.rightUpperArm.getWorldPosition(_nB); _nC.subVectors(_nA, _nB).setY(0); if (_nC.lengthSq() > 1e-5) fwdWorld.crossVectors(_nC.normalize(), _up).normalize(); }
+      if (item.type === 'VSPLAT') wrapVSplatUpdate(item, rig);
+
+      const m = rig.map;
+      const savedPos = item.object.position.clone(), savedQuat = item.object.quaternion.clone();
+      item.object.position.set(0, 0, 0); item.object.quaternion.identity(); item.object.updateMatrixWorld(true);
+      const fwdLocal = new THREE.Vector3(0, 0, 1);
+      if (m.leftUpperArm && m.rightUpperArm) { m.leftUpperArm.getWorldPosition(_nA); m.rightUpperArm.getWorldPosition(_nB); _nC.subVectors(_nA, _nB).setY(0); if (_nC.lengthSq() > 1e-5) fwdLocal.crossVectors(_nC.normalize(), _up).normalize(); }
       const foot = m.leftFoot || m.rightFoot, toe = m.leftToe || m.rightToe;
-      if (foot && toe) { foot.getWorldPosition(_nA); toe.getWorldPosition(_nB); _nC.subVectors(_nB, _nA).setY(0); if (_nC.lengthSq() > 1e-4 && _nC.normalize().dot(fwdWorld) < 0) fwdWorld.negate(); }
-      item.object.getWorldQuaternion(_nQWorld); const charLocalFwd = fwdWorld.clone().applyQuaternion(_nQWorld.clone().invert()).normalize();
-      let headLocalFwd = new THREE.Vector3(0, 0, 1); if (m.head) { m.head.getWorldQuaternion(_nQWorld); headLocalFwd = fwdWorld.clone().applyQuaternion(_nQWorld.clone().invert()).normalize(); }
+      if (foot && toe) {
+        foot.getWorldPosition(_nA); toe.getWorldPosition(_nB); _nC.subVectors(_nB, _nA).setY(0);
+        if (_nC.lengthSq() > 1e-4) { _nC.normalize(); if (_nC.dot(fwdLocal) < -0.25) fwdLocal.negate(); else if (Math.abs(_nC.dot(fwdLocal)) < 0.35) fwdLocal.copy(_nC); }
+      }
+      item.object.position.copy(savedPos); item.object.quaternion.copy(savedQuat); item.object.updateMatrixWorld(true);
+
+      // Auto-correct 90/180 deg spawn rotation if index.html called raw lookAt(+Z) before knowing charLocalFwd
+      const facingOff = Math.atan2(fwdLocal.x, fwdLocal.z);
+      if (!item._facingCorrected && Math.abs(facingOff) > 0.15) {
+        item._facingCorrected = true;
+        item.object.rotation.y = normalizeAngle(item.object.rotation.y - facingOff);
+        item.object.updateMatrixWorld(true);
+      }
+
+      const charLocalFwd = fwdLocal.clone().normalize();
+      let headLocalFwd = new THREE.Vector3(0, 0, 1);
+      if (m.head) {
+        item.object.getWorldQuaternion(_nQDelta);
+        const worldFwd = charLocalFwd.clone().applyQuaternion(_nQDelta).normalize();
+        m.head.getWorldQuaternion(_nQWorld);
+        headLocalFwd = worldFwd.applyQuaternion(_nQWorld.clone().invert()).normalize();
+      }
 
       const handles = {};
       const mkH = (part) => {
@@ -2579,7 +2760,7 @@
       item.object.traverse(o => {
         if ((o.isMesh || o.isPoints) && !o._ikBeforeRenderHooked) {
           const orig = o.onBeforeRender; o._ikBeforeRenderHooked = true;
-          o.onBeforeRender = function (...a) { if (item.ik && !item.isAICharacter) flushVSplatRig(item.object, item.ik.rig, item.ik.rig.bones); if (typeof orig === 'function') return orig.apply(this, a); };
+          o.onBeforeRender = function (...a) { if (item.ik && !item.isAICharacter) flushVSplatRig(item.object, item.ik.rig); if (typeof orig === 'function') return orig.apply(this, a); };
           ikState.renderHooks.push({ mesh: o, orig });
         }
       });
@@ -2650,11 +2831,7 @@
         ik.hipApplied.copy(_nA); hp.add(_nA); ik.hipAfterIK.copy(hp); ik.hipWriteSet = true; dirtyBones.add(m.hips);
       }
       if (torsoMag > 0.002 || dispMag > 0.002 || leanMag > 0.002 || Math.abs(ik.torsoPullYaw) > 0.002) {
-        _nD.copy(_up).add(_nE.set(
-          THREE.MathUtils.clamp(ik.torsoSpring.disp.x + ik.torsoPullLean.x - ik.hipDisp.x * 0.55, -0.55, 0.55),
-          0,
-          THREE.MathUtils.clamp(ik.torsoSpring.disp.z + ik.torsoPullLean.y - ik.hipDisp.y * 0.55, -0.55, 0.55)
-        )).normalize();
+        _nD.copy(_up).add(_nE.set(THREE.MathUtils.clamp(ik.torsoSpring.disp.x + ik.torsoPullLean.x - ik.hipDisp.x * 0.55, -0.55, 0.55), 0, THREE.MathUtils.clamp(ik.torsoSpring.disp.z + ik.torsoPullLean.y - ik.hipDisp.y * 0.55, -0.55, 0.55))).normalize();
         if (m.spine) { nonAISwing(m.spine, _up, _nD, 0.65); if (Math.abs(ik.torsoPullYaw) > 0.002) nonAISwing(m.spine, _nCharFwd, _nE.copy(_nCharFwd).applyAxisAngle(_up, ik.torsoPullYaw * 0.45), 0.70); }
         if (m.chest) { nonAISwing(m.chest, _up, _nD, 0.60); if (Math.abs(ik.torsoPullYaw) > 0.002) nonAISwing(m.chest, _nCharFwd, _nE.copy(_nCharFwd).applyAxisAngle(_up, ik.torsoPullYaw * 0.55), 0.70); }
       }
@@ -2678,8 +2855,7 @@
           if (_nB.lengthSq() > 1e-4) {
             _nB.normalize();
             const fwdD = _nB.dot(_nCharFwd), rightD = _nB.dot(_nCharRight);
-            const clYaw = THREE.MathUtils.clamp(Math.atan2(rightD, Math.max(0.15, fwdD)), -1.15, 1.15);
-            const clPitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(_nB.y, -0.70, 0.70)), -0.72, 0.72);
+            const clYaw = THREE.MathUtils.clamp(Math.atan2(rightD, Math.max(0.15, fwdD)), -1.15, 1.15), clPitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(_nB.y, -0.70, 0.70)), -0.72, 0.72);
             _nC.copy(_nCharFwd).multiplyScalar(Math.cos(clYaw) * Math.cos(clPitch)).addScaledVector(_nCharRight, Math.sin(clYaw) * Math.cos(clPitch)).addScaledVector(_up, Math.sin(clPitch)).normalize();
             if (m.neck) nonAISwing(m.neck, _nHeadFwd, _nC, headH.weight * 0.42);
             m.head.getWorldQuaternion(_nQWorld); _nHeadFwd.copy(ik.headLocalFwd).applyQuaternion(_nQWorld).normalize();
@@ -2705,7 +2881,7 @@
 
       applyFacialLipSyncToRig(m, ik.speech, ik.blinkAmount);
       for (const b of ik.rig.bones) { const s = ik.boneBase.get(b); if (s && !b.quaternion.equals(s.base)) { s.written.copy(b.quaternion); s.has = true; } }
-      if (shouldFlush) flushVSplatRig(item.object, ik.rig, ik.rig.bones);
+      if (shouldFlush) flushVSplatRig(item.object, ik.rig);
     }
 
     function triggerNonAIBalanceStep(item, dirXZ, stepDist) {
@@ -2850,12 +3026,10 @@
           const maxReach = (_nA.distanceTo(_nC) + _nC.distanceTo(_nD)) * 0.98;
           _nE.subVectors(_nB, _nA); const dist = _nE.length();
           if (dist > maxReach && dist > 1e-4) {
-            const over = dist - maxReach, dir = _nE.divideScalar(dist);
-            const sSign = h.part === 'leftHand' ? 1 : -1;
+            const over = dist - maxReach, dir = _nE.divideScalar(dist), sSign = h.part === 'leftHand' ? 1 : -1;
             ik.torsoPullLean.x = THREE.MathUtils.lerp(ik.torsoPullLean.x, THREE.MathUtils.clamp(dir.x * over * 1.8, -0.42, 0.42), k);
             ik.torsoPullLean.y = THREE.MathUtils.lerp(ik.torsoPullLean.y, THREE.MathUtils.clamp(dir.z * over * 1.8, -0.42, 0.42), k);
-            const fwdPull = dir.dot(_nCharFwd);
-            ik.torsoPullYaw = THREE.MathUtils.lerp(ik.torsoPullYaw, THREE.MathUtils.clamp(-sSign * fwdPull * over * 2.2, -0.55, 0.55), k);
+            ik.torsoPullYaw = THREE.MathUtils.lerp(ik.torsoPullYaw, THREE.MathUtils.clamp(-sSign * dir.dot(_nCharFwd) * over * 2.2, -0.55, 0.55), k);
             ik.hipDisp.x = THREE.MathUtils.lerp(ik.hipDisp.x, THREE.MathUtils.clamp(dir.x * over * 0.5, -0.18 * sc, 0.18 * sc), k);
             ik.hipDisp.y = THREE.MathUtils.lerp(ik.hipDisp.y, THREE.MathUtils.clamp(dir.z * over * 0.5, -0.18 * sc, 0.18 * sc), k);
             if (over > 0.22 * sc) {
@@ -2898,10 +3072,8 @@
     function retargetMixamoFbx(item, sourceRoot, clip, label = '') {
       if (!item?.object || !sourceRoot || !clip) throw new Error('Missing rig or animation clip.');
       const targetRoot = item.object;
-
-      // Collect and cache canonical bone lookups for source & target skeletons
       const srcCol = collectAllBonesAndSkeletons(sourceRoot);
-      const tgtCol = item.ik?.rig || collectAllBonesAndSkeletons(targetRoot);
+      const tgtCol = item.ik?.rig || (item.isAICharacter && robot._vsplatMeta) || collectAllBonesAndSkeletons(targetRoot);
       const srcLookup = getCanonicalBoneLookup(srcCol.bones);
       const tgtLookup = getCanonicalBoneLookup(tgtCol.bones);
 
@@ -2913,17 +3085,13 @@
       let mapping = retargetMappingCache.get(mapCacheKey);
 
       const savedSrcPos = sourceRoot.position.clone(), savedSrcQuat = sourceRoot.quaternion.clone();
-      const savedTgtPos = targetRoot.position.clone(), savedTgtQuat = targetRoot.quaternion.clone(), savedTgtScale = targetRoot.scale.clone();
-
-      // Snapshot and restore target bones around bind-pose calibration
+      const savedTgtPos = targetRoot.position.clone(), savedTgtQuat = targetRoot.quaternion.clone();
       const tgtSnapshots = tgtCol.bones.map(b => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
       const srcSnapshots = srcCol.bones.map(b => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
 
       try {
         restoreModelRestPose(sourceRoot);
         restoreModelRestPose(targetRoot);
-
-        // Align both skeletons to face +Z at world origin
         sourceRoot.position.set(0, 0, 0); sourceRoot.quaternion.identity(); sourceRoot.updateMatrixWorld(true);
         targetRoot.position.set(0, 0, 0); targetRoot.quaternion.identity(); targetRoot.updateMatrixWorld(true);
 
@@ -2944,7 +3112,6 @@
         alignFacingToZ(sourceRoot, srcMap);
         alignFacingToZ(targetRoot, tgtMap);
 
-        // Automatically align Target A-pose limbs to match Source T-pose limb vectors
         const dirSrc = new THREE.Vector3(), dirTgt = new THREE.Vector3(), qAlign = new THREE.Quaternion();
         for (const [k0, k1] of LIMB_ALIGNMENT_PAIRS) {
           const s0 = srcMap.get(k0), s1 = srcMap.get(k1), t0 = tgtMap.get(k0), t1 = tgtMap.get(k1);
@@ -2956,15 +3123,13 @@
           const ang = Math.acos(THREE.MathUtils.clamp(dirTgt.dot(dirSrc), -1, 1));
           if (ang > 0.05 && ang < 1.15) {
             qAlign.setFromUnitVectors(dirTgt, dirSrc);
-            t0.getWorldQuaternion(_nQWorld);
-            _nQWorld.premultiply(qAlign).normalize();
+            t0.getWorldQuaternion(_nQWorld); _nQWorld.premultiply(qAlign).normalize();
             if (t0.parent) { t0.parent.getWorldQuaternion(_nQParent); t0.quaternion.copy(_nQParent.invert().multiply(_nQWorld)).normalize(); }
             else t0.quaternion.copy(_nQWorld);
             targetRoot.updateMatrixWorld(true);
           }
         }
 
-        // Measure rest hip height ratio for root translation scaling
         const sHip = srcMap.get('hips'), tHip = tgtMap.get('hips');
         let scaleRatio = 1.0;
         if (sHip && tHip) {
@@ -2972,7 +3137,6 @@
           if (_nA.y > 0.05 && _nB.y > 0.05) scaleRatio = THREE.MathUtils.clamp(_nB.y / _nA.y, 0.004, 250.0);
         }
 
-        // Build or reuse cached per-bone bind matrices
         const pairData = new Map();
         const tgtByName = new Map(tgtCol.bones.map(b => [b.name, b]));
         const srcByName = new Map(srcCol.bones.map(b => [b.name, b]));
@@ -2980,8 +3144,7 @@
         if (!mapping) {
           const cachedPairs = [];
           for (const [ck, srcB] of srcMap.entries()) {
-            const tgtB = tgtMap.get(ck);
-            if (!tgtB) continue;
+            const tgtB = tgtMap.get(ck); if (!tgtB) continue;
             const wSrc = srcB.getWorldQuaternion(new THREE.Quaternion());
             const wSrcP = srcB.parent ? srcB.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
             const wTgt = tgtB.getWorldQuaternion(new THREE.Quaternion());
@@ -3004,8 +3167,7 @@
         for (const tr of clip.tracks) {
           const dot = tr.name.lastIndexOf('.'); if (dot < 0) continue;
           const prop = tr.name.slice(dot + 1), rawBoneName = tr.name.slice(0, dot).split('/').pop(), ck = canonKey(rawBoneName);
-          const pair = pairData.get(ck);
-          if (!pair) continue;
+          const pair = pairData.get(ck); if (!pair) continue;
           const n = tr.times.length;
           if (prop === 'quaternion' && n > 0) {
             const values = new Float32Array(n * 4);
@@ -3044,7 +3206,7 @@
         for (let i = 0; i < tgtSnapshots.length; i++) { tgtSnapshots[i].b.quaternion.copy(tgtSnapshots[i].q); tgtSnapshots[i].b.position.copy(tgtSnapshots[i].p); }
         for (let i = 0; i < srcSnapshots.length; i++) { srcSnapshots[i].b.quaternion.copy(srcSnapshots[i].q); srcSnapshots[i].b.position.copy(srcSnapshots[i].p); }
         sourceRoot.position.copy(savedSrcPos); sourceRoot.quaternion.copy(savedSrcQuat); sourceRoot.updateMatrixWorld(true);
-        targetRoot.position.copy(savedTgtPos); targetRoot.quaternion.copy(savedTgtQuat); targetRoot.scale.copy(savedTgtScale); targetRoot.updateMatrixWorld(true);
+        targetRoot.position.copy(savedTgtPos); targetRoot.quaternion.copy(savedTgtQuat); targetRoot.updateMatrixWorld(true);
       }
     }
 
@@ -3096,7 +3258,8 @@
       collideNonAICharacterContact, collideVRHandWithCharacter, beginMeshGrip, moveMeshGrip, endMeshGrip, getGrabbedBoneWorldPos,
       retargetGltfClip, retargetMixamoFbx, sampleRetargetedClip, flushVSplatItem,
       setActiveAICharacter, getActiveAICharacter: () => robot.activeAIItem || null,
-      syncRobotTransformFromRoot, setAICharacterAnimOverride: (v) => { robot.aiClipOverride = !!v; }
+      syncRobotTransformFromRoot, faceObjectTowardPoint, inspectVSplat,
+      setAICharacterAnimOverride: (v) => { robot.aiClipOverride = !!v; }
     });
 
     if (APP.ik) {
@@ -3118,7 +3281,8 @@
         collideVRHandWithCharacter, collideNonAICharacterContact, beginMeshGrip, moveMeshGrip, endMeshGrip, getGrabbedBoneWorldPos,
         retargetGltfClip, retargetMixamoFbx, sampleRetargetedClip, flushVSplatItem,
         setActiveAICharacter, getActiveAICharacter: () => robot.activeAIItem || null,
-        syncRobotTransformFromRoot, setAICharacterAnimOverride: (v) => { robot.aiClipOverride = !!v; },
+        syncRobotTransformFromRoot, faceObjectTowardPoint, inspectVSplat,
+        setAICharacterAnimOverride: (v) => { robot.aiClipOverride = !!v; },
         getSkeletonMappingStats: () => ({ cachedSkeletons: skeletonBoneMapCache.size, cachedRetargets: retargetMappingCache.size, cachedClips: retargetClipCache.size })
       });
     }
