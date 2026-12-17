@@ -1,5 +1,5 @@
 
-```html
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -35,6 +35,9 @@
       display: flex; flex-direction: column; justify-content: space-between;
       padding: env(safe-area-inset-top, 10px) 12px env(safe-area-inset-bottom, 12px);
     }
+    body.xr-presenting #hud-root,
+    body.xr-presenting #scenePanel { display: none !important; }
+    body.xr-presenting .glass { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
     #hud-root.hidden, #scenePanel.hidden { opacity: 0; pointer-events: none !important; }
     #hud-root.hidden *, #scenePanel.hidden * { pointer-events: none !important; }
     #hud-root .interactive { pointer-events: auto; }
@@ -62,11 +65,7 @@
     .btn:hover { background: rgba(255,255,255,0.15); }
     .btn:active { transform: scale(0.96); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn.active {
-      background: rgba(0, 240, 180, 0.22);
-      border-color: var(--accent);
-      color: #fff;
-    }
+    .btn.active { background: rgba(0, 240, 180, 0.22); border-color: var(--accent); color: #fff; }
     .btn.active-blue { background: rgba(56, 189, 248, 0.24); border-color: var(--accent-2); color: #bae6fd; }
     .btn.active-amber { background: rgba(245, 158, 11, 0.24); border-color: var(--warn); color: #fde68a; }
     .btn.active-purple { background: rgba(168, 85, 247, 0.24); border-color: #a855f7; color: #e9d5ff; }
@@ -86,68 +85,26 @@
     input[type="range"] { padding: 0; accent-color: var(--accent); cursor: pointer; }
     input[type="number"] { padding: 4px 6px; font-size: 11px; width: 100%; font-variant-numeric: tabular-nums; }
     input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-    #top-bar {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      gap: 6px; padding: 7px 11px;
-    }
-    #status-pill {
-      display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted);
-      max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
+    #top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 11px; }
+    #status-pill { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
     .dot.busy { background: var(--warn); animation: pulse 1s infinite; }
     .dot.err { background: var(--danger); }
     @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
-    .badge {
-      display: inline-flex; align-items: center; gap: 5px;
-      font-size: 11px; font-weight: 600; padding: 4px 8px;
-      border-radius: 8px; background: rgba(255,255,255,0.06);
-      border: 1px solid rgba(255,255,255,0.14);
-      font-variant-numeric: tabular-nums;
-    }
-    #log-toast {
-      align-self: center;
-      max-width: min(92vw, 660px);
-      padding: 8px 14px;
-      font-size: 13px;
-      line-height: 1.4;
-      text-align: center;
-      opacity: 0;
-      transform: translateY(-6px);
-      transition: opacity .25s, transform .25s;
-      pointer-events: none;
-    }
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); font-variant-numeric: tabular-nums; }
+    #log-toast { align-self: center; max-width: min(92vw, 660px); padding: 8px 14px; font-size: 13px; line-height: 1.4; text-align: center; opacity: 0; transform: translateY(-6px); transition: opacity .25s, transform .25s; pointer-events: none; }
     #log-toast.show { opacity: 1; transform: translateY(0); }
     #log-toast.error { border-color: rgba(239,68,68,0.7); color: #fecaca; }
 
-    /* Scene & Splat Inspector Panel */
-    #scenePanel {
-      position: fixed; top: 64px; left: 12px; width: 316px;
-      max-height: calc(100vh - 180px); z-index: 15;
-      display: flex; flex-direction: column; gap: 8px;
-      padding: 10px; overflow-y: auto;
-      transition: opacity 0.15s ease, transform 0.15s ease;
-    }
+    #scenePanel { position: fixed; top: 64px; left: 12px; width: 318px; max-height: calc(100vh - 180px); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; }
     #scenePanel.collapsed { display: none; }
-    .panel-head {
-      display: flex; align-items: center; justify-content: space-between;
-      font-size: 11px; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.04em; color: var(--muted);
-    }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
     .obj-list { display: flex; flex-direction: column; gap: 4px; max-height: 136px; overflow-y: auto; }
-    .obj-item {
-      display: flex; align-items: center; justify-content: space-between; gap: 5px;
-      padding: 5px 7px; border-radius: 8px;
-      background: rgba(255,255,255,0.05); border: 1px solid transparent;
-      cursor: pointer; font-size: 12px;
-    }
+    .obj-item { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 5px 7px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid transparent; cursor: pointer; font-size: 12px; }
     .obj-item:hover { background: rgba(255,255,255,0.10); }
     .obj-item.selected { background: rgba(56,189,248,0.18); border-color: var(--accent-2); }
     .obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .obj-tag {
-      font-size: 9px; font-weight: 700; padding: 2px 5px; border-radius: 4px;
-      background: rgba(255,255,255,0.09); color: var(--muted);
-    }
+    .obj-tag { font-size: 9px; font-weight: 700; padding: 2px 5px; border-radius: 4px; background: rgba(255,255,255,0.09); color: var(--muted); }
     .obj-tag.cls-object { background: rgba(245,158,11,0.22); color: #fcd34d; }
     .obj-tag.cls-character { background: rgba(56,189,248,0.22); color: #7dd3fc; }
     .obj-tag.cls-scene { background: rgba(148,163,184,0.18); color: #cbd5e1; }
@@ -158,46 +115,23 @@
     .mode-row button, .gizmo-row button { padding: 5px 3px; font-size: 10.5px; justify-content: center; }
     .vec-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
     .field { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--muted); }
-    .anim-box {
-      display: flex; flex-direction: column; gap: 6px; padding: 8px;
-      border-radius: 9px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10);
-    }
+    .anim-box { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 9px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); }
     .anim-row { display: flex; gap: 5px; align-items: center; }
     .anim-row select { flex: 1; min-width: 0; font-size: 11px; padding: 4px 6px; }
     .lip-meter-wrap { height: 5px; width: 100%; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; }
     .lip-meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #00f0b4); transition: width 0.04s linear; }
-    .splat-box {
-      display: flex; flex-direction: column; gap: 6px; padding-top: 8px;
-      border-top: 1px solid rgba(255,255,255,0.10);
-    }
+    .splat-box { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.10); }
     .slider-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
     .slider-row input[type="range"] { flex: 1; }
 
-    #dropzone {
-      position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-      background: rgba(56, 189, 248, 0.12); backdrop-filter: blur(4px); z-index: 40; pointer-events: none;
-    }
+    #dropzone { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(56, 189, 248, 0.12); backdrop-filter: blur(4px); z-index: 40; pointer-events: none; }
     #dropzone.dragging { display: flex; pointer-events: auto; }
-    #dropzone .card {
-      text-align: center; padding: 26px 32px; border-radius: 16px;
-      background: rgba(10, 14, 22, 0.94); border: 2px dashed var(--accent);
-    }
+    #dropzone .card { text-align: center; padding: 26px 32px; border-radius: 16px; background: rgba(10, 14, 22, 0.94); border: 2px dashed var(--accent); }
 
-    .modal-backdrop {
-      position: fixed; inset: 0; z-index: 30;
-      background: rgba(0,0,0,0.68); backdrop-filter: blur(6px);
-      display: none; align-items: center; justify-content: center; padding: 14px;
-      pointer-events: auto;
-    }
+    .modal-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,0.68); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 14px; pointer-events: auto; }
     .modal-backdrop.open { display: flex; }
-    .modal-card {
-      width: min(95vw, 760px); max-height: 86vh; overflow-y: auto;
-      padding: 16px; display: flex; flex-direction: column; gap: 12px;
-    }
-    .modal-header {
-      display: flex; align-items: center; justify-content: space-between;
-      border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px;
-    }
+    .modal-card { width: min(95vw, 760px); max-height: 86vh; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; }
     .modal-header h3 { margin: 0; font-size: 16px; color: var(--accent); }
     .gh-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); }
     .gh-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
@@ -206,11 +140,7 @@
     #bottom-hud-mount { width: min(96vw, 880px); margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
     #core-bottom-bar { display: flex; flex-direction: column; gap: 7px; padding: 9px 11px; }
     .core-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-    .slider-wrap {
-      display: inline-flex; align-items: center; gap: 7px;
-      background: rgba(255,255,255,0.06); border: 1px solid rgba(0,240,180,0.28);
-      border-radius: 10px; padding: 4px 10px; font-size: 11px; font-weight: 700;
-    }
+    .slider-wrap { display: inline-flex; align-items: center; gap: 7px; background: rgba(255,255,255,0.06); border: 1px solid rgba(0,240,180,0.28); border-radius: 10px; padding: 4px 10px; font-size: 11px; font-weight: 700; }
     .hidden { display: none !important; }
   </style>
 
@@ -230,7 +160,7 @@
   <canvas id="xr-canvas"></canvas>
 
   <input id="fileInput" type="file" multiple accept=".spz,.ply,.glb,.gltf,.vsplat,.splat,.ksplat,.sog,.rad,.fbx,.mp3,.wav,.ogg,.m4a" hidden />
-  <input id="viggleAnimInput" type="file" accept=".glb,.gltf" hidden />
+  <input id="viggleAnimInput" type="file" accept=".fbx,.glb,.gltf" hidden />
   <input id="mixamoAnimInput" type="file" accept=".fbx,.glb,.gltf" hidden />
   <input id="animAudioInput" type="file" accept=".mp3,.wav,.ogg,.m4a,audio/*" hidden />
 
@@ -284,7 +214,6 @@
     </div>
   </div>
 
-  <!-- Collapsible Scene, Character, Mode & Splat Inspector Panel -->
   <div id="scenePanel" class="glass collapsed">
     <div class="panel-head">
       <span>Scene & Splat Studio</span>
@@ -355,9 +284,7 @@
           <span id="speedVal">1.00x</span>
         </div>
         <button id="loadAnimBtn" class="btn active" style="width:100%;justify-content:center;"></button>
-        <div id="clipRow" class="anim-row" style="display:none;">
-          <select id="clipSelect"></select>
-        </div>
+        <div id="clipRow" class="anim-row" style="display:none;"><select id="clipSelect"></select></div>
         <div class="anim-row">
           <button id="bindAudioBtn" class="btn" style="flex:1;justify-content:center;">+ Bind Audio (MP3)</button>
           <button id="playAudioBtn" class="btn icon-btn" style="display:none;">🔊</button>
@@ -373,13 +300,13 @@
     </div>
 
     <div class="splat-box">
-      <div class="panel-head"><span>Splat High-Res & Stability</span><button id="resetAiDefaultBtn" class="btn icon-btn" title="Restore Gemini AI Brain to Default Xbot">Reset AI</button></div>
+      <div class="panel-head"><span>Splat High-Res & Performance</span><button id="resetAiDefaultBtn" class="btn icon-btn" title="Restore Gemini AI Brain to Default Xbot">Reset AI</button></div>
       <div class="anim-row">
         <select id="vrPreset" style="flex:1;font-size:11px;padding:4px 6px;">
-          <option value="maxfps">XR Render: 0.92x (Locked FPS)</option>
-          <option value="smooth" selected>XR Render: 1.00x (Smooth Crisp)</option>
-          <option value="ultrasharp">XR Render: 1.08x (High-Res)</option>
-          <option value="nograin">XR Render: 1.15x (Max Detail)</option>
+          <option value="maxfps">XR Render: 1.00x (Locked FPS)</option>
+          <option value="smooth" selected>XR Render: 1.12x (Crisp Smooth)</option>
+          <option value="ultrasharp">XR Render: 1.20x (High-Res)</option>
+          <option value="nograin">XR Render: 1.28x (Ultra Detail)</option>
         </select>
         <select id="dprSelect" style="font-size:11px;padding:4px 6px;">
           <option value="1">1.0x</option>
@@ -395,12 +322,13 @@
       </div>
       <div class="slider-row">
         <span>Exp</span>
-        <input id="expSlider" type="range" min="0.20" max="1.60" step="0.05" value="0.95" />
-        <span id="expVal">0.95</span>
+        <input id="expSlider" type="range" min="0.20" max="1.60" step="0.05" value="1.00" />
+        <span id="expVal">1.00</span>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:4px;">
         <button id="collisionBtn" class="btn active icon-btn">Floor Snap: ON</button>
         <button id="autoPerfBtn" class="btn active icon-btn">Auto-Perf: ON</button>
+        <button id="laserBtn" class="btn active icon-btn">Laser: ON</button>
         <button id="appendBtn" class="btn icon-btn">Append: OFF</button>
         <button id="flipBtn" class="btn icon-btn">Flip Y</button>
         <button id="frameBtn" class="btn icon-btn">Frame</button>
@@ -418,30 +346,21 @@
 
   <div id="modal-ai" class="modal-backdrop">
     <div class="modal-card glass">
-      <div class="modal-header">
-        <h3>AI Models & API Keys</h3>
-        <button class="btn" id="btn-close-ai">Close</button>
-      </div>
+      <div class="modal-header"><h3>AI Models & API Keys</h3><button class="btn" id="btn-close-ai">Close</button></div>
       <div id="modal-ai-body"></div>
     </div>
   </div>
 
   <div id="modal-editor" class="modal-backdrop">
     <div class="modal-card glass">
-      <div class="modal-header">
-        <h3>GitHub .txt Natural-Language Editor & Sandbox</h3>
-        <button class="btn" id="btn-close-editor">Close</button>
-      </div>
+      <div class="modal-header"><h3>GitHub .txt Natural-Language Editor & Sandbox</h3><button class="btn" id="btn-close-editor">Close</button></div>
       <div id="modal-editor-body"></div>
     </div>
   </div>
 
   <div id="ghModal" class="modal-backdrop">
     <div class="modal-card glass" style="width:min(94vw,540px);">
-      <div class="modal-header">
-        <h3>GitHub Scenes & Characters Browser</h3>
-        <button class="btn" id="ghCloseBtn">Close</button>
-      </div>
+      <div class="modal-header"><h3>GitHub Scenes & Characters Browser</h3><button class="btn" id="ghCloseBtn">Close</button></div>
       <div style="display:flex;gap:8px;">
         <input id="ghRepoInput" type="text" placeholder="owner/repo or GitHub URL" style="flex:1;" />
         <button id="ghFetchBtn" class="btn active">Fetch</button>
@@ -472,7 +391,7 @@
     import { VSplatLoader, SplatClipLoader } from '@viggle/splat-engine-three';
 
     // =========================================================================
-    // 1. WEBGL2 RENDERER, XR RIG, SCENE, SPARK HIGH-RES & CANNON-ES PHYSICS
+    // 1. WEBGL2 RENDERER, XR RIG, SCENE, SPARK LOD & CANNON-ES PHYSICS
     // =========================================================================
     const canvas = document.getElementById('xr-canvas');
     const renderer = new THREE.WebGLRenderer({
@@ -543,30 +462,6 @@
     rimLight.position.set(-4, 4, -6);
     scene.add(rimLight);
 
-    // VR Alpha-Lock Pass: if VR visual mode is active inside an alpha-blend XR session,
-    // preserves RGB completely while locking framebuffer alpha = 1.0 so passthrough never bleeds.
-    const vrAlphaLockMat = new THREE.ShaderMaterial({
-      vertexShader: `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-      fragmentShader: `void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); }`,
-      depthTest: false,
-      depthWrite: false,
-      transparent: true,
-      blending: THREE.CustomBlending,
-      blendEquation: THREE.AddEquation,
-      blendSrc: THREE.ZeroFactor,
-      blendDst: THREE.OneFactor,
-      blendEquationAlpha: THREE.AddEquation,
-      blendSrcAlpha: THREE.OneFactor,
-      blendDstAlpha: THREE.ZeroFactor
-    });
-    const vrAlphaLockMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), vrAlphaLockMat);
-    vrAlphaLockMesh.name = 'NXR_VR_ALPHA_LOCK';
-    vrAlphaLockMesh.frustumCulled = false;
-    vrAlphaLockMesh.renderOrder = 99999;
-    vrAlphaLockMesh.visible = false;
-    vrAlphaLockMesh.userData.skipRealism = true;
-    scene.add(vrAlphaLockMesh);
-
     let xrEstimatedLight = null;
     try {
       xrEstimatedLight = new XREstimatedLight(renderer);
@@ -584,26 +479,26 @@
       });
     } catch (_) {}
 
-    // SparkRenderer tuned for crisp 400K-690K SPZ splats, wide-FOV edge stability, and zero rotation stutter
     const spark = new SparkRenderer({
       renderer,
       preUpdate: true,
       sortRadial: true,
       minSortIntervalMs: 16,
-      maxStdDev: Math.sqrt(4.0),
-      maxPixelRadius: 120,
-      minAlpha: 3.5 / 255,
-      clipXY: 1.75,
+      maxStdDev: Math.sqrt(4.5),
+      maxPixelRadius: 300,
+      minAlpha: 2.5 / 255,
+      clipXY: 1.42,
       lodSplatCount: 400_000,
+      lodSplatScale: 1.0,
       lodRenderScale: 1.0,
-      coneFov0: 138,
-      coneFov: 190,
+      coneFov0: 88,
+      coneFov: 128,
       coneFoveate: 1.0,
-      outsideFoveate: 0.92,
-      behindFoveate: 0.50,
-      focalAdjustment: 1.85,
+      outsideFoveate: 0.48,
+      behindFoveate: 0.12,
+      focalAdjustment: 1.0,
       preBlurAmount: 0.0,
-      blurAmount: 0.10,
+      blurAmount: 0.24,
       pagedExtSplats: true
     });
     scene.add(spark);
@@ -612,12 +507,11 @@
     contentRoot.name = 'NXR_SCENE_ITEMS_ROOT';
     scene.add(contentRoot);
 
-    // Cannon-es Physics World
     const physicsWorld = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.81, 0) });
     physicsWorld.broadphase = new CANNON.SAPBroadphase(physicsWorld);
     physicsWorld.allowSleep = true;
-    physicsWorld.solver.iterations = 16;
-    physicsWorld.solver.tolerance = 0.0008;
+    physicsWorld.solver.iterations = 14;
+    physicsWorld.solver.tolerance = 0.001;
 
     const physDefaultMat = new CANNON.Material('default');
     const physFloorMat = new CANNON.Material('floor');
@@ -654,6 +548,12 @@
       gltfLoader.setKTX2Loader(ktx2);
     } catch (_) {}
 
+    // Pre-allocated scratch objects for zero-GC hot paths
+    const _worldUp = new THREE.Vector3(0, 1, 0);
+    const _spawnFwdTmp = new THREE.Vector3(), _spawnRightTmp = new THREE.Vector3();
+    const _planeMat = new THREE.Matrix4(), _planePt = new THREE.Vector3(), _planeCorner = new THREE.Vector3();
+    const _dragPtTmp = new THREE.Vector3(), _dragDirTmp = new THREE.Vector3();
+
     // =========================================================================
     // 2. EVENT BUS & SHARED APP NAMESPACE
     // =========================================================================
@@ -674,6 +574,7 @@
       instWeight: initialWeight, execMode: weightToMode(initialWeight),
       lang: localStorage.getItem('APP_LANG') || 'en-US',
       drawingGravity: false, drawingEnabled: false, desktopDrawActive: false,
+      laserVisible: localStorage.getItem('NXR_LASER_VISIBLE') !== '0',
       activeEnv: 'default', xrMode: 'none', isAR: false, isVR: false,
       micActive: false, micLevel: 0, isSpeakingTTS: false, ttsSpeaking: false, botSpeaking: false,
 
@@ -809,14 +710,14 @@
     syncCoreHUD();
 
     // =========================================================================
-    // 4. HIGH-RES SPLAT SETTINGS (300K-690K), CLARITY DYNO SHADER & FLOOR
+    // 4. HIGH-RES SPLAT SETTINGS (300K-690K), DYNAMIC LOD & FLOOR HEIGHTMAP
     // =========================================================================
     const SPLAT_MIN = 300_000, SPLAT_MAX = 690_000, SPLAT_DEFAULT = 400_000;
     const VR_PRESETS = {
-      maxfps:     { scale: 0.92, foveation: 0.88, maxSh: 1, minAlpha: 5.0 / 255, lodScale: 1.08, maxPixelRadius: 88  },
-      smooth:     { scale: 1.00, foveation: 0.78, maxSh: 2, minAlpha: 4.0 / 255, lodScale: 1.00, maxPixelRadius: 104 },
-      ultrasharp: { scale: 1.08, foveation: 0.65, maxSh: 2, minAlpha: 3.0 / 255, lodScale: 0.96, maxPixelRadius: 120 },
-      nograin:    { scale: 1.15, foveation: 0.52, maxSh: 3, minAlpha: 2.0 / 255, lodScale: 0.92, maxPixelRadius: 140 }
+      maxfps:     { scale: 1.00, foveation: 0.35, maxSh: 1, minAlpha: 3.5 / 255, lodScale: 1.20 },
+      smooth:     { scale: 1.12, foveation: 0.25, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
+      ultrasharp: { scale: 1.20, foveation: 0.15, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00 },
+      nograin:    { scale: 1.28, foveation: 0.10, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 0.95 }
     };
     const vrPreset = document.getElementById('vrPreset');
     const splatResSlider = document.getElementById('splatResSlider');
@@ -828,129 +729,8 @@
 
     let splatBudget = THREE.MathUtils.clamp(parseInt(splatResSlider.value, 10) || SPLAT_DEFAULT, SPLAT_MIN, SPLAT_MAX);
     let autoPerfEnabled = true, perfTier = 0;
-    const PERF_WINDOW = 36, perfSamples = new Float32Array(PERF_WINDOW), perfSorted = new Float32Array(PERF_WINDOW);
+    const PERF_WINDOW = 28, perfSamples = new Float32Array(PERF_WINDOW), perfSorted = new Float32Array(PERF_WINDOW);
     let perfSampleIdx = 0, perfSampleCount = 0, perfLastChangeMs = -Infinity;
-
-    // Lightweight GPU Dyno Splat Modifier:
-    // Boosts crisp perceptual contrast & subtle edge clarity without strobing noise (zero VR eye strain!).
-    const splatFxUniforms = {
-      uEdgeLight: dyno?.dynoFloat ? dyno.dynoFloat(0.22) : null,
-      uGrain: dyno?.dynoFloat ? dyno.dynoFloat(0.0) : null,
-      uShadow: dyno?.dynoFloat ? dyno.dynoFloat(0.26) : null,
-      uExposure: dyno?.dynoFloat ? dyno.dynoFloat(0.95) : null,
-      uFloorY: dyno?.dynoFloat ? dyno.dynoFloat(0.0) : null,
-      uSunDir: dyno?.dynoVec3 ? dyno.dynoVec3(new THREE.Vector3(0.42, 0.84, 0.34).normalize()) : null,
-      uTint: dyno?.dynoVec3 ? dyno.dynoVec3(new THREE.Vector3(1.0, 1.0, 1.0)) : null
-    };
-    let sharedSplatWorldModifier = null;
-
-    function getSharedSplatWorldModifier() {
-      if (sharedSplatWorldModifier) return sharedSplatWorldModifier;
-      if (!dyno?.dynoBlock || !dyno?.Dyno || !dyno?.Gsplat) return null;
-      try {
-        const fxDyno = new dyno.Dyno({
-          inTypes: {
-            gsplat: dyno.Gsplat,
-            uEdgeLight: 'float',
-            uGrain: 'float',
-            uShadow: 'float',
-            uExposure: 'float',
-            uFloorY: 'float',
-            uSunDir: 'vec3',
-            uTint: 'vec3'
-          },
-          outTypes: { gsplat: dyno.Gsplat },
-          globals: () => [dyno.unindent(`
-            float nxrHash13(vec3 p3) {
-              p3 = fract(p3 * 0.1031);
-              p3 += dot(p3, p3.zyx + 31.32);
-              return fract((p3.x + p3.y) * p3.z);
-            }
-            void nxrApplySplatVisuals(inout Gsplat s, float edgeAmt, float grainAmt, float shadowAmt, float expVal, float floorY, vec3 sunDir, vec3 tint) {
-              vec3 pos = s.center;
-              float hAboveFloor = max(0.0, pos.y - floorY);
-              float contactAO = mix(1.0 - shadowAmt * 0.55, 1.0, smoothstep(0.0, 0.55, hAboveFloor));
-              float sunTerm = clamp(dot(normalize(pos + vec3(0.0, 0.5, 0.0)), sunDir) * 0.5 + 0.5, 0.30, 1.0);
-              float shadowFactor = mix(1.0, contactAO * mix(0.74, 1.08, sunTerm), clamp(shadowAmt * 1.2, 0.0, 1.0));
-
-              float maxSc = max(s.scales.x, max(s.scales.y, s.scales.z));
-              float minSc = min(s.scales.x, min(s.scales.y, s.scales.z));
-              float flatRatio = clamp((maxSc - minSc) / max(maxSc, 0.0001), 0.0, 1.0);
-              float rimGlow = edgeAmt * (0.30 + 0.70 * flatRatio) * smoothstep(0.02, 0.85, hAboveFloor + 0.15);
-
-              // Spatially locked micro-texture (zero frame-to-frame strobing!)
-              float n = (nxrHash13(pos * 41.0) - 0.5) * grainAmt;
-
-              vec3 col = s.rgba.rgb * tint * expVal * shadowFactor;
-              // Crisp micro-contrast boost so 400K splats retain sharp rich definition
-              col = clamp(mix(col, col * col * (3.0 - 2.0 * clamp(col, 0.0, 1.0)), 0.14), 0.0, 1.5);
-              col += vec3(0.78, 0.90, 1.0) * (rimGlow * 0.16);
-              s.rgba.rgb = max(vec3(0.0), col + vec3(n));
-            }
-          `)],
-          statements: ({ inputs, outputs }) => dyno.unindentLines(`
-            ${outputs.gsplat} = ${inputs.gsplat};
-            nxrApplySplatVisuals(${outputs.gsplat}, ${inputs.uEdgeLight}, ${inputs.uGrain}, ${inputs.uShadow}, ${inputs.uExposure}, ${inputs.uFloorY}, ${inputs.uSunDir}, ${inputs.uTint});
-          `)
-        });
-
-        sharedSplatWorldModifier = dyno.dynoBlock(
-          { gsplat: dyno.Gsplat },
-          { gsplat: dyno.Gsplat },
-          ({ gsplat }) => fxDyno.apply({
-            gsplat,
-            uEdgeLight: splatFxUniforms.uEdgeLight,
-            uGrain: splatFxUniforms.uGrain,
-            uShadow: splatFxUniforms.uShadow,
-            uExposure: splatFxUniforms.uExposure,
-            uFloorY: splatFxUniforms.uFloorY,
-            uSunDir: splatFxUniforms.uSunDir,
-            uTint: splatFxUniforms.uTint
-          })
-        );
-      } catch (err) {
-        console.warn('[Splat Dyno Visual FX fallback]', err);
-        sharedSplatWorldModifier = null;
-      }
-      return sharedSplatWorldModifier;
-    }
-
-    function applyVisualEffectsToSplatMesh(splat) {
-      if (!(splat instanceof SplatMesh)) return;
-      const mod = getSharedSplatWorldModifier();
-      if (mod && splat.worldModifier !== mod) {
-        try {
-          splat.worldModifier = mod;
-          splat.updateGenerator();
-        } catch (err) {
-          console.warn('[SplatModifier]', err);
-        }
-      }
-    }
-
-    APP.applyVisualEffectsToSplats = function (opts = {}) {
-      if (splatFxUniforms.uEdgeLight && opts.edgeLight !== undefined) splatFxUniforms.uEdgeLight.value = Number(opts.edgeLight);
-      if (splatFxUniforms.uGrain && opts.grain !== undefined) splatFxUniforms.uGrain.value = Number(opts.grain);
-      if (splatFxUniforms.uShadow && opts.shadow !== undefined) splatFxUniforms.uShadow.value = Number(opts.shadow);
-      if (splatFxUniforms.uExposure && opts.exposure !== undefined) splatFxUniforms.uExposure.value = Number(opts.exposure);
-      if (splatFxUniforms.uTint && opts.tint) splatFxUniforms.uTint.value.copy(opts.tint);
-    };
-
-    function syncVisualEffectsToSplats() {
-      if (splatFxUniforms.uFloorY) splatFxUniforms.uFloorY.value = collisionGrid.active ? collisionGrid.baseFloorY : 0;
-      if (splatFxUniforms.uSunDir) splatFxUniforms.uSunDir.value.copy(dirLight.position).normalize();
-      const vis = APP.visual;
-      const realOn = vis?.isRealismEnabled ? vis.isRealismEnabled() : true;
-      const grainOn = vis?.isGrainEnabled ? vis.isGrainEnabled() : false;
-      const edgeOn = vis?.isEdgeLightEnabled ? vis.isEdgeLightEnabled() : realOn;
-      const shadowOn = vis?.isShadowsEnabled ? vis.isShadowsEnabled() : realOn;
-      const inXR = renderer.xr.isPresenting;
-      if (splatFxUniforms.uEdgeLight) splatFxUniforms.uEdgeLight.value = realOn && edgeOn ? (vis?.getEdgeLightStrength?.() ?? 0.22) : 0.0;
-      // Keep grain strictly disabled in XR unless explicitly toggled, and capped very low so eyes never fatigue
-      if (splatFxUniforms.uGrain) splatFxUniforms.uGrain.value = (!inXR && realOn && grainOn) ? Math.min(0.035, vis?.getGrainStrength?.() ?? 0.025) : 0.0;
-      if (splatFxUniforms.uShadow) splatFxUniforms.uShadow.value = realOn && shadowOn ? (vis?.getShadowStrength?.() ?? 0.26) : 0.0;
-      if (splatFxUniforms.uExposure) splatFxUniforms.uExposure.value = parseFloat(expSlider.value) || 0.95;
-    }
 
     function setSplatsMaxSh(targetSh) {
       contentRoot.traverse((node) => {
@@ -962,95 +742,103 @@
       });
     }
 
-    function applyVRSettings(updateShaders = true) {
+    function applyVRSettings(updateShaders = false) {
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
-      spark.preUpdate = true;
+      spark.preUpdate = false;
       spark.sortRadial = true;
-      spark.minSortIntervalMs = 16;
+      spark.minSortIntervalMs = 24;
       spark.lodSplatCount = splatBudget;
+      spark.lodSplatScale = 1.0;
       spark.lodRenderScale = p.lodScale;
-      spark.maxStdDev = Math.sqrt(4.0);
-      spark.maxPixelRadius = p.maxPixelRadius;
+      spark.maxStdDev = Math.sqrt(4.5);
+      spark.maxPixelRadius = 300;
       spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.75;
-      spark.focalAdjustment = 1.85;
+      spark.clipXY = 1.42;
+      spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
-      spark.blurAmount = 0.10;
-      spark.coneFov0 = 138;
-      spark.coneFov = 190;
+      spark.blurAmount = 0.24;
+      spark.coneFov0 = 88;
+      spark.coneFov = 128;
       spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.92;
-      spark.behindFoveate = 0.50;
+      spark.outsideFoveate = 0.48;
+      spark.behindFoveate = 0.12;
       if (updateShaders) setSplatsMaxSh(p.maxSh);
       try { renderer.xr.setFoveation(p.foveation); } catch (_) {}
     }
 
-    function applyDesktopSettings(updateShaders = true) {
+    function applyDesktopSettings(updateShaders = false) {
       spark.preUpdate = true;
       spark.sortRadial = true;
       spark.minSortIntervalMs = 16;
       spark.lodSplatCount = splatBudget;
+      spark.lodSplatScale = 1.0;
       spark.lodRenderScale = 1.0;
-      spark.maxStdDev = Math.sqrt(4.2);
-      spark.maxPixelRadius = 150;
-      spark.minAlpha = 3.0 / 255;
-      spark.clipXY = 1.70;
-      spark.focalAdjustment = 1.90;
+      spark.maxStdDev = Math.sqrt(5.0);
+      spark.maxPixelRadius = 340;
+      spark.minAlpha = 2.0 / 255;
+      spark.clipXY = 1.44;
+      spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
-      spark.blurAmount = 0.10;
-      spark.coneFov0 = 138;
-      spark.coneFov = 190;
+      spark.blurAmount = 0.24;
+      spark.coneFov0 = 92;
+      spark.coneFov = 132;
       spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.92;
-      spark.behindFoveate = 0.45;
+      spark.outsideFoveate = 0.55;
+      spark.behindFoveate = 0.15;
       if (updateShaders) setSplatsMaxSh(null);
     }
 
     applyDesktopSettings(false);
 
-    // Hitch-free tier adjustment: never recompiles shaders mid-frame!
     function applyPerfTier(tier, allowShaderChange = false) {
       if (renderer.xr.isPresenting) {
         applyVRSettings(allowShaderChange);
         const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
         if (tier === 1) {
-          spark.lodRenderScale = p.lodScale * 1.06;
-          spark.outsideFoveate = 0.78;
-          spark.behindFoveate = 0.34;
-          try { renderer.xr.setFoveation(Math.min(1.0, p.foveation + 0.10)); } catch (_) {}
+          spark.lodRenderScale = p.lodScale * 1.25;
+          spark.lodSplatCount = Math.round(splatBudget * 0.90);
+          spark.outsideFoveate = 0.40;
+          try { renderer.xr.setFoveation(Math.min(0.45, p.foveation + 0.10)); } catch (_) {}
         } else if (tier === 2) {
-          spark.lodRenderScale = p.lodScale * 1.14;
-          spark.outsideFoveate = 0.65;
-          spark.behindFoveate = 0.24;
-          spark.maxPixelRadius = Math.max(76, p.maxPixelRadius - 16);
-          try { renderer.xr.setFoveation(Math.min(1.0, p.foveation + 0.18)); } catch (_) {}
+          spark.lodRenderScale = p.lodScale * 1.55;
+          spark.lodSplatCount = Math.max(SPLAT_MIN, Math.round(splatBudget * 0.78));
+          spark.outsideFoveate = 0.30;
+          spark.behindFoveate = 0.08;
+          try { renderer.xr.setFoveation(Math.min(0.55, p.foveation + 0.18)); } catch (_) {}
+        } else if (tier >= 3) {
+          spark.lodRenderScale = p.lodScale * 1.90;
+          spark.lodSplatCount = Math.max(SPLAT_MIN, Math.round(splatBudget * 0.68));
+          spark.outsideFoveate = 0.24;
+          spark.behindFoveate = 0.06;
+          spark.minSortIntervalMs = 34;
+          try { renderer.xr.setFoveation(Math.min(0.65, p.foveation + 0.26)); } catch (_) {}
         }
       } else {
         applyDesktopSettings(allowShaderChange);
-        if (tier === 1) { spark.lodRenderScale = 1.06; spark.outsideFoveate = 0.78; }
-        else if (tier === 2) { spark.lodRenderScale = 1.14; spark.outsideFoveate = 0.65; spark.behindFoveate = 0.25; }
+        if (tier === 1) { spark.lodRenderScale = 1.20; spark.lodSplatCount = Math.round(splatBudget * 0.90); }
+        else if (tier === 2) { spark.lodRenderScale = 1.45; spark.lodSplatCount = Math.max(SPLAT_MIN, Math.round(splatBudget * 0.78)); }
+        else if (tier >= 3) { spark.lodRenderScale = 1.75; spark.lodSplatCount = Math.max(SPLAT_MIN, Math.round(splatBudget * 0.68)); }
       }
     }
 
     function updateAutoPerformance(rawDtMs, nowMs) {
-      if (!(rawDtMs > 0 && rawDtMs < 250)) return;
+      if (!(rawDtMs > 1 && rawDtMs < 110)) return;
       perfSamples[perfSampleIdx] = rawDtMs; perfSampleIdx = (perfSampleIdx + 1) % PERF_WINDOW;
       if (perfSampleCount < PERF_WINDOW) perfSampleCount++;
-      if (!autoPerfEnabled || perfSampleCount < PERF_WINDOW || nowMs - perfLastChangeMs < 3000) return;
+      if (!autoPerfEnabled || perfSampleCount < PERF_WINDOW || nowMs - perfLastChangeMs < 2400) return;
       perfSorted.set(perfSamples); perfSorted.sort();
       const medianMs = perfSorted[PERF_WINDOW >> 1], inXR = renderer.xr.isPresenting;
       const targetHz = (inXR ? renderer.xr.getSession()?.frameRate : 0) || (inXR ? 72 : 60), budgetMs = 1000 / targetHz;
       let next = perfTier;
-      if (medianMs > (inXR ? budgetMs * 1.12 : 24.0) && perfTier < 2) next++;
-      else if (medianMs < (inXR ? budgetMs * 0.85 : 17.0) && perfTier > 0) next--;
+      if (medianMs > (inXR ? budgetMs * 1.08 : 22.0) && perfTier < 3) next++;
+      else if (medianMs < (inXR ? budgetMs * 0.86 : 16.0) && perfTier > 0) next--;
       if (next !== perfTier) { perfTier = next; perfLastChangeMs = nowMs; perfSampleCount = 0; applyPerfTier(perfTier, false); }
     }
 
     splatResSlider.oninput = () => {
       splatBudget = THREE.MathUtils.clamp(parseInt(splatResSlider.value, 10) || SPLAT_DEFAULT, SPLAT_MIN, SPLAT_MAX);
       splatResVal.textContent = `${Math.round(splatBudget / 1000)}K`;
-      if (renderer.xr.isPresenting) applyPerfTier(perfTier, false);
-      else spark.lodSplatCount = splatBudget;
+      applyPerfTier(perfTier, false);
     };
     vrPreset.onchange = () => { if (renderer.xr.isPresenting) applyPerfTier(perfTier, true); };
     document.getElementById('autoPerfBtn').onclick = (e) => {
@@ -1060,17 +848,28 @@
       if (!autoPerfEnabled) { perfTier = 0; if (renderer.xr.isPresenting) applyVRSettings(false); else applyDesktopSettings(false); }
     };
 
+    const laserBtn = document.getElementById('laserBtn');
+    APP.setLaserVisible = (v) => {
+      APP.laserVisible = !!v;
+      localStorage.setItem('NXR_LASER_VISIBLE', APP.laserVisible ? '1' : '0');
+      if (laserBtn) { laserBtn.textContent = `Laser: ${APP.laserVisible ? 'ON' : 'OFF'}`; laserBtn.classList.toggle('active', APP.laserVisible); }
+      APP.emit('laser:changed', APP.laserVisible);
+      APP.toolbar?.syncState?.();
+      return APP.laserVisible;
+    };
+    APP.isLaserVisible = () => APP.laserVisible;
+    laserBtn.onclick = () => APP.setLaserVisible(!APP.laserVisible);
+    APP.setLaserVisible(APP.laserVisible);
+
     function applyExposure() {
-      const exp = parseFloat(expSlider.value) || 0.95;
+      const exp = parseFloat(expSlider.value) || 1.0;
       expVal.textContent = exp.toFixed(2);
       hemiLight.intensity = 0.45 * exp; dirLight.intensity = 0.95 * exp; rimLight.intensity = 0.25 * exp;
       scene.environmentIntensity = 0.48 * exp;
-      if (splatFxUniforms.uExposure) splatFxUniforms.uExposure.value = exp;
-      else contentRoot.traverse((node) => { if (node instanceof SplatMesh && node.recolor) node.recolor.setScalar(exp); });
+      contentRoot.traverse((node) => { if (node instanceof SplatMesh && node.recolor) node.recolor.setScalar(exp); });
     }
     expSlider.oninput = applyExposure; applyExposure();
 
-    // 64x64 Floor Heightmap for Splat & Scene Environments
     const GRID_N = 64;
     let collisionsEnabled = true;
     const sceneBounds = new THREE.Box3(new THREE.Vector3(-12, 0, -12), new THREE.Vector3(12, 12, 12));
@@ -1089,8 +888,8 @@
         }
       });
       if (!has || box.isEmpty()) {
-        const p = root.getWorldPosition(new THREE.Vector3());
-        box.set(new THREE.Vector3(p.x - 0.35, p.y, p.z - 0.35), new THREE.Vector3(p.x + 0.35, p.y + 1.7, p.z + 0.35));
+        const p = root.getWorldPosition(_spawnFwdTmp);
+        box.set(_spawnRightTmp.set(p.x - 0.35, p.y, p.z - 0.35), tmp.min.set(p.x + 0.35, p.y + 1.7, p.z + 0.35));
       }
       return box;
     }
@@ -1186,9 +985,8 @@
       item.object.position.set(nx, ny, nz);
       return item.object.position;
     }
-
     function reClampAllCharacters() {
-      for (const item of sceneItems) if (item.classification === 'character') clampAndMoveItem(item, item.object.position, true);
+      for (const item of sceneItems) if (item.classification === 'character' && !item.isAICharacter) clampAndMoveItem(item, item.object.position, true);
       syncInspectorInputs();
     }
 
@@ -1356,11 +1154,7 @@
           bounce: opts.restitution ?? 0.22, friction: 0.65, mass: opts.mass ?? undefined, radius: 0.12, grounded: false, sleeping: false, body: null
         }, opts.physics || {}),
         onUpdate: opts.onUpdate || null, onGrab: opts.onGrab || null, onRelease: opts.onRelease || null,
-        meta: Object.assign({
-          isStatic,
-          defaultGravity: resolvedGrav,
-          defaultPhysicsEnabled: resolvedPhysEnabled
-        }, opts.meta || {})
+        meta: Object.assign({ isStatic, defaultGravity: resolvedGrav, defaultPhysicsEnabled: resolvedPhysEnabled }, opts.meta || {})
       };
       if (isStatic && !isNonRigid) { record.physics.enabled = true; record.physics.gravity = false; record.meta.defaultGravity = false; record.meta.defaultPhysicsEnabled = true; }
 
@@ -1381,17 +1175,13 @@
       return record;
     };
 
-    APP.rebuildEntityPhysics = function (entOrId) {
-      const ent = APP.findEntity(entOrId); if (!ent) return null;
-      return attachCannonBodyToEntity(ent);
-    };
+    APP.rebuildEntityPhysics = function (entOrId) { const ent = APP.findEntity(entOrId); return ent ? attachCannonBodyToEntity(ent) : null; };
     APP.findEntity = function (query) {
       if (!query) return null; if (typeof query === 'object' && query.group) return query;
       const q = String(query).toLowerCase().trim();
       if (q === 'latest' || q === 'last' || q === 'it') return APP.entities[APP.entities.length - 1] || null;
       return APP.entities.find(e => e.id.toLowerCase() === q) || APP.entities.find(e => e.name.toLowerCase() === q) || APP.entities.slice().reverse().find(e => e.name.toLowerCase().includes(q) || e.category.toLowerCase().includes(q)) || null;
     };
-
     APP.removeEntity = function (entityOrId, withDissolve = true) {
       const ent = APP.findEntity(entityOrId); if (!ent) return false;
       const idx = APP.entities.indexOf(ent); if (idx !== -1) APP.entities.splice(idx, 1);
@@ -1399,26 +1189,17 @@
       if (ent.heldBy && typeof ent.heldBy === 'object' && ent.heldBy.heldEntity === ent) ent.heldBy.heldEntity = null;
       if (APP.bot && APP.bot.heldEntity === ent) APP.bot.heldEntity = null;
       APP.ik?.releaseHeldEntity?.(ent);
-      if (ent.sceneItem && sceneItems.includes(ent.sceneItem)) {
-        const sItem = ent.sceneItem; ent.sceneItem = null;
-        removeItem(sItem, true); return true;
-      }
+      if (ent.sceneItem && sceneItems.includes(ent.sceneItem)) { const sItem = ent.sceneItem; ent.sceneItem = null; removeItem(sItem, true); return true; }
       const cleanup = () => { if (ent.group.parent) ent.group.parent.remove(ent.group); APP.disposeObject3D(ent.group); };
-      if (withDissolve && APP.visual?.dissolveAndRemove) APP.visual.dissolveAndRemove(ent.group, cleanup);
-      else cleanup();
+      if (withDissolve && APP.visual?.dissolveAndRemove) APP.visual.dissolveAndRemove(ent.group, cleanup); else cleanup();
       APP.emit('entity:removed', ent);
       return true;
     };
-
-    APP.clearAllEntities = function () {
-      clearScene();
-      for (const e of [...APP.entities]) APP.removeEntity(e, false);
-      APP.ui.toast('Cleared all objects.');
-    };
+    APP.clearAllEntities = function () { clearScene(); for (const e of [...APP.entities]) APP.removeEntity(e, false); APP.ui.toast('Cleared all objects.'); };
     APP.clearAll = APP.clearAllEntities;
 
     // =========================================================================
-    // 6. SCENE ITEMS, CLASSIFICATIONS, MODES (EDIT / IK / ANIM), & AI BRAIN SWITCH
+    // 6. SCENE ITEMS, CLASSIFICATIONS, MODES (EDIT / IK / ANIM), & AI BRAIN
     // =========================================================================
     const sceneItems = [];
     let selectedItem = null, nextItemId = 1, appendMode = false, nextFilePickAdds = false;
@@ -1476,7 +1257,6 @@
       });
       return { splats, tris };
     }
-
     function syncModeButtonsUI() {
       const ikOn = APP.ik?.areHandlesVisible?.() || false;
       const lookOn = APP.ik?.isLookAtEnabled ? APP.ik.isLookAtEnabled() : true;
@@ -1488,20 +1268,18 @@
     function setEditMode(v) {
       editMode = !!v;
       if (editMode) { animMode = false; APP.ik?.setHandlesVisible?.(false); }
-      if (!renderer.xr.isPresenting) {
-        if (editMode && gizmoMode === 'off' && selectedItem) setGizmoMode('translate');
-        if (!editMode && gizmoMode !== 'off') setGizmoMode('off');
-      }
+      if (!renderer.xr.isPresenting) { if (editMode && gizmoMode === 'off' && selectedItem) setGizmoMode('translate'); if (!editMode && gizmoMode !== 'off') setGizmoMode('off'); }
       syncModeButtonsUI(); APP.emit('modes:changed');
     }
     function setAnimMode(v) {
       animMode = !!v;
       if (animMode) { editMode = false; APP.ik?.setHandlesVisible?.(false); if (!renderer.xr.isPresenting && gizmoMode !== 'off') setGizmoMode('off'); }
+      APP.ik?.setAICharacterAnimOverride?.(animMode);
       syncModeButtonsUI(); APP.emit('modes:changed');
     }
     function setIKMode(v) {
       const next = !!v;
-      if (next) { editMode = false; animMode = false; if (!renderer.xr.isPresenting && gizmoMode !== 'off') setGizmoMode('off'); }
+      if (next) { editMode = false; animMode = false; APP.ik?.setAICharacterAnimOverride?.(false); if (!renderer.xr.isPresenting && gizmoMode !== 'off') setGizmoMode('off'); }
       APP.ik?.setHandlesVisible?.(next);
       syncModeButtonsUI(); APP.emit('modes:changed');
     }
@@ -1529,7 +1307,7 @@
     transformControls.addEventListener('objectChange', () => {
       if (selectedItem) {
         if (selectedItem.classification === 'character' && !selectedItem.isAICharacter) clampAndMoveItem(selectedItem, selectedItem.object.position, false);
-        if (selectedItem.isAICharacter && APP.ik?.getRobotPos) { const rp = APP.ik.getRobotPos(); rp.copy(selectedItem.object.position); }
+        if (selectedItem.isAICharacter) APP.ik?.syncRobotTransformFromRoot?.(selectedItem);
         if (selectedItem.entity) APP.bvh?.clearEntityCache?.(selectedItem.entity);
       }
       syncInspectorInputs();
@@ -1540,6 +1318,7 @@
         const v = parseFloat(el.value); if (!Number.isFinite(v)) return;
         fn(selectedItem.object, v);
         if (selectedItem.classification === 'character' && !selectedItem.isAICharacter) clampAndMoveItem(selectedItem, selectedItem.object.position, false);
+        else if (selectedItem.isAICharacter) APP.ik?.syncRobotTransformFromRoot?.(selectedItem);
         else if (selectedItem.classification === 'scene') rebuildSceneCollision();
         if (selectedItem.entity) { APP.syncEntityToCannonBody?.(selectedItem.entity, true); APP.bvh?.clearEntityCache?.(selectedItem.entity); }
       });
@@ -1564,21 +1343,23 @@
     playPauseBtn.onclick = () => { if (selectedItem) setTimeScale(getEffectiveTimeScale(selectedItem) === 0 ? 1.0 : 0); };
 
     function assignAIBrainToItem(item) {
-      if (!APP.bot?.setActiveAICharacter) { APP.ui.toast('AI Companion module (bot.txt) not ready yet.'); return; }
+      if (!APP.bot?.setActiveAICharacter) { APP.ui.toast('AI Companion module (bot.txt / ik.txt) not ready yet.'); return; }
       if (item && item.classification !== 'character') setItemClassification(item, 'character');
+      if (item && animMode) setAnimMode(false);
       const res = APP.bot.setActiveAICharacter(item || null);
       if (res?.ok) {
         for (const it of sceneItems) it.isAICharacter = (it === item);
         renderScenePanel(); renderInspector();
-        APP.ui.toast(item ? `🧠 "${item.name}" now has the Gemini 4 Live AI Brain!` : '🧠 Restored AI Brain to Default Xbot.');
-      } else {
-        APP.ui.toast(res?.error || 'Could not assign AI brain.', true);
-      }
+        APP.ui.toast(item ? `🧠 "${item.name}" is now the Active AI Robot Body!` : '🧠 Restored AI Robot Body to Default Xbot.');
+      } else APP.ui.toast(res?.error || 'Could not assign AI brain.', true);
     }
+    APP.on('bot:body_changed', (activeItem) => {
+      for (const it of sceneItems) it.isAICharacter = (it === activeItem);
+      renderScenePanel(); renderInspector(); APP.xrUI?.refreshSceneList?.();
+    });
     giveAiBrainBtn.onclick = () => {
       if (!selectedItem || selectedItem.classification !== 'character') return;
-      if (selectedItem.isAICharacter) assignAIBrainToItem(null);
-      else assignAIBrainToItem(selectedItem);
+      if (selectedItem.isAICharacter) assignAIBrainToItem(null); else assignAIBrainToItem(selectedItem);
     };
     document.getElementById('resetAiDefaultBtn').onclick = () => assignAIBrainToItem(null);
 
@@ -1586,7 +1367,6 @@
       if (!item || !['object', 'character', 'scene'].includes(cls)) return;
       const prev = item.classification; if (prev === cls) return;
       if (item.isAICharacter && cls !== 'character') assignAIBrainToItem(null);
-
       item.classification = cls; item.isCharacter = (cls === 'character');
       if (cls === 'character') {
         if (item.entity) {
@@ -1596,7 +1376,7 @@
           if (item.entity.physics?.body) { try { physicsWorld.removeBody(item.entity.physics.body); } catch (_) {} item.entity.physics.body = null; }
           item.entity.physics.enabled = false; item.entity.physics.gravity = false;
         }
-        APP.ik?.attachNonAICharacter?.(item);
+        if (!item.isAICharacter) APP.ik?.attachNonAICharacter?.(item);
       } else {
         APP.ik?.detachNonAICharacter?.(item);
         if (item.entity) {
@@ -1616,8 +1396,7 @@
       }
       APP.bvh?.clearEntityCache?.(item.entity);
       if (prev === 'scene' || cls === 'scene') { rebuildSceneCollision(); reClampAllCharacters(); }
-      renderScenePanel(); renderInspector();
-      APP.xrUI?.refreshSceneList?.();
+      renderScenePanel(); renderInspector(); APP.xrUI?.refreshSceneList?.();
     }
     classSelect.onchange = () => { if (selectedItem) setItemClassification(selectedItem, classSelect.value); };
 
@@ -1630,10 +1409,7 @@
       if (item.standaloneAudio) disposeAudioEntry(item.standaloneAudio);
       APP.ik?.detachNonAICharacter?.(item);
       if (item.entity && !fromRemoveEntity) { item.entity.sceneItem = null; APP.removeEntity(item.entity, false); }
-      else {
-        contentRoot.remove(item.object);
-        APP.disposeObject3D(item.object);
-      }
+      else { contentRoot.remove(item.object); APP.disposeObject3D(item.object); }
       sceneItems.splice(idx, 1);
       if (item.classification === 'scene') rebuildSceneCollision();
       if (!selectedItem && sceneItems.length) selectedItem = sceneItems[sceneItems.length - 1];
@@ -1652,26 +1428,19 @@
         const row = document.createElement('div');
         row.className = 'obj-item' + (item === selectedItem ? ' selected' : '');
         row.onclick = () => selectItem(item);
-
         const tag = document.createElement('span');
         tag.className = `obj-tag cls-${item.classification}`;
-        tag.textContent = item.classification === 'character' ? 'CHAR' : (item.classification === 'object' ? 'OBJ' : 'SCENE');
-
+        tag.textContent = item.classification === 'character' ? (item.type === 'VSPLAT' ? 'VSPLAT' : 'CHAR') : (item.classification === 'object' ? 'OBJ' : 'SCENE');
         const name = document.createElement('span');
         name.className = 'obj-name'; name.textContent = item.name; name.title = item.name;
-
         row.append(tag);
-        if (item.isAICharacter) {
-          const aiTag = document.createElement('span'); aiTag.className = 'obj-tag ai-on'; aiTag.textContent = '🧠AI'; row.append(aiTag);
-        }
+        if (item.isAICharacter) { const aiTag = document.createElement('span'); aiTag.className = 'obj-tag ai-on'; aiTag.textContent = '🧠AI'; row.append(aiTag); }
         const visBtn = document.createElement('button');
         visBtn.className = 'btn icon-btn'; visBtn.textContent = item.object.visible ? '👁' : '🚫';
         visBtn.onclick = (e) => { e.stopPropagation(); item.object.visible = !item.object.visible; visBtn.textContent = item.object.visible ? '👁' : '🚫'; syncItemAudioPlayback(item, false); };
-
         const delBtn = document.createElement('button');
         delBtn.className = 'btn icon-btn danger'; delBtn.textContent = '✕';
         delBtn.onclick = (e) => { e.stopPropagation(); removeItem(item, false); };
-
         row.append(name, visBtn, delBtn);
         objListEl.appendChild(row);
       }
@@ -1683,36 +1452,28 @@
       selTitleEl.textContent = selectedItem.name;
       classSelect.value = selectedItem.classification;
       syncInspectorInputs(); syncModeButtonsUI();
-
       if (selectedItem.classification === 'character') {
         giveAiBrainBtn.style.display = 'flex';
-        giveAiBrainBtn.textContent = selectedItem.isAICharacter ? '🧠 AI Brain: ACTIVE (Click to Restore Xbot)' : '🧠 Give Gemini 4 Live AI Brain';
+        giveAiBrainBtn.textContent = selectedItem.isAICharacter ? '🧠 AI Robot Body: ACTIVE (Click to Restore Xbot)' : '🧠 Use as Active AI Robot Body';
         giveAiBrainBtn.classList.toggle('active', !!selectedItem.isAICharacter);
-      } else {
-        giveAiBrainBtn.style.display = 'none';
-      }
-
+      } else giveAiBrainBtn.style.display = 'none';
       if (gizmoMode !== 'off') { transformControls.attach(selectedItem.object); gizmoHelper.visible = !renderer.xr.isPresenting; }
 
       if (selectedItem.type === 'VSPLAT' || selectedItem.type === 'GLB' || selectedItem.classification === 'character') {
         animBoxEl.style.display = 'flex';
         const isVSplat = selectedItem.type === 'VSPLAT';
-        animTitleEl.textContent = isVSplat ? 'Viggle Anim & Voice' : 'Character Anim & Voice';
-        loadAnimBtn.textContent = isVSplat ? '+ Viggle GLB Anim' : '+ Mixamo FBX / GLB Anim';
+        animTitleEl.textContent = isVSplat ? 'VSplat Mixamo / Viggle Anim' : 'Character Anim & Voice';
+        loadAnimBtn.textContent = isVSplat ? '+ Mixamo FBX / GLB / Viggle Anim' : '+ Mixamo FBX / GLB Anim';
         loadAnimBtn.onclick = () => (isVSplat ? viggleAnimInput : mixamoAnimInput).click();
         syncSpeedUI();
-
         if (selectedItem.clips.length > 0) {
           clipRowEl.style.display = 'flex'; clipSelect.innerHTML = '';
           selectedItem.clips.forEach((c, idx) => {
-            const opt = document.createElement('option'); opt.value = idx;
-            opt.textContent = c.audio ? `🔊 ${c.name}` : c.name;
-            if (idx === selectedItem.activeClipIdx) opt.selected = true;
-            clipSelect.appendChild(opt);
+            const opt = document.createElement('option'); opt.value = idx; opt.textContent = c.audio ? `🔊 ${c.name}` : c.name;
+            if (idx === selectedItem.activeClipIdx) opt.selected = true; clipSelect.appendChild(opt);
           });
           playPauseBtn.style.display = 'inline-block';
         } else { clipRowEl.style.display = 'none'; playPauseBtn.style.display = 'none'; }
-
         const activeAudio = getActiveAudioForItem(selectedItem);
         bindAudioBtn.textContent = selectedItem.clips.length > 0 ? '+ Bind MP3 to Clip' : '+ Talking Audio (MP3)';
         if (activeAudio) {
@@ -1721,11 +1482,10 @@
           playAudioBtn.textContent = activeAudio.isPlaying ? '⏸' : '▶'; audioNameEl.textContent = activeAudio.name;
           const dur = activeAudio.duration || activeAudio.audioEl?.duration || 0;
           audioTimeEl.textContent = `${formatTimeSec(getAudioPlaybackTime(activeAudio))}/${formatTimeSec(dur)}`;
-        } else {
-          audioMetaRow.style.display = 'none'; lipMeterWrap.style.display = 'none';
-          playAudioBtn.style.display = 'none'; clearAudioBtn.style.display = 'none';
-        }
-        rigHintEl.textContent = selectedItem.isAICharacter ? 'Active Gemini 4 Live AI Character' : (selectedItem.ik?.rigSummary || '');
+        } else { audioMetaRow.style.display = 'none'; lipMeterWrap.style.display = 'none'; playAudioBtn.style.display = 'none'; clearAudioBtn.style.display = 'none'; }
+        rigHintEl.textContent = selectedItem.isAICharacter
+          ? `Active AI Robot (${isVSplat ? 'VSplat Skeleton + Splats' : 'GLB Skeleton'})`
+          : (selectedItem.ik?.rigSummary || '');
       } else animBoxEl.style.display = 'none';
     }
 
@@ -1847,17 +1607,14 @@
         if (activeClip.audio) disposeAudioEntry(activeClip.audio);
         activeClip.audio = entry; activeClip.audio.userPaused = false;
         const off = entry.duration > 0 ? ((getItemAnimationTime(item) % entry.duration) + entry.duration) % entry.duration : 0;
-        entry.pausedOffset = off;
-        if (item.playing && scale !== 0) startAudioAtOffset(entry, off, scale);
+        entry.pausedOffset = off; if (item.playing && scale !== 0) startAudioAtOffset(entry, off, scale);
       } else {
         if (item.standaloneAudio) disposeAudioEntry(item.standaloneAudio);
         item.standaloneAudio = entry; item.standaloneAudio.userPaused = false;
         if (item.playing && scale !== 0) startAudioAtOffset(entry, 0, scale);
       }
       if (item === selectedItem) renderInspector();
-      APP.toolbar?.syncState?.();
-      APP.ui.toast(`🔊 Bound "${labelName}" to ${item.name}`);
-      return { ok: true };
+      APP.toolbar?.syncState?.(); APP.ui.toast(`🔊 Bound "${labelName}" to ${item.name}`); return { ok: true };
     }
     APP.bindAudioToItem = bindAudioSourceToItem;
 
@@ -1875,14 +1632,54 @@
     };
 
     // =========================================================================
-    // 8. MIXAMO RETARGETING, SPLAT / VSPLAT / GLB / PLY LOADING
+    // 8. MIXAMO RETARGETING, SPLAT / VSPLAT / GLB / PLY LOADING (SCENES 50%)
     // =========================================================================
-    const BONE_ALIASES = { pelvis:'hips', hip:'hips', root:'hips', abdomen:'spine', waist:'spine', chest:'spine1', upperchest:'spine2', collarl:'leftshoulder', claviclel:'leftshoulder', lclavicle:'leftshoulder', shoulderl:'leftshoulder', collarr:'rightshoulder', clavicler:'rightshoulder', rclavicle:'rightshoulder', shoulderr:'rightshoulder', upperarml:'leftarm', lupperarm:'leftarm', arml:'leftarm', upperarmr:'rightarm', rupperarm:'rightarm', armr:'rightarm', lowerarml:'leftforearm', llowerarm:'leftforearm', forearml:'leftforearm', lowerarmr:'rightforearm', rlowerarm:'rightforearm', forearmr:'rightforearm', handl:'lefthand', lhand:'lefthand', handr:'righthand', rhand:'righthand', thighl:'leftupleg', upperlegl:'leftupleg', lthigh:'leftupleg', thighr:'rightupleg', upperlegr:'rightupleg', rthigh:'rightupleg', calfl:'leftleg', shinl:'leftleg', lowerlegl:'leftleg', lcalf:'leftleg', calfr:'rightleg', shinr:'rightleg', lowerlegr:'rightleg', rcalf:'rightleg', footl:'leftfoot', lfoot:'leftfoot', footr:'rightfoot', rfoot:'rightfoot', toel:'lefttoebase', toebasel:'lefttoebase', toer:'righttoebase', toebaser:'righttoebase' };
+    const BONE_ALIASES = {
+      pelvis:'hips', hip:'hips', root:'hips', rootmotion:'hips', waist:'hips', cog:'hips',
+      abdomen:'spine', spine01:'spine', spine1:'spine1', spine02:'spine1', midspine:'spine1',
+      chest:'spine2', upperchest:'spine2', spine03:'spine2', spine3:'spine2', ribcage:'spine2',
+      neck01:'neck', neck1:'neck',
+      collarl:'leftshoulder', claviclel:'leftshoulder', lclavicle:'leftshoulder', shoulderl:'leftshoulder', leftclavicle:'leftshoulder', leftcollar:'leftshoulder',
+      collarr:'rightshoulder', clavicler:'rightshoulder', rclavicle:'rightshoulder', shoulderr:'rightshoulder', rightclavicle:'rightshoulder', rightcollar:'rightshoulder',
+      upperarml:'leftarm', lupperarm:'leftarm', arml:'leftarm', leftupperarm:'leftarm',
+      upperarmr:'rightarm', rupperarm:'rightarm', armr:'rightarm', rightupperarm:'rightarm',
+      lowerarml:'leftforearm', llowerarm:'leftforearm', forearml:'leftforearm', leftlowerarm:'leftforearm',
+      lowerarmr:'rightforearm', rlowerarm:'rightforearm', forearmr:'rightforearm', rightlowerarm:'rightforearm',
+      handl:'lefthand', lhand:'lefthand', wristl:'lefthand', leftwrist:'lefthand',
+      handr:'righthand', rhand:'righthand', wristr:'righthand', rightwrist:'righthand',
+      thighl:'leftupleg', upperlegl:'leftupleg', lthigh:'leftupleg', leftthigh:'leftupleg', leftupperleg:'leftupleg',
+      thighr:'rightupleg', upperlegr:'rightupleg', rthigh:'rightupleg', rightthigh:'rightupleg', rightupperleg:'rightupleg',
+      calfl:'leftleg', shinl:'leftleg', lowerlegl:'leftleg', lcalf:'leftleg', leftcalf:'leftleg', leftshin:'leftleg', leftlowerleg:'leftleg',
+      calfr:'rightleg', shinr:'rightleg', lowerlegr:'rightleg', rcalf:'rightleg', rightcalf:'rightleg', rightshin:'rightleg', rightlowerleg:'rightleg',
+      footl:'leftfoot', lfoot:'leftfoot', anklel:'leftfoot', leftankle:'leftfoot',
+      footr:'rightfoot', rfoot:'rightfoot', ankler:'rightfoot', rightankle:'rightfoot',
+      toel:'lefttoebase', toebasel:'lefttoebase', lefttoe:'lefttoebase', balll:'lefttoebase', leftball:'lefttoebase',
+      toer:'righttoebase', toebaser:'righttoebase', righttoe:'righttoebase', ballr:'righttoebase', rightball:'righttoebase'
+    };
+    const FINGER_SUB_RE = /^(left|right)(?:hand)?(thumb|index|middle|ring|pinky)(?:finger)?0?([1-4])$/;
     function canonicalBoneKey(rawName) {
-      let s = rawName.replace(/^mixamorig\d*:?/i, '').replace(/^(armature|character\d*|bip\d*|def|org|mch)[_:\-]?/i, '').toLowerCase();
-      if (/([._\-])l$/.test(s)) s = 'left' + s.slice(0, -2); else if (/([._\-])r$/.test(s)) s = 'right' + s.slice(0, -2);
-      s = s.replace(/[^a-z0-9]/g, ''); return BONE_ALIASES[s] || s;
+      let s = String(rawName || '').replace(/^mixamorig\d*:?/i, '').replace(/^(armature|character\d*|bip\d*|def|org|mch)[_:\-]?/i, '').replace(/\.\d+$/, '').toLowerCase();
+      if (/([._\-])l$/.test(s) || /_left$/.test(s)) s = 'left' + s.replace(/([._\-]l|_left)$/, '');
+      else if (/([._\-])r$/.test(s) || /_right$/.test(s)) s = 'right' + s.replace(/([._\-]r|_right)$/, '');
+      else if (/^l[._\-]/.test(s)) s = 'left' + s.slice(2);
+      else if (/^r[._\-]/.test(s)) s = 'right' + s.slice(2);
+      s = s.replace(/[^a-z0-9]/g, '');
+      const fm = s.match(FINGER_SUB_RE);
+      if (fm) return `${fm[1]}hand${fm[2]}${fm[3]}`;
+      return BONE_ALIASES[s] || s;
     }
+
+    function stopVSplatNativePlayback(item) {
+      if (!item || item.type !== 'VSPLAT' || !item.object) return;
+      try { item.object.stop?.(); } catch (_) {}
+      try { item.object.pause?.(); } catch (_) {}
+      try { item.object.mixer?.stopAllAction?.(); } catch (_) {}
+      try { item.object._mixer?.stopAllAction?.(); } catch (_) {}
+      for (const k of ['clip', '_clip', 'activeClip', '_activeClip', 'currentClip', 'action', '_action']) {
+        if (k in item.object && item.object[k]) try { item.object[k] = null; } catch (_) {}
+      }
+    }
+
     function retargetMixamoClipToGLB(targetRoot, fbxRoot, sourceClip) {
       const sourceByKey = new Map(); fbxRoot.traverse(o => { if (o.isBone) { const k = canonicalBoneKey(o.name); if (!sourceByKey.has(k)) sourceByKey.set(k, o.name); } });
       const names = {}; let targetHipName = null;
@@ -1908,9 +1705,21 @@
     function playItemClip(item, idx) {
       const entry = item.clips[idx]; if (!entry) return;
       item.activeClipIdx = idx; item.playing = true; item.animClock = 0; if (item.timeScale === 0) item.timeScale = 1.0;
-      if (item.type === 'VSPLAT' && entry.kind === 'retarget') { /* sampled in frame loop */ }
-      else if (item.type === 'VSPLAT') { try { item.object.play(entry.clip, { loop: true }); } catch (_) { item.object.play(entry.clip); } if (typeof item.object.time === 'number') item.object.time = 0; }
-      else if (item.type === 'GLB') { if (!item.mixer) item.mixer = new THREE.AnimationMixer(item.object); item.mixer.stopAllAction(); const act = item.mixer.clipAction(entry.clip); act.reset().play(); act.paused = false; }
+      if (item.type === 'VSPLAT' && entry.kind === 'retarget') {
+        stopVSplatNativePlayback(item);
+        if (item.isAICharacter) setAnimMode(true);
+        APP.ik?.sampleRetargetedClip?.(entry.clip, 0);
+        APP.ik?.flushVSplatItem?.(item);
+      } else if (item.type === 'VSPLAT') {
+        if (item.isAICharacter) assignAIBrainToItem(null);
+        try { item.object.play(entry.clip, { loop: true }); } catch (_) { item.object.play(entry.clip); }
+        if (typeof item.object.time === 'number') item.object.time = 0;
+      } else if (item.type === 'GLB') {
+        if (item.isAICharacter) setAnimMode(true);
+        if (!item.mixer) item.mixer = new THREE.AnimationMixer(item.object);
+        item.mixer.stopAllAction();
+        const act = item.mixer.clipAction(entry.clip); act.reset().play(); act.paused = false;
+      }
       if (entry.audio) { entry.audio.userPaused = false; entry.audio.pausedOffset = 0; }
       syncItemAudioPlayback(item, true);
       if (item === selectedItem) renderInspector();
@@ -1920,9 +1729,11 @@
 
     async function getFBXLoader() { if (!fbxLoader) { const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js'); fbxLoader = new FBXLoader(); } return fbxLoader; }
     async function applyMixamoAnimation(source, filename, targetItem) {
-      if (!targetItem || targetItem.type !== 'GLB') { APP.ui.toast('Select a GLB character first.'); return { ok: false }; }
-      const isFile = source instanceof File;
-      const ext = filename.split('.').pop().toLowerCase(), url = isFile ? URL.createObjectURL(source) : source;
+      if (!targetItem || (targetItem.type !== 'GLB' && targetItem.type !== 'VSPLAT')) {
+        APP.ui.toast('Select a GLB or VSPLAT character first.'); return { ok: false };
+      }
+      if (targetItem.type === 'VSPLAT') return await applyViggleAnimation(source, filename, targetItem);
+      const isFile = source instanceof File, ext = filename.split('.').pop().toLowerCase(), url = isFile ? URL.createObjectURL(source) : source;
       try {
         let srcRoot, srcAnims;
         if (ext === 'fbx') { const fbx = await (await getFBXLoader()).loadAsync(url); srcRoot = fbx; srcAnims = fbx.animations || []; }
@@ -1930,21 +1741,35 @@
         if (!srcAnims.length) throw new Error('No animation clips found.');
         for (const sc of srcAnims) targetItem.clips.push({ name: srcAnims.length > 1 ? `${filename}: ${sc.name}` : filename, clip: retargetMixamoClipToGLB(targetItem.object, srcRoot, sc), audio: null });
         playItemClip(targetItem, targetItem.clips.length - 1);
-        APP.ui.toast(`🎞️ Added animation "${filename}" to ${targetItem.name}`);
-        return { ok: true };
+        APP.ui.toast(`🎞️ Added animation "${filename}" to ${targetItem.name}`); return { ok: true };
       } finally { if (isFile) URL.revokeObjectURL(url); }
     }
     async function applyViggleAnimation(source, filename, targetItem) {
       if (!targetItem || targetItem.type !== 'VSPLAT') { APP.ui.toast('Select a VSPLAT character first.'); return { ok: false }; }
-      const isFile = source instanceof File;
-      const ext = filename.split('.').pop().toLowerCase();
+      const isFile = source instanceof File, ext = filename.split('.').pop().toLowerCase();
+      if (ext === 'fbx') {
+        const url = isFile ? URL.createObjectURL(source) : source;
+        try {
+          const fbx = await (await getFBXLoader()).loadAsync(url);
+          const srcAnims = fbx.animations || [];
+          if (!srcAnims.length) throw new Error('No animation clips found inside Mixamo FBX.');
+          if (!targetItem.ik && !targetItem.isAICharacter) setItemClassification(targetItem, 'character');
+          for (const sc of srcAnims) {
+            const retargeted = APP.ik?.retargetMixamoFbx
+              ? APP.ik.retargetMixamoFbx(targetItem, fbx, sc, filename)
+              : APP.ik.retargetGltfClip(targetItem, fbx, sc, canonicalBoneKey);
+            targetItem.clips.push({ name: srcAnims.length > 1 ? `${filename}: ${sc.name}` : filename, clip: retargeted, audio: null, kind: 'retarget' });
+          }
+          playItemClip(targetItem, targetItem.clips.length - 1);
+          APP.ui.toast(`🎞️ Retargeted Mixamo FBX "${filename}" to ${targetItem.name}`); return { ok: true };
+        } finally { if (isFile) URL.revokeObjectURL(url); }
+      }
       const bytes = isFile ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
       try {
         const clip = await new SplatClipLoader().parseAsync(bytes.slice(0));
         targetItem.clips.push({ name: filename, clip, audio: null });
         playItemClip(targetItem, targetItem.clips.length - 1);
-        APP.ui.toast(`🎞️ Added Viggle animation "${filename}" to ${targetItem.name}`);
-        return { ok: true };
+        APP.ui.toast(`🎞️ Added Viggle animation "${filename}" to ${targetItem.name}`); return { ok: true };
       } catch (engineErr) {
         if (ext === 'glb' || ext === 'gltf') {
           const url = isFile ? URL.createObjectURL(source) : source;
@@ -1953,12 +1778,13 @@
             if (!gltf.animations?.length) throw new Error('No animation clips found.');
             if (!targetItem.ik && !targetItem.isAICharacter) setItemClassification(targetItem, 'character');
             for (const sc of gltf.animations) {
-              const clip = APP.ik.retargetGltfClip(targetItem, gltf.scene, sc, canonicalBoneKey);
+              const clip = APP.ik?.retargetMixamoFbx
+                ? APP.ik.retargetMixamoFbx(targetItem, gltf.scene, sc, filename)
+                : APP.ik.retargetGltfClip(targetItem, gltf.scene, sc, canonicalBoneKey);
               targetItem.clips.push({ name: gltf.animations.length > 1 ? `${filename}: ${sc.name}` : filename, clip, audio: null, kind: 'retarget' });
             }
             playItemClip(targetItem, targetItem.clips.length - 1);
-            APP.ui.toast(`🎞️ Retargeted "${filename}" to ${targetItem.name}`);
-            return { ok: true };
+            APP.ui.toast(`🎞️ Retargeted "${filename}" to ${targetItem.name}`); return { ok: true };
           } finally { if (isFile) URL.revokeObjectURL(url); }
         }
         throw engineErr;
@@ -1969,8 +1795,7 @@
       if (!item) { APP.ui.toast('Select a character first.'); return { ok: false }; }
       if (item.type === 'VSPLAT') return await applyViggleAnimation(source, filename, item);
       if (item.type === 'GLB') return await applyMixamoAnimation(source, filename, item);
-      APP.ui.toast('Selected item does not support skeletal/vsplat animations.');
-      return { ok: false };
+      APP.ui.toast('Selected item does not support skeletal/vsplat animations.'); return { ok: false };
     };
     document.getElementById('viggleAnimInput').onchange = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { await applyViggleAnimation(f, f.name, selectedItem); } catch (err) { APP.ui.toast(err.message, 4500); } };
     document.getElementById('mixamoAnimInput').onchange = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { await applyMixamoAnimation(f, f.name, selectedItem); } catch (err) { APP.ui.toast(err.message, 4500); } };
@@ -1984,8 +1809,7 @@
       const ext = filename.split('.').pop().toLowerCase();
       if (ext === 'ply' || ext === 'splat' || ext === 'ksplat' || ext === 'spz') { splat.rotation.x = Math.PI; splat.updateMatrixWorld(true); }
       splat.userData.origMaxSh = splat.maxSh ?? 3;
-      if (splat.recolor) splat.recolor.setScalar(1.0);
-      applyVisualEffectsToSplatMesh(splat);
+      if (splat.recolor) splat.recolor.setScalar(parseFloat(expSlider.value) || 1.0);
       if (renderer.xr.isPresenting) {
         const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth, d = Math.min(p.maxSh, splat.userData.origMaxSh);
         if (splat.maxSh !== d) { splat.maxSh = d; splat.updateGenerator(); }
@@ -1995,10 +1819,7 @@
     async function loadVSplat(source) {
       const bytes = source instanceof File ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
       const ch = await new VSplatLoader().parseAsync(bytes);
-      ch.traverse((n) => {
-        n.userData.isVsplat = true;
-        n.frustumCulled = false; // Prevent edge-of-frame popping when rotating head
-      });
+      ch.traverse((n) => { n.userData.isVsplat = true; n.frustumCulled = false; });
       ch.frustumCulled = false;
       return ch;
     }
@@ -2022,14 +1843,13 @@
     }
     function findSpawnSpotNearUser(offsetIdx = 0, baseDist = 1.45) {
       APP.updateHeadPose();
-      const fwdFlat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z);
-      if (fwdFlat.lengthSq() < 0.001) fwdFlat.set(0, 0, -1);
-      fwdFlat.normalize();
-      const rightFlat = new THREE.Vector3().crossVectors(fwdFlat, new THREE.Vector3(0, 1, 0)).normalize();
-      const sideOffsets = [0, 0.75, -0.75, 1.4, -1.4, 0.4, -0.4];
-      const depthOffsets = [0, 0.25, 0.25, 0.5, 0.5, 0.9, 0.9];
+      _spawnFwdTmp.set(APP.headFwd.x, 0, APP.headFwd.z);
+      if (_spawnFwdTmp.lengthSq() < 0.001) _spawnFwdTmp.set(0, 0, -1);
+      _spawnFwdTmp.normalize();
+      _spawnRightTmp.crossVectors(_spawnFwdTmp, _worldUp).normalize();
+      const sideOffsets = [0, 0.75, -0.75, 1.4, -1.4, 0.4, -0.4], depthOffsets = [0, 0.25, 0.25, 0.5, 0.5, 0.9, 0.9];
       const idx = offsetIdx % sideOffsets.length;
-      const pos = APP.headPos.clone().addScaledVector(fwdFlat, baseDist + depthOffsets[idx]).addScaledVector(rightFlat, sideOffsets[idx]);
+      const pos = APP.headPos.clone().addScaledVector(_spawnFwdTmp, baseDist + depthOffsets[idx]).addScaledVector(_spawnRightTmp, sideOffsets[idx]);
       pos.y = getFloorYAt(pos.x, pos.z);
       return pos;
     }
@@ -2042,9 +1862,12 @@
         selectItem(targetChar); await bindAudioSourceToItem(source, filename, targetChar); return { ok: true };
       }
       if (ext === 'fbx' && (source instanceof File || typeof source === 'string')) {
-        const targetGLB = (selectedItem?.type === 'GLB' ? selectedItem : null) || [...sceneItems].reverse().find(x => x.type === 'GLB');
-        if (!targetGLB) throw new Error('Load a GLB character first, then load Mixamo FBX.');
-        await applyMixamoAnimation(source, filename, targetGLB); return { ok: true };
+        const targetChar = (selectedItem && (selectedItem.type === 'GLB' || selectedItem.type === 'VSPLAT') ? selectedItem : null)
+          || [...sceneItems].reverse().find(x => x.type === 'VSPLAT' || x.type === 'GLB');
+        if (!targetChar) throw new Error('Load a VSPLAT or GLB character first, then load Mixamo FBX.');
+        if (targetChar.type === 'VSPLAT') await applyViggleAnimation(source, filename, targetChar);
+        else await applyMixamoAnimation(source, filename, targetChar);
+        return { ok: true };
       }
 
       const isFile = source instanceof File;
@@ -2113,7 +1936,9 @@
         } else if (classification === 'scene') {
           const rawSz = computeRawBounds(rawObj, true).getSize(new THREE.Vector3());
           const span = Math.max(rawSz.x, rawSz.z);
-          if (span > 0 && span < 3.0) targetH = rawSz.y * (6.5 / span);
+          if (span > 0 && span < 3.0) targetH = rawSz.y * (3.25 / span);
+          else if (rawSz.y > 1e-4) targetH = rawSz.y * 0.5;
+          else rawObj.scale.multiplyScalar(0.5);
         }
       }
 
@@ -2124,8 +1949,7 @@
         else if (classification === 'character') n.renderOrder = 10;
       });
 
-      const finalBox = computeRawBounds(finalObj, false);
-      const finalSz = finalBox.getSize(new THREE.Vector3());
+      const finalBox = computeRawBounds(finalObj, false), finalSz = finalBox.getSize(new THREE.Vector3());
       const modelHorizRadius = Math.max(0.25, Math.hypot(finalSz.x, finalSz.z) * 0.5);
 
       const { splats, tris } = countStats(finalObj);
@@ -2140,8 +1964,7 @@
 
       if (classification === 'character') {
         const charCount = sceneItems.filter(x => x.classification === 'character').length - 1;
-        const spawnSpot = opts.position || findSpawnSpotNearUser(charCount, Math.max(1.35, modelHorizRadius + 0.85));
-        finalObj.position.copy(spawnSpot);
+        finalObj.position.copy(opts.position || findSpawnSpotNearUser(charCount, Math.max(1.35, modelHorizRadius + 0.85)));
         clampAndMoveItem(item, finalObj.position, true);
         APP.updateHeadPose();
         finalObj.lookAt(APP.headPos.x, finalObj.position.y, APP.headPos.z);
@@ -2154,22 +1977,22 @@
         if (opts.position) finalObj.position.copy(opts.position);
         else {
           APP.updateHeadPose();
-          const fwdFlat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z);
-          if (fwdFlat.lengthSq() < 0.001) fwdFlat.set(0, 0, -1);
-          fwdFlat.normalize();
-          finalObj.position.set(APP.headPos.x + fwdFlat.x * Math.min(2.0, modelHorizRadius * 0.25), 0, APP.headPos.z + fwdFlat.z * Math.min(2.0, modelHorizRadius * 0.25));
+          _spawnFwdTmp.set(APP.headFwd.x, 0, APP.headFwd.z);
+          if (_spawnFwdTmp.lengthSq() < 0.001) _spawnFwdTmp.set(0, 0, -1);
+          _spawnFwdTmp.normalize();
+          finalObj.position.set(APP.headPos.x + _spawnFwdTmp.x * Math.min(1.4, modelHorizRadius * 0.22), 0, APP.headPos.z + _spawnFwdTmp.z * Math.min(1.4, modelHorizRadius * 0.22));
         }
         rebuildSceneCollision(); reClampAllCharacters();
       }
 
       item.entity = APP.registerEntity(finalObj, {
         name: filename.replace(/\.[^.]+$/, ''), category: classification, classification, sceneItem: item,
-        grabbable: classification === 'object',
-        holdable: false,
+        grabbable: classification === 'object', holdable: false,
         physics: classification === 'object' ? { enabled: true, gravity: opts.gravity !== false, mass: 1.4 } : { enabled: false, gravity: false }
       });
 
       if (item.type === 'GLB' && item.clips.length > 0) playItemClip(item, 0);
+      if (opts.activateAsRobot && classification === 'character') assignAIBrainToItem(item);
       if (renderer.xr.isPresenting) applyPerfTier(perfTier, true); else applyDesktopSettings(true);
       updateInfoBadge(); selectItem(item);
       if (!renderer.xr.isPresenting && (sceneItems.length === 1 || !isAdding)) frameObject(contentRoot);
@@ -2179,8 +2002,7 @@
 
     async function handleFiles(fileList, forceAppend = false) {
       const files = Array.from(fileList || []); if (!files.length) return;
-      const shouldAppend = forceAppend || appendMode;
-      const onlyAux = files.every(f => /\.(fbx|mp3|wav|ogg|m4a)$/i.test(f.name));
+      const shouldAppend = forceAppend || appendMode, onlyAux = files.every(f => /\.(fbx|mp3|wav|ogg|m4a)$/i.test(f.name));
       if (!shouldAppend && !onlyAux) clearScene();
       for (const f of files) {
         APP.ui.setStatus(`Loading ${f.name}...`, 'busy');
@@ -2201,10 +2023,7 @@
       try { await loadSingleSource(u, fn, appendMode && sceneItems.length > 0); } catch (e) { APP.ui.toast(e.message, 4500); }
     };
     document.getElementById('appendBtn').onclick = (e) => { appendMode = !appendMode; e.target.textContent = `Append: ${appendMode ? 'ON' : 'OFF'}`; e.target.classList.toggle('active', appendMode); };
-    document.getElementById('collisionBtn').onclick = (e) => {
-      collisionsEnabled = !collisionsEnabled; e.target.textContent = `Floor Snap: ${collisionsEnabled ? 'ON' : 'OFF'}`;
-      e.target.classList.toggle('active', collisionsEnabled); if (collisionsEnabled) reClampAllCharacters();
-    };
+    document.getElementById('collisionBtn').onclick = (e) => { collisionsEnabled = !collisionsEnabled; e.target.textContent = `Floor Snap: ${collisionsEnabled ? 'ON' : 'OFF'}`; e.target.classList.toggle('active', collisionsEnabled); if (collisionsEnabled) reClampAllCharacters(); };
     document.getElementById('flipBtn').onclick = () => {
       const target = selectedItem || sceneItems.find(it => it.classification === 'scene') || sceneItems[0]; if (!target) return;
       target.object.rotation.x = Math.abs(target.object.rotation.x) < 0.01 ? Math.PI : 0; target.object.updateMatrixWorld(true);
@@ -2214,11 +2033,10 @@
     };
     document.getElementById('frameBtn').onclick = () => frameObject(contentRoot);
     document.getElementById('clearBtn').onclick = clearScene;
-    document.getElementById('centerObjBtn').onclick = () => { if (selectedItem) { selectedItem.object.position.copy(findSpawnSpotNearUser(0, 1.3)); syncInspectorInputs(); } };
+    document.getElementById('centerObjBtn').onclick = () => { if (selectedItem) { selectedItem.object.position.copy(findSpawnSpotNearUser(0, 1.3)); if (selectedItem.isAICharacter) APP.ik?.syncRobotTransformFromRoot?.(selectedItem); syncInspectorInputs(); } };
     document.getElementById('focusObjBtn').onclick = () => { if (selectedItem) frameObject(selectedItem.object); };
     dprSelect.onchange = applyDPR;
 
-    // Drag & drop
     const dropzone = document.getElementById('dropzone'); let dragDepth = 0;
     window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; dropzone.classList.add('dragging'); });
     window.addEventListener('dragover', (e) => e.preventDefault());
@@ -2226,16 +2044,12 @@
     window.addEventListener('drop', (e) => { e.preventDefault(); dragDepth = 0; dropzone.classList.remove('dragging'); if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files, false); });
 
     APP.modes = {
-      getEditMode: () => editMode, setEditMode,
-      getIKMode: () => !!(APP.ik?.areHandlesVisible?.()), setIKMode,
-      getAnimMode: () => animMode, setAnimMode,
-      getTimeScope: () => timeScope, setTimeScope: (s) => { timeScope = s === 'all' ? 'all' : 'selected'; syncSpeedUI(); },
+      getEditMode: () => editMode, setEditMode, getIKMode: () => !!(APP.ik?.areHandlesVisible?.()), setIKMode,
+      getAnimMode: () => animMode, setAnimMode, getTimeScope: () => timeScope, setTimeScope: (s) => { timeScope = s === 'all' ? 'all' : 'selected'; syncSpeedUI(); },
       getActiveTimeScale: () => (timeScope === 'all' ? globalTimeScale : (selectedItem ? getEffectiveTimeScale(selectedItem) : 1.0)),
-      setTimeScale, isCollisionsEnabled: () => collisionsEnabled,
-      setCollisionsEnabled: (v) => { collisionsEnabled = !!v; if (collisionsEnabled) reClampAllCharacters(); },
-      getSceneItems: () => sceneItems, getSelectedItem: () => selectedItem, selectItem,
-      setItemClassification, assignAIBrainToItem, clampAndMoveItem, getItemWorldBox,
-      getSceneBounds: () => sceneBounds, syncInspectorInputs,
+      setTimeScale, isCollisionsEnabled: () => collisionsEnabled, setCollisionsEnabled: (v) => { collisionsEnabled = !!v; if (collisionsEnabled) reClampAllCharacters(); },
+      getSceneItems: () => sceneItems, getSelectedItem: () => selectedItem, selectItem, setItemClassification, assignAIBrainToItem, clampAndMoveItem, getItemWorldBox,
+      getSceneBounds: () => sceneBounds, syncInspectorInputs, stopVSplatNativePlayback,
       cycleSelectedItem: (dir = 1) => { if (!sceneItems.length) return; const i = Math.max(0, sceneItems.indexOf(selectedItem)); selectItem(sceneItems[(i + dir + sceneItems.length) % sceneItems.length]); },
       cycleSelectedClass: () => { if (!selectedItem) return; const ord = ['character', 'object', 'scene']; setItemClassification(selectedItem, ord[(ord.indexOf(selectedItem.classification) + 1) % ord.length]); }
     };
@@ -2257,11 +2071,11 @@
 
     APP.getSpawnPosition = function (dist = 1.2, groundY = true, modelRadius = 0) {
       APP.updateHeadPose();
-      const fwdFlat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z);
-      if (fwdFlat.lengthSq() < 0.001) fwdFlat.set(0, 0, -1);
-      fwdFlat.normalize();
+      _spawnFwdTmp.set(APP.headFwd.x, 0, APP.headFwd.z);
+      if (_spawnFwdTmp.lengthSq() < 0.001) _spawnFwdTmp.set(0, 0, -1);
+      _spawnFwdTmp.normalize();
       const safeDist = Math.max(0.75, dist, modelRadius + 0.65);
-      const pos = APP.headPos.clone().addScaledVector(fwdFlat, safeDist);
+      const pos = APP.headPos.clone().addScaledVector(_spawnFwdTmp, safeDist);
       const fy = getFloorYAt(pos.x, pos.z);
       pos.y = groundY ? fy : Math.max(fy + 0.18, APP.headPos.y - 0.16);
       return pos;
@@ -2270,14 +2084,12 @@
     function inferRealWorldModelHeight(name) {
       const low = String(name || '').toLowerCase().replace(/[_-]+/g, ' ');
       const sizes = [
-        [/\b(tree|oak|pine|palm)\b/, 3.8],
-        [/\b(house|building|cabin|tower)\b/, 4.2],
-        [/\bgiraffe\b/, 4.5], [/\belephant\b/, 3.0], [/\b(truck|bus|van)\b/, 2.7], [/\b(plane|airplane|jet)\b/, 2.5], [/\btractor\b/, 2.4],
-        [/\bdoor\b/, 2.05], [/\bcamel\b/, 1.85], [/\b(human|person|man|woman|boy|girl|soldier|knight|robot|avatar|character|xbot|ybot)\b/, 1.72],
-        [/\bhorse\b/, 1.65], [/\bcar\b/, 1.5], [/\b(cow|deer|lion|tiger|bear|gorilla)\b/, 1.25], [/\bbike\b|\b(bicycle|motorcycle)\b/, 1.1],
-        [/\b(chair|sofa|couch|armchair|desk)\b/, 0.88], [/\b(table|bench)\b/, 0.75], [/\b(axe|sword|hammer|bat)\b/, 0.7],
-        [/\b(dog|wolf|fox|sheep|goat|pig)\b/, 0.55], [/\b(tv|television|monitor)\b/, 0.55], [/\bshark\b|\bdolphin\b/, 0.6],
-        [/\b(cat|rabbit|duck|chicken|penguin)\b/, 0.30], [/\bbottle\b|\bvase\b/, 0.25], [/\b(ball|soccer|basketball|football|globe)\b/, 0.23],
+        [/\b(tree|oak|pine|palm)\b/, 3.8], [/\b(house|building|cabin|tower)\b/, 4.2], [/\bgiraffe\b/, 4.5], [/\belephant\b/, 3.0],
+        [/\b(truck|bus|van)\b/, 2.7], [/\b(plane|airplane|jet)\b/, 2.5], [/\btractor\b/, 2.4], [/\bdoor\b/, 2.05], [/\bcamel\b/, 1.85],
+        [/\b(human|person|man|woman|boy|girl|soldier|knight|robot|avatar|character|xbot|ybot)\b/, 1.72], [/\bhorse\b/, 1.65], [/\bcar\b/, 1.5],
+        [/\b(cow|deer|lion|tiger|bear|gorilla)\b/, 1.25], [/\bbike\b|\b(bicycle|motorcycle)\b/, 1.1], [/\b(chair|sofa|couch|armchair|desk)\b/, 0.88],
+        [/\b(table|bench)\b/, 0.75], [/\b(axe|sword|hammer|bat)\b/, 0.7], [/\b(dog|wolf|fox|sheep|goat|pig)\b/, 0.55], [/\b(tv|television|monitor)\b/, 0.55],
+        [/\bshark\b|\bdolphin\b/, 0.6], [/\b(cat|rabbit|duck|chicken|penguin)\b/, 0.30], [/\bbottle\b|\bvase\b/, 0.25], [/\b(ball|soccer|basketball|football|globe)\b/, 0.23],
         [/\b(clock|crown|chess king|helmet|book)\b/, 0.22], [/\b(gun|pistol|knife|shoe|spoon|phone|mouse)\b/, 0.18], [/\b(cup|mug|teapot|apple|orange|banana)\b/, 0.12]
       ];
       return sizes.find(([p]) => p.test(low))?.[1] ?? null;
@@ -2286,7 +2098,7 @@
     APP.createProcedural = function (codeString, opts = {}) {
       const group = new THREE.Group(), V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
       try {
-               const cleanCode = String(codeString || '').trim().replace(/^```(?:javascript|js)?/i, '').replace(/```$/i, '').trim();
+        const cleanCode = String(codeString || '').trim().replace(/^```(?:javascript|js)?/i, '').replace(/```$/i, '').trim();
         const ret = (new Function('APP', 'group', 'THREE', 'V3', cleanCode))(APP, group, THREE, V3);
         if (ret && ret.isObject3D && ret !== group) group.add(ret);
         let meshCount = 0; group.traverse(c => { if ((c.isMesh || c.isLine || c.isPoints || c.isSprite) && c.geometry?.attributes?.position?.count > 0) meshCount++; });
@@ -2336,10 +2148,10 @@
 
     APP.anchorUI = function (obj, opts = {}) {
       const dist = opts.distance ?? 0.7, drop = opts.drop ?? -0.24, side = opts.side ?? 0; APP.updateHeadPose();
-      const flat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z); if (flat.lengthSq() < 1e-4) flat.set(0, 0, -1); flat.normalize();
-      const right = new THREE.Vector3().crossVectors(flat, new THREE.Vector3(0, 1, 0)).normalize();
-      obj.position.copy(APP.headPos).addScaledVector(flat, dist).addScaledVector(right, side); obj.position.y = APP.headPos.y + drop;
-      obj.lookAt(APP.headPos.x, obj.position.y, APP.headPos.z); obj.userData._anchorYaw = Math.atan2(-flat.x, -flat.z); return obj;
+      _spawnFwdTmp.set(APP.headFwd.x, 0, APP.headFwd.z); if (_spawnFwdTmp.lengthSq() < 1e-4) _spawnFwdTmp.set(0, 0, -1); _spawnFwdTmp.normalize();
+      _spawnRightTmp.crossVectors(_spawnFwdTmp, _worldUp).normalize();
+      obj.position.copy(APP.headPos).addScaledVector(_spawnFwdTmp, dist).addScaledVector(_spawnRightTmp, side); obj.position.y = APP.headPos.y + drop;
+      obj.lookAt(APP.headPos.x, obj.position.y, APP.headPos.z); obj.userData._anchorYaw = Math.atan2(-_spawnFwdTmp.x, -_spawnFwdTmp.z); return obj;
     };
     APP.followUI = function (obj, opts = {}) {
       const maxYaw = (opts.maxYawDeg ?? 40) * Math.PI / 180; let pending = true;
@@ -2352,6 +2164,8 @@
       });
       return () => { o1(); o2(); o3(); };
     };
+
+
 
     // Training Memory Engine
     const TRAIN_MEM_LS_KEY = 'wxrmr_training_memory_dev_v1';
@@ -2422,10 +2236,8 @@
       };
     }
 
-    // Repo & GitHub Assets Scanning (GLB, Splats, Images, Videos, Animations, Audios)
     const ASSET_EXT_GLB = /\.(glb|gltf)$/i, ASSET_EXT_IMG = /\.(png|jpe?g|webp)$/i, ASSET_EXT_VID = /\.(mp4|webm)$/i, ASSET_EXT_SPLAT = /\.(vsplat|spz|ply|splat|ksplat|sog|rad)$/i;
     const ASSET_EXT_ANIM = /\.(fbx|glb|gltf)$/i, ASSET_EXT_AUDIO = /\.(mp3|wav|ogg|m4a)$/i;
-
     function registerAssetRecord(name, url, ext, relPath = '') {
       const cleanName = name.replace(/\.[^.]+$/, '').toLowerCase().trim(), key = relPath ? relPath.toLowerCase() : cleanName;
       const rec = { name, cleanName, relPath: relPath || name, url, ext: ext.toLowerCase() };
@@ -2434,9 +2246,7 @@
       else if (ASSET_EXT_VID.test(name)) APP.importedVideos.set(key, rec);
       else if (ASSET_EXT_SPLAT.test(name)) APP.importedSplats.set(key, rec);
       if (ASSET_EXT_AUDIO.test(name)) APP.importedAudios.set(key, rec);
-      if (ASSET_EXT_ANIM.test(name) && (/fbx$/i.test(name) || /anim|motion|dance|walk|idle|mixamo|viggle/i.test(relPath || name))) {
-        APP.importedAnims.set(key, rec);
-      }
+      if (ASSET_EXT_ANIM.test(name) && (/fbx$/i.test(name) || /anim|motion|dance|walk|idle|mixamo|viggle/i.test(relPath || name))) APP.importedAnims.set(key, rec);
     }
     function clearNonLocalAssets(map) { for (const [k, rec] of map.entries()) if (!String(rec?.url || '').startsWith('blob:')) map.delete(k); }
 
@@ -2473,14 +2283,8 @@
         else if (ASSET_EXT_IMG.test(rawInput)) imgRec = { name: fn, cleanName: key, url: rawInput };
         else if (ASSET_EXT_VID.test(rawInput)) vidRec = { name: fn, cleanName: key, url: rawInput };
       }
-      if (splatRec) {
-        const isChar = splatRec.name.toLowerCase().endsWith('.vsplat') || /character/i.test(splatRec.relPath || '');
-        return await loadSingleSource(splatRec.url, splatRec.name, true, Object.assign({ classification: isChar ? 'character' : 'scene' }, opts));
-      }
-      if (glbRec) {
-        const isChar = /character/i.test(glbRec.relPath || '');
-        return await loadSingleSource(glbRec.url, glbRec.name, true, Object.assign(isChar ? { classification: 'character' } : {}, opts));
-      }
+      if (splatRec) { const isChar = splatRec.name.toLowerCase().endsWith('.vsplat') || /character/i.test(splatRec.relPath || ''); return await loadSingleSource(splatRec.url, splatRec.name, true, Object.assign({ classification: isChar ? 'character' : 'scene' }, opts)); }
+      if (glbRec) { const isChar = /character/i.test(glbRec.relPath || ''); return await loadSingleSource(glbRec.url, glbRec.name, true, Object.assign(isChar ? { classification: 'character' } : {}, opts)); }
       if (imgRec) {
         try {
           const tex = await (new THREE.TextureLoader()).loadAsync(imgRec.url); tex.colorSpace = THREE.SRGBColorSpace;
@@ -2503,7 +2307,6 @@
     };
     APP.spawnAssetByName = APP.spawnAsset;
 
-    // GitHub Scenes & Characters Modal
     const ghModal = document.getElementById('ghModal'), ghRepoInput = document.getElementById('ghRepoInput'), ghStatusEl = document.getElementById('ghStatus'), ghListEl = document.getElementById('ghList');
     const GH_ASSET_EXT = new Set(['spz', 'ply', 'splat', 'ksplat', 'sog', 'rad', 'glb', 'gltf', 'vsplat', 'fbx', 'mp3', 'wav', 'ogg', 'm4a']);
     function parseGitHubRepo(raw) {
@@ -2515,41 +2318,30 @@
     }
     async function fetchGHAssetsModal(owner, repo, branch) {
       const headers = APP.repo.pat ? { Authorization: `Bearer ${APP.repo.pat}`, Accept: 'application/vnd.github+json' } : { Accept: 'application/vnd.github+json' };
-      const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1&t=${Date.now()}`;
-      const res = await fetch(url, { headers });
+      const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1&t=${Date.now()}`, { headers });
       if (!res.ok) throw new Error(`GitHub ${res.status}`);
-      const data = await res.json();
-      const out = [];
+      const data = await res.json(), out = [];
       for (const it of (data.tree || [])) {
         if (it.type !== 'blob') continue;
         const name = it.path.split('/').pop(), ext = name.split('.').pop().toLowerCase();
         if (!GH_ASSET_EXT.has(ext)) continue;
-        const parts = it.path.split('/');
-        const folder = parts.length > 1 ? parts.slice(0, -1).join('/') : '/';
-        const kind = (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') ? 'audio'
-          : (ext === 'fbx' ? 'anim'
-          : (/character/i.test(folder) || ext === 'vsplat' ? 'character' : (/object|prop/i.test(folder) ? 'object' : 'scene')));
+        const parts = it.path.split('/'), folder = parts.length > 1 ? parts.slice(0, -1).join('/') : '/';
+        const kind = (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') ? 'audio' : (ext === 'fbx' ? 'anim' : (/character/i.test(folder) || ext === 'vsplat' ? 'character' : (/object|prop/i.test(folder) ? 'object' : 'scene')));
         out.push({ name, path: it.path, folder, url: `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${it.path.split('/').map(encodeURIComponent).join('/')}`, kind });
       }
       return out;
     }
-    document.getElementById('ghAssetsBtn').onclick = () => {
-      ghModal.classList.add('open');
-      if (!ghRepoInput.value && APP.repo.owner && APP.repo.name) ghRepoInput.value = `${APP.repo.owner}/${APP.repo.name}`;
-    };
+    document.getElementById('ghAssetsBtn').onclick = () => { ghModal.classList.add('open'); if (!ghRepoInput.value && APP.repo.owner && APP.repo.name) ghRepoInput.value = `${APP.repo.owner}/${APP.repo.name}`; };
     document.getElementById('ghCloseBtn').onclick = () => ghModal.classList.remove('open');
     document.getElementById('ghFetchBtn').onclick = async () => {
       const p = parseGitHubRepo(ghRepoInput.value); if (!p) { ghStatusEl.textContent = 'Enter owner/repo or GitHub URL.'; return; }
       ghStatusEl.textContent = `Fetching ${p.owner}/${p.repo}...`; ghListEl.innerHTML = '';
       try {
-        const assets = await fetchGHAssetsModal(p.owner, p.repo, p.branch);
-        const folders = new Map();
+        const assets = await fetchGHAssetsModal(p.owner, p.repo, p.branch), folders = new Map();
         for (const a of assets) { if (!folders.has(a.folder)) folders.set(a.folder, []); folders.get(a.folder).push(a); }
         ghStatusEl.textContent = `${assets.length} asset(s) in ${folders.size} folder(s).`;
         for (const [folderName, items] of Array.from(folders.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
-          const hdr = document.createElement('div');
-          hdr.style.cssText = 'font-size:11px;font-weight:800;color:var(--accent);padding:6px 4px 2px;border-bottom:1px solid rgba(255,255,255,0.1);';
-          hdr.textContent = `📁 ${folderName} (${items.length})`;
+          const hdr = document.createElement('div'); hdr.style.cssText = 'font-size:11px;font-weight:800;color:var(--accent);padding:6px 4px 2px;border-bottom:1px solid rgba(255,255,255,0.1);'; hdr.textContent = `📁 ${folderName} (${items.length})`;
           ghListEl.appendChild(hdr);
           for (const a of items) {
             const row = document.createElement('div'); row.className = 'gh-row';
@@ -2562,22 +2354,21 @@
               else if (a.kind === 'anim') await APP.applyAnimationToItem(a.url, a.name, selectedItem);
               else await loadSingleSource(a.url, a.name, true, { classification: a.kind });
             };
-            row.append(nameEl, tagEl, spawnBtn);
-            ghListEl.appendChild(row);
+            row.append(nameEl, tagEl, spawnBtn); ghListEl.appendChild(row);
           }
         }
       } catch (e) { ghStatusEl.textContent = e.message; }
     };
 
     // =========================================================================
-    // 10. WEBXR INPUTS, HAND TRACKING, 3D POKE, & DESKTOP CAMERA/GRAB
+    // 10. WEBXR INPUTS, LASER TOGGLE + POINT RETICLE, HAND TRACKING & 3D POKE
     // =========================================================================
     const isObjVisible = (o) => { let c = o; while (c) { if (c.visible === false) return false; c = c.parent; } return true; };
     function createHandSlot(id, isCtrl = false, isHand = false) {
-      const beamGeo = new THREE.CylinderGeometry(0.0014, 0.0034, 1, 8, 1, true); beamGeo.translate(0, 0.5, 0); beamGeo.rotateX(-Math.PI / 2);
-      const rayLine = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0x00f0b4, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const beamGeo = new THREE.CylinderGeometry(0.0012, 0.0028, 1, 8, 1, true); beamGeo.translate(0, 0.5, 0); beamGeo.rotateX(-Math.PI / 2);
+      const rayLine = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0x00f0b4, transparent: true, opacity: 0.78, depthWrite: false }));
       rayLine.visible = false; rayLine.frustumCulled = false; rayLine.renderOrder = 998; rayLine.userData.skipRealism = true; scene.add(rayLine);
-      const hitDot = new THREE.Mesh(new THREE.SphereGeometry(0.010, 12, 12), new THREE.MeshBasicMaterial({ color: 0x7ef7d4, transparent: true, opacity: 0.96, depthTest: false }));
+      const hitDot = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 12), new THREE.MeshBasicMaterial({ color: 0x7ef7d4, transparent: true, opacity: 0.96, depthTest: false }));
       hitDot.visible = false; hitDot.frustumCulled = false; hitDot.renderOrder = 999; hitDot.userData.skipRealism = true; scene.add(hitDot);
       return {
         id, active: false, isController: isCtrl, isHand, pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), vel: new THREE.Vector3(), hasPrevPos: false,
@@ -2602,25 +2393,21 @@
       let handedness = idx === 0 ? 'left' : 'right';
       ctrl.addEventListener('connected', (e) => {
         handedness = (e.data.handedness && e.data.handedness !== 'none') ? e.data.handedness : handedness;
-        ctrl.userData.xrSource = e.data;
-        ctrl.userData.handedness = handedness;
+        ctrl.userData.xrSource = e.data; ctrl.userData.handedness = handedness;
         const slot = APP.hands[handedness] || APP.hands.right;
         slot.xrController = ctrl; slot.xrHand = hand;
         slot.isController = !e.data.hand; slot.isHand = !!e.data.hand;
-        if (e.data.gamepad) slot.gamepad = e.data.gamepad;
-        else if (e.data.hand) slot.gamepad = null;
+        if (e.data.gamepad) slot.gamepad = e.data.gamepad; else if (e.data.hand) slot.gamepad = null;
         slot.active = true; slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
       });
       ctrl.addEventListener('disconnected', () => {
-        isSelectDown[idx] = false; isSqueezeDown[idx] = false;
-        ctrl.userData.xrSource = null;
+        isSelectDown[idx] = false; isSqueezeDown[idx] = false; ctrl.userData.xrSource = null;
         const slot = APP.hands[handedness];
         const otherOwns = xrControllers.some((o) => o.ctrl !== ctrl && o.ctrl.userData.xrSource && o.ctrl.userData.handedness === handedness);
         if (slot && slot.xrController === ctrl && !otherOwns) {
           if (slot.heldEntity) releaseFromSlot(slot);
           slot.active = false; slot.isHand = false; slot.isController = false;
-          slot.trigger = false; slot.pinching = false; slot.gripping = false;
-          slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
+          slot.trigger = false; slot.pinching = false; slot.gripping = false; slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
           slot.rayLine.visible = false; slot.hitDot.visible = false;
         }
       });
@@ -2640,33 +2427,28 @@
       d.pos.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, grabDistance);
       d.dir.copy(raycaster.ray.direction); d.quat.copy(camera.quaternion);
     }
+    const _pokeTargetsList = [];
     function tryPoke3D(origin, dir, slot = null) {
       if (!APP.pokeTargets.size) return false;
-      const targets = [];
-      for (const t of APP.pokeTargets) if (isObjVisible(t)) targets.push(t);
-      if (!targets.length) return false;
-      raycaster.set(origin, dir); const hits = raycaster.intersectObjects(targets, true);
+      _pokeTargetsList.length = 0;
+      for (const t of APP.pokeTargets) if (isObjVisible(t)) _pokeTargetsList.push(t);
+      if (!_pokeTargetsList.length) return false;
+      raycaster.set(origin, dir); const hits = raycaster.intersectObjects(_pokeTargetsList, true);
       if (hits.length && hits[0].distance < 5.0) { let cur = hits[0].object; while (cur) { if (typeof cur.userData?.onPoke === 'function') { cur.userData.onPoke(hits[0], slot); return true; } cur = cur.parent; } }
       return false;
     }
 
+    const _grabTmpPos = new THREE.Vector3(), _grabInvQ = new THREE.Quaternion();
     function grabWithSlot(slot, entity) {
       if (!entity || !entity.grabbable || entity._drawingInProgress || entity._drawingLocked) return;
       if (entity.heldByBot || (typeof entity.heldBy === 'string' && entity.heldBy.startsWith('robot'))) APP.ik?.releaseHeldEntity?.(entity);
       else if (entity.heldBy && typeof entity.heldBy === 'object' && entity.heldBy !== slot) releaseFromSlot(entity.heldBy);
       slot.heldEntity = entity; entity.isHeld = true; entity.grabbedByHand = true; entity.heldByBot = false; entity.heldBy = slot; entity.attachedHandKey = slot.id;
       if (entity.physics) { entity.physics.sleeping = false; entity.physics.grounded = false; }
-      if (entity.snapToHand) {
-        slot.heldOffsetPos.copy(entity.holdOffsetPos);
-        slot.heldOffsetQuat.copy(entity.holdOffsetQuat);
-      } else {
-        const invQ = slot.quat.clone().invert();
-        slot.heldOffsetPos.copy(entity.group.position).sub(slot.pos).applyQuaternion(invQ);
-        slot.heldOffsetQuat.copy(invQ).multiply(entity.group.quaternion);
-      }
+      if (entity.snapToHand) { slot.heldOffsetPos.copy(entity.holdOffsetPos); slot.heldOffsetQuat.copy(entity.holdOffsetQuat); }
+      else { _grabInvQ.copy(slot.quat).invert(); slot.heldOffsetPos.copy(entity.group.position).sub(slot.pos).applyQuaternion(_grabInvQ); slot.heldOffsetQuat.copy(_grabInvQ).multiply(entity.group.quaternion); }
       entity.onGrab?.(slot);
     }
-
     function releaseFromSlot(slot) {
       if (!slot || typeof slot !== 'object' || !slot.heldEntity) return;
       const ent = slot.heldEntity; slot.heldEntity = null;
@@ -2676,12 +2458,7 @@
         ent.physics.enabled = ent.meta?.defaultPhysicsEnabled !== undefined ? ent.meta.defaultPhysicsEnabled : ent.physics.enabled;
         ent.physics.gravity = ent.meta?.isStatic ? false : (ent.meta?.defaultGravity !== undefined ? ent.meta.defaultGravity : true);
         if (ent.physics.vel && slot.vel) { ent.physics.vel.copy(slot.vel); if (ent.physics.vel.lengthSq() > 100) ent.physics.vel.setLength(10); }
-        if (ent.physics.body) {
-          ent.physics.body.collisionResponse = true;
-          ent.physics.body.collisionFilterMask = -1;
-          ent.physics.body.gravityScale = ent.physics.gravity ? 1 : 0;
-          ent.physics.body.wakeUp?.();
-        }
+        if (ent.physics.body) { ent.physics.body.collisionResponse = true; ent.physics.body.collisionFilterMask = -1; ent.physics.body.gravityScale = ent.physics.gravity ? 1 : 0; ent.physics.body.wakeUp?.(); }
       }
       ent.onRelease?.(slot);
     }
@@ -2694,18 +2471,20 @@
       slot.active = true; if (slot.id === 'dhand') { grabDistance = 0.58; if (entity.isPen) APP.desktopDrawActive = true; }
       grabWithSlot(slot, entity); return slot;
     };
+    const _grabMeshesTmp = [];
     function tryGrabEntity(slot) {
       if (APP._drawingHands?.has(slot.id)) return false;
       let best = null, bestD = 0.28;
-      const tmpP = new THREE.Vector3();
-      for (const ent of APP.entities) {
+      for (let i = 0; i < APP.entities.length; i++) {
+        const ent = APP.entities[i];
         if (!ent.grabbable || ent._drawingInProgress || ent._drawingLocked || ent._noHandCollision) continue;
-        ent.group.getWorldPosition(tmpP); const d = tmpP.distanceTo(slot.pos); if (d < bestD) { bestD = d; best = ent; }
+        ent.group.getWorldPosition(_grabTmpPos); const d = _grabTmpPos.distanceTo(slot.pos); if (d < bestD) { bestD = d; best = ent; }
       }
       if (!best && APP.entities.length) {
         raycaster.set(slot.rayOrigin, slot.rayDir);
-        const meshes = APP.entities.filter(e => e.grabbable && !e._drawingInProgress && !e._drawingLocked && !e._noHandCollision && isObjVisible(e.group)).map(e => e.group);
-        const hits = raycaster.intersectObjects(meshes, true);
+        _grabMeshesTmp.length = 0;
+        for (let i = 0; i < APP.entities.length; i++) { const e = APP.entities[i]; if (e.grabbable && !e._drawingInProgress && !e._drawingLocked && !e._noHandCollision && isObjVisible(e.group)) _grabMeshesTmp.push(e.group); }
+        const hits = _grabMeshesTmp.length ? raycaster.intersectObjects(_grabMeshesTmp, true) : [];
         if (hits.length && hits[0].distance < 5.0) { let cur = hits[0].object; while (cur && !cur.userData.entity) cur = cur.parent; if (cur?.userData?.entity) { best = cur.userData.entity; if (slot.id === 'dhand') grabDistance = Math.max(0.45, Math.min(3.5, hits[0].distance)); } }
       }
       if (best) { grabWithSlot(slot, best); return true; }
@@ -2751,7 +2530,7 @@
     window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
     // =========================================================================
-    // 11. IN-WEBXR 3D STUDIO BROWSER (Assets, Scene Model List, Anims, Audio & Keyboard)
+    // 11. IN-WEBXR 3D STUDIO BROWSER (Assets, Scene List, Anims, Audio & Kbd)
     // =========================================================================
     APP.xrUI = (function () {
       const uiRoot = new THREE.Group(); uiRoot.name = 'NXR_IN_XR_STUDIO_UI'; uiRoot.userData.skipRealism = true; scene.add(uiRoot);
@@ -2773,7 +2552,6 @@
         dragBar.position.set(0, -height * 0.5 - 0.018, 0.005); grp.add(dragBar);
         const cursor = new THREE.Mesh(new THREE.RingGeometry(0.006, 0.011, 20), new THREE.MeshBasicMaterial({ color: 0x7ef7d4, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthTest: false }));
         cursor.visible = false; cursor.renderOrder = 999; grp.add(cursor);
-
         const board = {
           id, grp, screen, dragBar, cursor, width, height, canvasW, canvasH, cv, ctx, tex, zones: [], placed: false, lastAct: 0,
           addZone(zid, x, y, w, h, fn) { board.zones.push({ id: zid, u0: x / canvasW, u1: (x + w) / canvasW, v0: 1 - (y + h) / canvasH, v1: 1 - y / canvasH, fn }); },
@@ -2791,29 +2569,15 @@
       function getFilteredItems() {
         const q = state.searchQuery.trim().toLowerCase();
         if (state.assetsFilter === 'scene_list') {
-          return sceneItems.map((it, idx) => ({
-            kind: 'scene_item',
-            item: it,
-            name: it.name,
-            tag: it.isAICharacter ? '🧠AI' : it.classification.toUpperCase(),
-            sub: `${it === selectedItem ? '✓ SELECTED · ' : ''}${it.type} (${idx + 1})`,
-            selected: it === selectedItem
-          })).filter(a => !q || a.name.toLowerCase().includes(q));
+          return sceneItems.map((it, idx) => ({ kind: 'scene_item', item: it, name: it.name, tag: it.isAICharacter ? '🧠AI' : (it.type === 'VSPLAT' ? 'VSPLAT' : it.classification.toUpperCase()), sub: `${it === selectedItem ? '✓ SELECTED · ' : ''}${it.type} (${idx + 1})`, selected: it === selectedItem })).filter(a => !q || a.name.toLowerCase().includes(q));
         }
         if (state.assetsFilter === 'anim') {
-          const list = [
-            ...Array.from(APP.importedAnims.values()).map(r => ({ ...r, kind: 'anim', tag: r.ext?.toUpperCase() || 'ANIM', sub: r.relPath || 'Apply to Selected' })),
-            ...Array.from(APP.importedGLBs.values()).map(r => ({ ...r, kind: 'anim', tag: 'GLB', sub: r.relPath || 'Apply GLB Anim' }))
-          ];
-          const seen = new Set();
-          return list.filter(a => { const k = a.url || a.name; if (seen.has(k)) return false; seen.add(k); return !q || a.name.toLowerCase().includes(q); });
+          const list = [...Array.from(APP.importedAnims.values()).map(r => ({ ...r, kind: 'anim', tag: r.ext?.toUpperCase() || 'ANIM', sub: r.relPath || 'Apply to Selected' })), ...Array.from(APP.importedGLBs.values()).map(r => ({ ...r, kind: 'anim', tag: 'GLB', sub: r.relPath || 'Apply GLB Anim' }))];
+          const seen = new Set(); return list.filter(a => { const k = a.url || a.name; if (seen.has(k)) return false; seen.add(k); return !q || a.name.toLowerCase().includes(q); });
         }
         if (state.assetsFilter === 'audio') {
-          return Array.from(APP.importedAudios.values())
-            .map(r => ({ ...r, kind: 'audio', tag: r.ext?.toUpperCase() || 'MP3', sub: r.relPath || 'Bind Audio to Selected' }))
-            .filter(a => !q || a.name.toLowerCase().includes(q));
+          return Array.from(APP.importedAudios.values()).map(r => ({ ...r, kind: 'audio', tag: r.ext?.toUpperCase() || 'MP3', sub: r.relPath || 'Bind Audio to Selected' })).filter(a => !q || a.name.toLowerCase().includes(q));
         }
-
         const list = [
           ...Array.from(APP.importedGLBs.values()).map(r => ({ ...r, kind: 'glb', tag: 'GLB', sub: r.relPath || 'Tap to Spawn' })),
           ...Array.from(APP.importedSplats.values()).map(r => ({ ...r, kind: 'splat', tag: r.name.toLowerCase().endsWith('.vsplat') ? 'VSPLAT' : 'SPLAT', sub: r.relPath || 'Tap to Spawn' })),
@@ -2829,16 +2593,12 @@
           const { ctx, canvasW: W, canvasH: H } = b; ctx.clearRect(0, 0, W, H);
           drawRoundRect(ctx, 4, 4, W - 8, H - 8, 20, 'rgba(6,16,28,0.95)', '#00f0b4', 3);
           ctx.fillStyle = '#00f0b4'; ctx.font = 'bold 21px system-ui,sans-serif';
-          const titleTxt = state.assetsFilter === 'scene_list' ? '🎭 Scene List (Select Model)'
-            : (state.assetsFilter === 'anim' ? `🎞️ Anims → ${selectedItem?.name?.slice(0, 12) || 'Select Char'}`
-            : (state.assetsFilter === 'audio' ? `🎵 Audio → ${selectedItem?.name?.slice(0, 12) || 'Select Char'}` : '📦 Assets & Splats'));
+          const titleTxt = state.assetsFilter === 'scene_list' ? '🎭 Scene List (Select / AI Body)' : (state.assetsFilter === 'anim' ? `🎞️ Anims → ${selectedItem?.name?.slice(0, 12) || 'Select Char'}` : (state.assetsFilter === 'audio' ? `🎵 Audio → ${selectedItem?.name?.slice(0, 12) || 'Select Char'}` : '📦 Assets & Splats'));
           drawTxt(ctx, titleTxt, 20, 34, 'left', 240);
-
           const tabs = [['all','All'],['scene_list','Scene List'],['anim','Anims'],['audio','MP3'],['splat','Splat'],['glb','GLB']];
           let tx = 268;
           for (const [tid, tlbl] of tabs) {
-            const act = state.assetsFilter === tid, hov = state.hoveredAssetId === 'tab_' + tid;
-            const tw = tid === 'scene_list' ? 104 : 72;
+            const act = state.assetsFilter === tid, hov = state.hoveredAssetId === 'tab_' + tid, tw = tid === 'scene_list' ? 104 : 72;
             drawRoundRect(ctx, tx, 15, tw, 38, 10, act ? '#065f46' : (hov ? '#0e7490' : '#0f253d'), act ? '#00f0b4' : '#38bdf8', 2);
             ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui,sans-serif'; drawTxt(ctx, tlbl, tx + tw * 0.5, 34);
             b.addZone('tab_' + tid, tx, 15, tw, 38, () => { state.assetsFilter = tid; state.assetsPage = 0; assetsBoard.redraw(); }); tx += tw + 6;
@@ -2877,35 +2637,34 @@
               ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 18px system-ui,sans-serif'; drawTxt(ctx, a.name, ax + cw / 2, ay + 66, 'center', cw - 20);
               ctx.fillStyle = isSel ? '#6ee7b7' : '#94a3b8'; ctx.font = '13px system-ui,sans-serif'; drawTxt(ctx, a.sub || 'Tap', ax + cw / 2, ay + 100, 'center', cw - 20);
               b.addZone(zid, ax, ay, cw, ch, () => {
-                if (a.kind === 'scene_item') {
-                  selectItem(a.item);
-                  APP.ui.toast(`Selected: ${a.name}`, 1600);
-                  assetsBoard.redraw();
-                } else if (a.kind === 'anim') {
-                  APP.applyAnimationToItem(a.url, a.name, selectedItem);
-                } else if (a.kind === 'audio') {
-                  APP.bindAudioToItem(a.url, a.name, selectedItem);
-                } else {
-                  APP.spawnAsset(a.url || a.cleanName);
-                  APP.ui.toast(`Spawning ${a.name}...`, 1800);
-                }
+                if (a.kind === 'scene_item') { selectItem(a.item); APP.ui.toast(`Selected: ${a.name}`, 1600); assetsBoard.redraw(); }
+                else if (a.kind === 'anim') APP.applyAnimationToItem(a.url, a.name, selectedItem);
+                else if (a.kind === 'audio') APP.bindAudioToItem(a.url, a.name, selectedItem);
+                else { APP.spawnAsset(a.url || a.cleanName); APP.ui.toast(`Spawning ${a.name}...`, 1800); }
               });
             });
           }
 
-          drawRoundRect(ctx, 20, 548, 130, 44, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 17px system-ui,sans-serif'; drawTxt(ctx, '< Prev', 85, 570);
-          b.addZone('prev_p', 20, 548, 130, 44, () => { state.assetsPage = (state.assetsPage - 1 + pCount) % pCount; assetsBoard.redraw(); });
-          ctx.fillStyle = '#bae6fd'; ctx.font = 'bold 17px system-ui,sans-serif'; drawTxt(ctx, `${state.assetsPage + 1}/${pCount} (${items.length})`, 245, 570);
-          drawRoundRect(ctx, 340, 548, 130, 44, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 17px system-ui,sans-serif'; drawTxt(ctx, 'Next >', 405, 570);
-          b.addZone('next_p', 340, 548, 130, 44, () => { state.assetsPage = (state.assetsPage + 1) % pCount; assetsBoard.redraw(); });
+          drawRoundRect(ctx, 20, 548, 120, 44, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 17px system-ui,sans-serif'; drawTxt(ctx, '< Prev', 80, 570);
+          b.addZone('prev_p', 20, 548, 120, 44, () => { state.assetsPage = (state.assetsPage - 1 + pCount) % pCount; assetsBoard.redraw(); });
+          ctx.fillStyle = '#bae6fd'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, `${state.assetsPage + 1}/${pCount}`, 190, 570);
+          drawRoundRect(ctx, 236, 548, 120, 44, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 17px system-ui,sans-serif'; drawTxt(ctx, 'Next >', 296, 570);
+          b.addZone('next_p', 236, 548, 120, 44, () => { state.assetsPage = (state.assetsPage + 1) % pCount; assetsBoard.redraw(); });
 
-          drawRoundRect(ctx, 488, 548, 224, 44, 10, '#0c4a6e', '#38bdf8', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '📂 Pick File (Device)', 600, 570);
-          b.addZone('pick_dev', 488, 548, 224, 44, () => {
-            if (state.assetsFilter === 'audio') document.getElementById('animAudioInput')?.click();
-            else if (state.assetsFilter === 'anim') (selectedItem?.type === 'VSPLAT' ? document.getElementById('viggleAnimInput') : document.getElementById('mixamoAnimInput'))?.click();
-            else { nextFilePickAdds = true; document.getElementById('fileInput')?.click(); }
-          });
-
+          if (state.assetsFilter === 'scene_list' && selectedItem?.classification === 'character') {
+            const isAI = !!selectedItem.isAICharacter;
+            drawRoundRect(ctx, 370, 548, 344, 44, 10, isAI ? '#5b21b6' : '#065f46', isAI ? '#c084fc' : '#00f0b4', 2);
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif';
+            drawTxt(ctx, isAI ? '↺ Restore Default Xbot Body' : '🧠 Set as AI Robot Body', 542, 570);
+            b.addZone('toggle_ai_body', 370, 548, 344, 44, () => { assignAIBrainToItem(isAI ? null : selectedItem); assetsBoard.redraw(); });
+          } else {
+            drawRoundRect(ctx, 370, 548, 344, 44, 10, '#0c4a6e', '#38bdf8', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '📂 Pick File (Device)', 542, 570);
+            b.addZone('pick_dev', 370, 548, 344, 44, () => {
+              if (state.assetsFilter === 'audio') document.getElementById('animAudioInput')?.click();
+              else if (state.assetsFilter === 'anim') (selectedItem?.type === 'VSPLAT' ? document.getElementById('viggleAnimInput') : document.getElementById('mixamoAnimInput'))?.click();
+              else { nextFilePickAdds = true; document.getElementById('fileInput')?.click(); }
+            });
+          }
           drawRoundRect(ctx, 728, 548, 212, 44, 10, '#065f46', '#00f0b4', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '⌨️ Command Keys', 834, 570);
           b.addZone('open_cmd_k', 728, 548, 212, 44, () => openKeyboard(true, 'command'));
         }
@@ -2967,9 +2726,9 @@
       }
 
       function placeInFront(board, dist = 0.85, yOffset = -0.10, xOffset = 0, pitchTilt = 0) {
-        APP.updateHeadPose(); const flat = new THREE.Vector3(APP.headFwd.x, 0, APP.headFwd.z); if (flat.lengthSq() < 0.001) flat.set(0, 0, -1); flat.normalize();
-        const right = new THREE.Vector3().crossVectors(flat, UP).normalize();
-        board.grp.position.copy(APP.headPos).addScaledVector(flat, dist).addScaledVector(right, xOffset);
+        APP.updateHeadPose(); _spawnFwdTmp.set(APP.headFwd.x, 0, APP.headFwd.z); if (_spawnFwdTmp.lengthSq() < 0.001) _spawnFwdTmp.set(0, 0, -1); _spawnFwdTmp.normalize();
+        _spawnRightTmp.crossVectors(_spawnFwdTmp, UP).normalize();
+        board.grp.position.copy(APP.headPos).addScaledVector(_spawnFwdTmp, dist).addScaledVector(_spawnRightTmp, xOffset);
         board.grp.position.y = Math.max(0.65, APP.headPos.y + yOffset);
         board.grp.lookAt(APP.headPos.x, board.grp.position.y, APP.headPos.z);
         if (pitchTilt !== 0) board.grp.rotateX(pitchTilt);
@@ -2998,7 +2757,7 @@
       xrRay.far = 4.5;
       function setHover(board, zid) {
         const now = performance.now();
-        if (now - state.lastRedrawMs < 45) return;
+        if (now - state.lastRedrawMs < 60) return;
         if (board === kbdBoard && state.hoveredKeyId !== zid) { state.hoveredKeyId = zid; state.lastRedrawMs = now; kbdBoard.redraw(); }
         else if (board === assetsBoard && state.hoveredAssetId !== zid) { state.hoveredAssetId = zid; state.lastRedrawMs = now; assetsBoard.redraw(); }
       }
@@ -3007,7 +2766,7 @@
         if (state.dragTarget && !state.dragTarget.isDesktop) {
           const dtg = state.dragTarget, slot = APP.hands[dtg.slotId], held = !!(slot && slot.active && (slot.trigger || slot.pinching || slot.gripping));
           if (!held || !dtg.board.grp.visible) state.dragTarget = null;
-          else { tmpDir.copy(slot.rayDir).normalize(); const pt = slot.rayOrigin.clone().addScaledVector(tmpDir, dtg.rayDist); dtg.board.grp.position.lerp(pt.add(dtg.offset), 0.72); dtg.board.grp.lookAt(APP.headPos.x, dtg.board.grp.position.y, APP.headPos.z); if (dtg.board === kbdBoard) dtg.board.grp.rotateX(-0.36); }
+          else { tmpDir.copy(slot.rayDir).normalize(); _dragPtTmp.copy(slot.rayOrigin).addScaledVector(tmpDir, dtg.rayDist).add(dtg.offset); dtg.board.grp.position.lerp(_dragPtTmp, 0.72); dtg.board.grp.lookAt(APP.headPos.x, dtg.board.grp.position.y, APP.headPos.z); if (dtg.board === kbdBoard) dtg.board.grp.rotateX(-0.36); }
         }
         let nextKbdHover = null, nextAssetHover = null;
         for (const hk of ['left', 'right']) {
@@ -3048,10 +2807,9 @@
         if (nextKbdHover !== null) setHover(kbdBoard, nextKbdHover);
         if (nextAssetHover !== null) setHover(assetsBoard, nextAssetHover);
       }
-      const dRay = new THREE.Raycaster();
-      dRay.far = 5.0;
+      const dRay = new THREE.Raycaster(); dRay.far = 5.0;
       function onDesktopPointerDown(origin, dir) { dRay.set(origin, dir); for (const b of boards) { if (!b.grp.visible || !b.dragBar.visible) continue; const h = dRay.intersectObject(b.dragBar, false); if (h.length) { state.dragTarget = { board: b, isDesktop: true, rayDist: h[0].distance, offset: b.grp.position.clone().sub(h[0].point) }; return true; } } return false; }
-      function onDesktopPointerMove(origin, dir) { if (!state.dragTarget?.isDesktop) return; const dtg = state.dragTarget, pt = origin.clone().addScaledVector(dir, dtg.rayDist); dtg.board.grp.position.lerp(pt.add(dtg.offset), 0.75); dtg.board.grp.lookAt(APP.headPos.x, dtg.board.grp.position.y, APP.headPos.z); if (dtg.board === kbdBoard) dtg.board.grp.rotateX(-0.36); }
+      function onDesktopPointerMove(origin, dir) { if (!state.dragTarget?.isDesktop) return; const dtg = state.dragTarget; _dragDirTmp.copy(dir).normalize(); _dragPtTmp.copy(origin).addScaledVector(_dragDirTmp, dtg.rayDist).add(dtg.offset); dtg.board.grp.position.lerp(_dragPtTmp, 0.75); dtg.board.grp.lookAt(APP.headPos.x, dtg.board.grp.position.y, APP.headPos.z); if (dtg.board === kbdBoard) dtg.board.grp.rotateX(-0.36); }
       function onDesktopPointerUp() { if (state.dragTarget?.isDesktop) state.dragTarget = null; }
       function onDesktopHover(origin, dir) { dRay.set(origin, dir); for (const b of boards) { if (!b.grp.visible) continue; const h = dRay.intersectObject(b.screen, false); if (h.length && h[0].uv) for (const z of b.zones) if (h[0].uv.x >= z.u0 && h[0].uv.x <= z.u1 && h[0].uv.y >= z.v0 && h[0].uv.y <= z.v1) { setHover(b, z.id); return; } } }
       return {
@@ -3064,7 +2822,7 @@
     })();
 
     // =========================================================================
-    // 12. WEBXR SESSION MANAGEMENT (SINGLE LOOP, REUSED SPLATS, ZERO BLEED)
+    // 12. WEBXR SESSION MANAGEMENT (TRUE IMMERSIVE-VR, SINGLE LOOP, REUSE SPZ)
     // =========================================================================
     let xrSupportsAR = null;
     if (navigator.xr) navigator.xr.isSessionSupported('immersive-ar').then((v) => { xrSupportsAR = !!v; }).catch(() => { xrSupportsAR = false; });
@@ -3079,15 +2837,11 @@
       if (effectiveMode === 'ar') {
         scene.background = null;
         renderer.setClearAlpha(0);
-        vrAlphaLockMesh.visible = false;
       } else {
         scene.background = (APP.activeEnv && APP.activeEnv !== 'default' && APP.visual?.getEnvironmentBgColor)
           ? APP.visual.getEnvironmentBgColor()
           : DEFAULT_STUDIO_BG;
         renderer.setClearAlpha(1);
-        // If inside an alpha-blend XR session while in VR mode, lock framebuffer alpha = 1.0
-        // so edges and transparent UI panels never leak passthrough glitches.
-        vrAlphaLockMesh.visible = (blendMode !== 'opaque');
       }
       APP.visual?.onXRModeChange?.(effectiveMode);
       APP.emit('xr:mode_switched', effectiveMode);
@@ -3098,16 +2852,9 @@
     async function startXR(mode) {
       ensureLipAudioCtx();
       if (!navigator.xr) { APP.ui.toast('WebXR not available — using Desktop 3D mode.'); return; }
-      if (renderer.xr.isPresenting) {
-        await APP.toggleXRMode('button', mode);
-        return;
-      }
+      if (renderer.xr.isPresenting) { await APP.toggleXRMode('button', mode); return; }
       try {
-        if (xrSupportsAR === null) {
-          xrSupportsAR = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
-        }
-        // Use native 'immersive-vr' when entering VR (zero passthrough pipeline overhead or edge bleed),
-        // and 'immersive-ar' when entering AR.
+        if (xrSupportsAR === null) xrSupportsAR = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
         let sessionMode = (mode === 'vr') ? 'immersive-vr' : (xrSupportsAR ? 'immersive-ar' : 'immersive-vr');
         let supported = await navigator.xr.isSessionSupported(sessionMode).catch(() => false);
         if (!supported) {
@@ -3116,7 +2863,6 @@
         }
         if (!supported) { APP.ui.toast('WebXR is not supported on this device.'); return; }
 
-        // Stop the normal browser render loop BEFORE entering XR so only one loop is ever active
         stopDesktopLoop();
 
         const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
@@ -3129,14 +2875,11 @@
         session.addEventListener('end', () => {
           stopXRLoop();
           APP.xrMode = 'none'; APP.isAR = false; APP.isVR = false;
-          vrAlphaLockMesh.visible = false;
-          const hudRoot = document.getElementById('hud-root');
-          if (hudRoot) hudRoot.style.display = '';
+          document.body.classList.remove('xr-presenting');
           controls.enabled = true;
           xrRig.position.set(0, 0, 0); xrRig.rotation.set(0, 0, 0);
           if (APP.activeEnv === 'default') scene.background = DEFAULT_STUDIO_BG;
           renderer.setClearAlpha(1);
-          // Reuse existing SPZ, SparkRenderer, and SplatMesh; restore desktop settings & post-processing
           applyDesktopSettings(false);
           applyDPR();
           if (selectedItem && gizmoMode !== 'off') gizmoHelper.visible = true;
@@ -3151,13 +2894,9 @@
         controls.enabled = false;
         gizmoHelper.visible = false;
         scenePanel.classList.add('collapsed');
-
-        // Disable unnecessary browser HUD glass blur & post-processing during VR/XR
-        const hudRoot = document.getElementById('hud-root');
-        if (hudRoot) hudRoot.style.display = 'none';
+        document.body.classList.add('xr-presenting');
         APP.visual?.setPostProcessingEnabled?.(false);
 
-        // Reuse already-loaded SPZ, SparkRenderer, and SplatMesh in place without reloading or recreating
         applyVRSettings(false);
         const initialVisualMode = sessionMode === 'immersive-vr' ? 'vr' : mode;
         applyXRVisualMode(initialVisualMode);
@@ -3165,26 +2904,27 @@
         xrRig.position.set(0, 0, 0);
         xrRig.rotation.set(0, 0, 0); xrRig.updateMatrixWorld(true);
 
-        // Start WebXR stereo rendering exclusively via renderer.setAnimationLoop()
         startXRLoop();
         APP.emit('xr:start', { mode: initialVisualMode, session });
       } catch (err) {
+        document.body.classList.remove('xr-presenting');
         if (!renderer.xr.isPresenting) startDesktopLoop();
         APP.ui.toast(`XR Launch Error: ${err.message}`);
       }
     }
 
     APP.toggleXRMode = async function (reason = 'toggle', explicitMode = null) {
-      if (!renderer.xr.isPresenting) {
-        await startXR(explicitMode || 'ar');
-        return;
-      }
+      if (!renderer.xr.isPresenting) { await startXR(explicitMode || 'ar'); return; }
       const session = renderer.xr.getSession();
       const target = explicitMode || (APP.isAR ? 'vr' : 'ar');
-      const blendMode = session?.environmentBlendMode;
-      if (blendMode !== 'opaque' || target === 'vr') {
-        applyXRVisualMode(target);
-        APP.ui.toast(target === 'ar' ? '📷 Switched to AR Passthrough' : '🕶️ Switched to VR Mode', 1800);
+      if (target === 'vr' && session?.environmentBlendMode !== 'opaque') {
+        applyXRVisualMode('vr');
+        APP.ui.toast('🕶️ Switched to VR Mode', 1600);
+        return;
+      }
+      if (target === 'ar' && session?.environmentBlendMode !== 'opaque') {
+        applyXRVisualMode('ar');
+        APP.ui.toast('📷 Switched to AR Passthrough', 1600);
         return;
       }
       try { await session.end(); } catch (_) {}
@@ -3331,7 +3071,6 @@
       APP.ui.setStatus(`Ready (${loaded.length} modules)`, loaded.length ? 'ok' : 'err');
     };
 
-    // Voice & Command Execution
     const HALLUCINATIONS = ['gracias', 'subtitulos', 'subtítulos', 'thank you for watching', 'thanks for watching', 'subscribe', 'amara.org', 'mbc', 'you', '.'];
     const isPhantomTranscript = (t) => { const n = APP.normalizeText(t); return !n || n.length < 2 || HALLUCINATIONS.some(h => n === APP.normalizeText(h)); };
     let recognition = null, whisperRecorder = null, whisperStream = null, _speechCommitTimer = null, _lastVoiceTxt = '', _lastVoiceAt = 0;
@@ -3402,7 +3141,7 @@
     };
 
     // =========================================================================
-    // 14. POSE, RIGIDBODY STEPPING, VISION & SINGLE-LOOP DESKTOP / WEBXR RENDERER
+    // 14. POSE, PHYSICS, VISION & STRICT SINGLE-LOOP RENDERER
     // =========================================================================
     APP.updateHeadPose = () => {
       if (renderer.xr.isPresenting && typeof renderer.xr.updateCamera === 'function') { try { renderer.xr.updateCamera(camera); } catch (_) {} }
@@ -3430,10 +3169,9 @@
       }
       APP.hands.dhand.active = false; APP.hands.dhand.hasPrevPos = false;
 
-      // Build raycast targets ONCE per frame instead of rebuilding per controller
       _rayTargetsCache.length = 0;
       for (const p of APP.pokeTargets) if (isObjVisible(p)) _rayTargetsCache.push(p);
-      for (const e of APP.entities) if (e && e.group?.parent && e.grabbable && !e._drawingInProgress && !e._drawingLocked && isObjVisible(e.group)) _rayTargetsCache.push(e.group);
+      for (let i = 0; i < APP.entities.length; i++) { const e = APP.entities[i]; if (e && e.group?.parent && e.grabbable && !e._drawingInProgress && !e._drawingLocked && isObjVisible(e.group)) _rayTargetsCache.push(e.group); }
 
       for (const entry of xrControllers) {
         const slot = APP.hands[entry.getHandedness()] || APP.hands.right;
@@ -3475,6 +3213,7 @@
         }
         updateSlotVelocity(slot, dt);
         slot.justPinched = slot.pinching && !prevPinch; slot.justTriggered = slot.trigger && !prevTrig; slot.justGripped = slot.gripping && !prevGrip;
+
         if (slot.active && (entry.ctrl?.visible || !slot.isHand)) {
           let beamLen = 3.0, hitPoint = null;
           if (_rayTargetsCache.length) {
@@ -3482,16 +3221,30 @@
             const hits = xrRaycaster.intersectObjects(_rayTargetsCache, true);
             for (let i = 0; i < hits.length; i++) {
               const h = hits[i];
-              if (h.object !== slot.rayLine && h.object !== slot.hitDot && h.distance < 5.0) {
-                beamLen = Math.max(0.05, h.distance);
-                hitPoint = h.point;
-                break;
-              }
+              if (h.object !== slot.rayLine && h.object !== slot.hitDot && h.distance < 5.0) { beamLen = Math.max(0.05, h.distance); hitPoint = h.point; break; }
             }
           }
-          slot.rayLine.visible = true; slot.rayLine.position.copy(slot.rayOrigin); slot.rayLine.quaternion.copy(slot.rayQuat); slot.rayLine.scale.set(1, 1, beamLen);
-          if (hitPoint) { slot.hitDot.visible = true; slot.hitDot.position.copy(hitPoint); } else slot.hitDot.visible = false;
-        } else { slot.rayLine.visible = false; slot.hitDot.visible = false; }
+          slot.rayLine.visible = !!APP.laserVisible;
+          if (slot.rayLine.visible) {
+            slot.rayLine.position.copy(slot.rayOrigin);
+            slot.rayLine.quaternion.copy(slot.rayQuat);
+            slot.rayLine.scale.set(1, 1, beamLen);
+          }
+          if (hitPoint) {
+            slot.hitDot.visible = true;
+            slot.hitDot.position.copy(hitPoint);
+            slot.hitDot.scale.setScalar(1.0);
+          } else if (!APP.laserVisible) {
+            slot.hitDot.visible = true;
+            slot.hitDot.position.copy(slot.rayOrigin).addScaledVector(slot.rayDir, 2.2);
+            slot.hitDot.scale.setScalar(0.7);
+          } else {
+            slot.hitDot.visible = false;
+          }
+        } else {
+          slot.rayLine.visible = false; slot.hitDot.visible = false;
+        }
+
         if (slot.active) {
           const poked = (slot.justTriggered || slot.justPinched) ? tryPoke3D(slot.rayOrigin, slot.rayDir, slot) : false;
           const isDraw = !!(APP.drawingEnabled || APP.toolbar?.vrDraw?.enabled);
@@ -3502,16 +3255,27 @@
       }
     }
 
+    const _planePool = [], _planeQuat = new THREE.Quaternion();
     function updateXRPlanes(frame, refSpace) {
       if (!frame?.detectedPlanes || !refSpace) return;
-      APP.planes = [];
+      APP.planes.length = 0;
+      let pIdx = 0;
       for (const xrPlane of frame.detectedPlanes) {
         const pose = frame.getPose(xrPlane.planeSpace, refSpace); if (!pose) continue;
-        const m = new THREE.Matrix4().fromArray(pose.transform.matrix), pos = new THREE.Vector3().setFromMatrixPosition(m), quat = new THREE.Quaternion().setFromRotationMatrix(m);
-        const normal = new THREE.Vector3(0, 1, 0).applyQuaternion(quat).normalize();
-        const box = new THREE.Box3().setFromPoints(xrPlane.polygon.map(p => new THREE.Vector3(p.x, 0, p.z).applyMatrix4(m)));
-        box.min.y -= 0.03; box.max.y += 0.03;
-        APP.planes.push({ semantic: xrPlane.semanticLabel || xrPlane.orientation || 'surface', orientation: xrPlane.orientation, pos, normal, box });
+        let rec = _planePool[pIdx];
+        if (!rec) { rec = { semantic: '', orientation: '', pos: new THREE.Vector3(), normal: new THREE.Vector3(), box: new THREE.Box3() }; _planePool.push(rec); }
+        pIdx++;
+        _planeMat.fromArray(pose.transform.matrix);
+        rec.pos.setFromMatrixPosition(_planeMat);
+        _planeQuat.setFromRotationMatrix(_planeMat);
+        rec.normal.set(0, 1, 0).applyQuaternion(_planeQuat).normalize();
+        rec.box.makeEmpty();
+        const poly = xrPlane.polygon;
+        for (let k = 0; k < poly.length; k++) { _planeCorner.set(poly[k].x, 0, poly[k].z).applyMatrix4(_planeMat); rec.box.expandByPoint(_planeCorner); }
+        rec.box.min.y -= 0.03; rec.box.max.y += 0.03;
+        rec.semantic = xrPlane.semanticLabel || xrPlane.orientation || 'surface';
+        rec.orientation = xrPlane.orientation;
+        APP.planes.push(rec);
       }
       APP.xrPlanes = APP.planes;
     }
@@ -3523,15 +3287,17 @@
         if (T) { const w = Math.max(0.1, T.maxX - T.minX), d = Math.max(0.1, T.maxZ - T.minZ), h = Math.max(0.04, T.topY - (T.bottomY ?? T.topY - 0.06)); tableBody = new CANNON.Body({ mass: 0, material: physDefaultMat }); tableBody.addShape(new CANNON.Box(new CANNON.Vec3(w * 0.5, h * 0.5, d * 0.5))); tableBody.position.set((T.minX + T.maxX) * 0.5, T.topY - h * 0.5, (T.minZ + T.maxZ) * 0.5); physicsWorld.addBody(tableBody); }
       }
       if (APP.xrMode !== 'none') {
-        const horiz = APP.planes.filter(p => p.orientation === 'horizontal' && p.pos.y > 0.12);
-        while (xrPlaneBodies.length > horiz.length) { const b = xrPlaneBodies.pop(); try { physicsWorld.removeBody(b); } catch (_) {} }
-        for (let i = 0; i < horiz.length; i++) {
-          const p = horiz[i], hx = Math.max(0.08, (p.box.max.x - p.box.min.x) * 0.5), hz = Math.max(0.08, (p.box.max.z - p.box.min.z) * 0.5);
-          let b = xrPlaneBodies[i];
+        let hCount = 0;
+        for (let i = 0; i < APP.planes.length; i++) {
+          const p = APP.planes[i]; if (p.orientation !== 'horizontal' || p.pos.y <= 0.12) continue;
+          const hx = Math.max(0.08, (p.box.max.x - p.box.min.x) * 0.5), hz = Math.max(0.08, (p.box.max.z - p.box.min.z) * 0.5);
+          let b = xrPlaneBodies[hCount];
           if (!b) { b = new CANNON.Body({ mass: 0, material: physDefaultMat }); b.addShape(new CANNON.Box(new CANNON.Vec3(hx, 0.025, hz))); physicsWorld.addBody(b); xrPlaneBodies.push(b); }
           else { b.shapes[0].halfExtents.set(hx, 0.025, hz); b.shapes[0].updateConvexPolyhedronRepresentation?.(); b.updateBoundingRadius(); }
           b.position.set((p.box.min.x + p.box.max.x) * 0.5, p.pos.y - 0.025, (p.box.min.z + p.box.max.z) * 0.5);
+          hCount++;
         }
+        while (xrPlaneBodies.length > hCount) { const b = xrPlaneBodies.pop(); try { physicsWorld.removeBody(b); } catch (_) {} }
       } else if (xrPlaneBodies.length) { while (xrPlaneBodies.length) { const b = xrPlaneBodies.pop(); try { physicsWorld.removeBody(b); } catch (_) {} } }
     }
 
@@ -3551,8 +3317,7 @@
         if (typeof ent.onUpdate === 'function') { try { ent.onUpdate(dt, ent); } catch (_) {} }
         if (ent._drawingInProgress || ent._drawingLocked || ent.meta?.verletRope) continue;
         if (!ent.isHeld && !ent.heldByBot && ent.meta?.defaultPhysicsEnabled && !ent.physics.enabled) {
-          ent.physics.enabled = true;
-          ent.physics.gravity = ent.meta?.isStatic ? false : (ent.meta?.defaultGravity ?? true);
+          ent.physics.enabled = true; ent.physics.gravity = ent.meta?.isStatic ? false : (ent.meta?.defaultGravity ?? true);
         }
         if (!ent.physics.enabled) continue;
         if (!ent.physics.body) attachCannonBodyToEntity(ent);
@@ -3582,7 +3347,7 @@
         const wantMask = APP.ik?.isHandGraspingEntity?.(ent) ? ~4 : -1; if (body.collisionFilterMask !== wantMask) body.collisionFilterMask = wantMask;
         if (ent.physics.vel.distanceToSquared(ent.physics._lastSyncedVel) > 1e-4) { body.velocity.set(ent.physics.vel.x, ent.physics.vel.y, ent.physics.vel.z); body.wakeUp(); ent.physics._lastSyncedVel.copy(ent.physics.vel); }
       }
-      physicsWorld.step(1 / 60, Math.min(dt, 0.05), 4);
+      physicsWorld.step(1 / 60, Math.min(dt, 0.04), 3);
       for (let i = 0; i < APP.entities.length; i++) {
         const ent = APP.entities[i];
         if (ent.isHeld || ent.heldByBot || ent._attachedToRobot || APP.ik?.isAttachedToRobot?.(ent) || ent._drawingInProgress || ent._drawingLocked || ent.meta?.verletRope || ent.meta?.isStatic || !ent.physics.enabled || !ent.physics.body) continue;
@@ -3594,7 +3359,6 @@
       }
     }
 
-    // Off-screen Vision Capture (runs ONLY when explicitly requested so XR never duplicates GPU work)
     const VIS_W = 224, VIS_H = 168;
     const _visRT = new THREE.WebGLRenderTarget(VIS_W, VIS_H, { depthBuffer: true, type: THREE.UnsignedByteType });
     const _visCam = new THREE.PerspectiveCamera(84, VIS_W / VIS_H, 0.04, 80);
@@ -3650,16 +3414,14 @@
       return new Promise((resolve) => { APP._visionCaptureWanted = true; APP._visionFromRobotEye = !!fromRobotEye; APP._visionWaiters.push(resolve); setTimeout(() => resolve(APP.latestVisionB64 || null), 90); });
     };
 
-    // Strict Single-Loop Render Engine (Desktop RAF vs WebXR renderer.setAnimationLoop)
     const clock = new THREE.Clock(), flyMove = new THREE.Vector3(), flyFwd = new THREE.Vector3(), flyRight = new THREE.Vector3();
     let lastPerfNow = performance.now(), fpsFrames = 0, fpsTimer = lastPerfNow;
-    let desktopRafId = null;
-    let activeRenderLoopMode = 'none'; // 'desktop' | 'xr' | 'none'
+    let desktopRafId = null, activeRenderLoopMode = 'none';
 
     function stepFrame(now, frame, inXR) {
       const rawDtMs = now - lastPerfNow;
       lastPerfNow = now;
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const dt = Math.min(clock.getDelta(), 0.04);
 
       updateAutoPerformance(rawDtMs, now);
       APP.updateHeadPose();
@@ -3667,7 +3429,6 @@
       const refSpace = inXR ? renderer.xr.getReferenceSpace() : null;
       updateXRInputs(frame, refSpace, dt);
       updateXRPlanes(frame, refSpace);
-      syncVisualEffectsToSplats();
 
       if (!inXR) {
         if (keys.size > 0) {
@@ -3681,33 +3442,40 @@
         controls.update();
       }
 
-      // Advance sceneItems animations + forward/reverse synced MP3 lip-sync
       let selSpeechEnergy = 0;
       for (let i = 0; i < sceneItems.length; i++) {
         const item = sceneItems[i];
         if (!item.object.visible) continue;
         const scale = getEffectiveTimeScale(item);
-        if (item.clips.length > 0 && scale !== 0) {
+        const activeEntry = item.clips[item.activeClipIdx];
+        const isRetarget = activeEntry?.kind === 'retarget';
+        const aiDrivenByClip = !!(item.isAICharacter && animMode && isRetarget && item.playing && scale !== 0);
+
+        if (item.clips.length > 0 && scale !== 0 && (!item.isAICharacter || aiDrivenByClip)) {
           item.animClock = (item.animClock || 0) + dt * scale;
-          const dur = item.clips[item.activeClipIdx]?.clip?.duration || 0;
+          const dur = activeEntry?.clip?.duration || 0;
           if (dur > 0) { while (item.animClock < 0) item.animClock += dur; while (item.animClock >= dur) item.animClock -= dur; }
         }
-        if (item.mixer) { item.mixer.timeScale = scale; item.mixer.update(dt); }
-        else if (item.type === 'VSPLAT' && item.clips[item.activeClipIdx]?.kind === 'retarget') {
-          if (scale !== 0) APP.ik?.sampleRetargetedClip?.(item.clips[item.activeClipIdx].clip, item.animClock);
+        if (item.isAICharacter && !aiDrivenByClip) {
+          // Driven by updateIKFrame() via APP.frameHooks
+        } else if (item.mixer) {
+          item.mixer.timeScale = scale; item.mixer.update(dt);
+        } else if (item.type === 'VSPLAT' && isRetarget) {
+          if (scale !== 0) APP.ik?.sampleRetargetedClip?.(activeEntry.clip, item.animClock);
         } else if (item.type === 'VSPLAT' && typeof item.object.update === 'function') {
           if (item.clips.length > 0) {
             if (scale < 0) {
-              const dur = item.clips[item.activeClipIdx]?.clip?.duration || 0;
+              const dur = activeEntry?.clip?.duration || 0;
               if (typeof item.object.time === 'number' && dur > 0) { let t = item.object.time + dt * scale; while (t < 0) t += dur; item.object.time = t; item.object.update(0); }
               else item.object.update(dt * scale);
             } else {
               item.object.update(scale > 0 ? dt * scale : 0);
-              const cd = item.clips[item.activeClipIdx]?.clip?.duration || 0;
+              const cd = activeEntry?.clip?.duration || 0;
               if (scale > 0 && cd > 0 && typeof item.object.time === 'number' && item.object.time >= cd) try { item.object.time %= cd; } catch (_) {}
             }
-          } else { try { item.object.update(0); } catch (_) {} }
+          }
         }
+
         syncItemAudioPlayback(item, false);
         const actAudio = getActiveAudioForItem(item), speech = sampleSpeechFromAudio(actAudio, dt);
         if (!inXR && item === selectedItem) {
@@ -3722,10 +3490,21 @@
       for (const hook of APP.frameHooks) { try { hook(dt, now * 0.001); } catch (err) { console.error('[FrameHook Error]', err); } }
       APP.ik?.updateNonAICharacters?.(dt);
 
+      // Post-IK VSplat splat-deformation pass: ensures zero-lag Gaussian splat skinning for active AI VSplats & Mixamo-retargeted VSplats
+      for (let i = 0; i < sceneItems.length; i++) {
+        const item = sceneItems[i];
+        if (item.type !== 'VSPLAT' || !item.object.visible) continue;
+        const activeEntry = item.clips[item.activeClipIdx];
+        const hasNativePlaying = !item.isAICharacter && item.clips.length > 0 && activeEntry?.kind !== 'retarget' && getEffectiveTimeScale(item) !== 0;
+        if (!hasNativePlaying) {
+          APP.ik?.flushVSplatItem?.(item);
+          if (typeof item.object.update === 'function') { try { item.object.update(0); } catch (_) {} }
+        }
+      }
+
       stepPhysics(dt);
       APP.xrUI?.update(dt);
 
-      // Single render call: handles both desktop and full WebXR stereo rendering for both eyes
       renderer.render(scene, camera);
 
       if (inXR) {
@@ -3745,52 +3524,31 @@
     }
 
     function desktopTick(now) {
-      if (activeRenderLoopMode !== 'desktop' || renderer.xr.isPresenting) {
-        desktopRafId = null;
-        return;
-      }
+      if (activeRenderLoopMode !== 'desktop' || renderer.xr.isPresenting) { desktopRafId = null; return; }
       stepFrame(now, null, false);
-      if (activeRenderLoopMode === 'desktop' && !renderer.xr.isPresenting) {
-        desktopRafId = requestAnimationFrame(desktopTick);
-      } else {
-        desktopRafId = null;
-      }
+      if (activeRenderLoopMode === 'desktop' && !renderer.xr.isPresenting) desktopRafId = requestAnimationFrame(desktopTick);
+      else desktopRafId = null;
     }
-
     function startDesktopLoop() {
       if (renderer.xr.isPresenting) return;
       stopXRLoop();
-      if (desktopRafId !== null) {
-        cancelAnimationFrame(desktopRafId);
-        desktopRafId = null;
-      }
-      activeRenderLoopMode = 'desktop';
-      lastPerfNow = performance.now();
-      clock.getDelta();
+      if (desktopRafId !== null) { cancelAnimationFrame(desktopRafId); desktopRafId = null; }
+      activeRenderLoopMode = 'desktop'; lastPerfNow = performance.now(); clock.getDelta();
       desktopRafId = requestAnimationFrame(desktopTick);
     }
-
     function stopDesktopLoop() {
-      if (desktopRafId !== null) {
-        cancelAnimationFrame(desktopRafId);
-        desktopRafId = null;
-      }
+      if (desktopRafId !== null) { cancelAnimationFrame(desktopRafId); desktopRafId = null; }
       if (activeRenderLoopMode === 'desktop') activeRenderLoopMode = 'none';
     }
-
     function xrTick(now, frame) {
       if (activeRenderLoopMode !== 'xr' || !renderer.xr.isPresenting) return;
       stepFrame(now, frame, true);
     }
-
     function startXRLoop() {
       stopDesktopLoop();
-      activeRenderLoopMode = 'xr';
-      lastPerfNow = performance.now();
-      clock.getDelta();
+      activeRenderLoopMode = 'xr'; lastPerfNow = performance.now(); clock.getDelta();
       renderer.setAnimationLoop(xrTick);
     }
-
     function stopXRLoop() {
       renderer.setAnimationLoop(null);
       if (activeRenderLoopMode === 'xr') activeRenderLoopMode = 'none';
@@ -3816,4 +3574,3 @@
   </script>
 </body>
 </html>
-
