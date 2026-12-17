@@ -1782,6 +1782,7 @@
             if (targetItem.rigSourceFile !== filename || !targetItem.rigSource) {
               const rigWrap = new THREE.Group(); rigWrap.name = `${targetItem.name}_rig`;
               rigWrap.add(SkeletonUtils.clone(gltf.scene));
+              rigWrap.children[0].rotation.y = Math.PI / 2; // VSplat body faces 90deg from the GLB rig
               const bH = computeRawBounds(targetItem.object, false).getSize(new THREE.Vector3()).y;
               const rH = computeRawBounds(rigWrap, false).getSize(new THREE.Vector3()).y;
               const s = (bH > 1e-3 && rH > 1e-3) ? bH / rH : 1;
