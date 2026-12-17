@@ -1273,17 +1273,7 @@
     }
     function setAnimMode(v) {
       animMode = !!v;
-      if (animMode) {
-        editMode = false;
-        APP.ik?.setHandlesVisible?.(false);
-        if (!renderer.xr.isPresenting && gizmoMode !== 'off') setGizmoMode('off');
-      } else {
-        const aiItem = APP.bot?.getActiveAICharacter?.();
-        if (aiItem?.type === 'VSPLAT') {
-          const activeEntry = aiItem.clips?.[aiItem.activeClipIdx];
-          if (activeEntry?.kind !== 'retarget') stopVSplatNativePlayback(aiItem);
-        }
-      }
+      if (animMode) { editMode = false; APP.ik?.setHandlesVisible?.(false); if (!renderer.xr.isPresenting && gizmoMode !== 'off') setGizmoMode('off'); }
       APP.ik?.setAICharacterAnimOverride?.(animMode);
       syncModeButtonsUI(); APP.emit('modes:changed');
     }
@@ -1721,11 +1711,9 @@
         APP.ik?.sampleRetargetedClip?.(entry.clip, 0);
         APP.ik?.flushVSplatItem?.(item);
       } else if (item.type === 'VSPLAT') {
+        if (item.isAICharacter) assignAIBrainToItem(null);
         try { item.object.play(entry.clip, { loop: true }); } catch (_) { item.object.play(entry.clip); }
         if (typeof item.object.time === 'number') item.object.time = 0;
-        item._lastNativeClip = entry.clip;
-        APP.ik?.refreshVSplatRig?.(item, entry.clip);
-        if (item.isAICharacter) setAnimMode(true);
       } else if (item.type === 'GLB') {
         if (item.isAICharacter) setAnimMode(true);
         if (!item.mixer) item.mixer = new THREE.AnimationMixer(item.object);
@@ -1780,7 +1768,6 @@
       const bytes = isFile ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
       try {
         const clip = await new SplatClipLoader().parseAsync(bytes.slice(0));
-        targetItem._lastNativeClip = clip;
         targetItem.clips.push({ name: filename, clip, audio: null });
         playItemClip(targetItem, targetItem.clips.length - 1);
         APP.ui.toast(`🎞️ Added Viggle animation "${filename}" to ${targetItem.name}`); return { ok: true };
@@ -1790,6 +1777,17 @@
           try {
             const gltf = await gltfLoader.loadAsync(url);
             if (!gltf.animations?.length) throw new Error('No animation clips found.');
+            // The GLB skeleton becomes the robot rig (real bones for IK/handles/clips). A clone is used so the
+            // source clip and the rig stay separate. The splat body is driven from this rig every frame.
+            if (targetItem.rigSourceFile !== filename || !targetItem.rigSource) {
+              const rigWrap = new THREE.Group(); rigWrap.name = `${targetItem.name}_rig`;
+              rigWrap.add(SkeletonUtils.clone(gltf.scene));
+              const bH = computeRawBounds(targetItem.object, false).getSize(new THREE.Vector3()).y;
+              const rH = computeRawBounds(rigWrap, false).getSize(new THREE.Vector3()).y;
+              const s = (bH > 1e-3 && rH > 1e-3) ? bH / rH : 1;
+              rigWrap.scale.setScalar(s);
+              targetItem.rigSource = rigWrap; targetItem.rigSourceFile = filename;
+            }
             if (!targetItem.ik && !targetItem.isAICharacter) setItemClassification(targetItem, 'character');
             for (const sc of gltf.animations) {
               const clip = APP.ik?.retargetMixamoFbx
@@ -1981,9 +1979,7 @@
         finalObj.position.copy(opts.position || findSpawnSpotNearUser(charCount, Math.max(1.35, modelHorizRadius + 0.85)));
         clampAndMoveItem(item, finalObj.position, true);
         APP.updateHeadPose();
-        const dxL = APP.headPos.x - finalObj.position.x, dzL = APP.headPos.z - finalObj.position.z;
-        if (dxL * dxL + dzL * dzL > 1e-4) finalObj.rotation.set(0, Math.atan2(dxL, dzL), 0);
-        if (itemType === 'VSPLAT') { try { finalObj.update?.(0); } catch (_) {} }
+        finalObj.lookAt(APP.headPos.x, finalObj.position.y, APP.headPos.z);
         APP.ik?.attachNonAICharacter?.(item);
       } else if (classification === 'object') {
         const spawnDist = Math.max(1.05, Math.min(3.5, modelHorizRadius + 0.75));
@@ -3465,7 +3461,7 @@
         const scale = getEffectiveTimeScale(item);
         const activeEntry = item.clips[item.activeClipIdx];
         const isRetarget = activeEntry?.kind === 'retarget';
-        const aiDrivenByClip = !!(item.isAICharacter && animMode && item.playing && scale !== 0 && activeEntry);
+        const aiDrivenByClip = !!(item.isAICharacter && animMode && isRetarget && item.playing && scale !== 0);
 
         if (item.clips.length > 0 && scale !== 0 && (!item.isAICharacter || aiDrivenByClip)) {
           item.animClock = (item.animClock || 0) + dt * scale;
@@ -3511,7 +3507,7 @@
         const item = sceneItems[i];
         if (item.type !== 'VSPLAT' || !item.object.visible) continue;
         const activeEntry = item.clips[item.activeClipIdx];
-        const hasNativePlaying = item.clips.length > 0 && activeEntry?.kind !== 'retarget' && getEffectiveTimeScale(item) !== 0 && (!item.isAICharacter || animMode);
+        const hasNativePlaying = !item.isAICharacter && item.clips.length > 0 && activeEntry?.kind !== 'retarget' && getEffectiveTimeScale(item) !== 0;
         if (!hasNativePlaying) APP.ik?.flushVSplatItem?.(item);
       }
 
