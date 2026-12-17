@@ -210,12 +210,6 @@
 
     function flushVSplatRig(rootObj, rigMeta, bonesList) {
       if (!rootObj || !rigMeta || rigMeta.isProxy) return;
-      if (!flushVSplatRig._reported) {
-        flushVSplatRig._reported = true;
-        const rb = bonesList || rigMeta.bones || [];
-        const linked = rb.filter(b => rigMeta.engineBoneLinks?.has(String(b.name).toLowerCase()) || rigMeta.engineBoneLinks?.has(canonKey(b.name))).length;
-        console.log('[VSplat] rig bones linked to splat:', linked, 'of', rb.length, '| splat joint keys:', rigMeta.engineBoneLinks ? rigMeta.engineBoneLinks.size : 0);
-      }
       const toPush = (bonesList || rigMeta.bones || []).filter(b => dirtyBones.has(b));
       if (!toPush.length) return;
       for (let i = 0; i < toPush.length; i++) {
@@ -258,8 +252,11 @@
 
     function flushVSplatItem(item) {
       if (!item || !item.object) return;
-      if (item.isAICharacter && robot._vsplatMeta) flushVSplatRig(item.object, robot._vsplatMeta, robot._vsplatMeta.bones);
-      else if (item.ik?.rig) flushVSplatRig(item.object, item.ik.rig, item.ik.rig.bones);
+      if (item.isAICharacter && robot.activeAIItem === item && robot._vsplatMeta) {
+        flushRobotBody();
+        return;
+      }
+      if (item.ik?.rig) flushVSplatRig(item.object, item.ik.rig, item.ik.rig.bones);
     }
 
     // ==================================================================
@@ -297,10 +294,16 @@
       if (!robot.ready || !handlesGroup.visible) return;
       const b = robot.bones, snap = (id, bone, ox = 0, oy = 0, oz = 0) => {
         const h = ikHandles[id]; if (!h || h.grabbed || !bone) return;
-        bone.getWorldPosition(_v1); h.mesh.position.set(_v1.x + ox, _v1.y + oy, _v1.z + oz);
+        bone.getWorldPosition(_v1);
+        if (id === 'head') {
+          bone.getWorldQuaternion(_q1);
+          _v2.set(0, 0.12, 0.035).applyQuaternion(_q1);
+          _v1.add(_v2);
+        } else if (ox || oy || oz) _v1.add(_v2.set(ox, oy, oz));
+        h.mesh.position.copy(_v1);
         if (!h.overrideActive) h.worldPos.copy(h.mesh.position);
       };
-      snap('head', b.head, 0, 0.14, 0.06); snap('hips', b.hips); snap('left_hand', b.lefthand); snap('right_hand', b.righthand);
+      snap('head', b.head); snap('hips', b.hips); snap('left_hand', b.lefthand); snap('right_hand', b.righthand);
       snap('left_elbow', b.leftforearm); snap('right_elbow', b.rightforearm); snap('left_foot', b.leftfoot); snap('right_foot', b.rightfoot);
       snap('left_knee', b.leftleg); snap('right_knee', b.rightleg);
     }
@@ -367,8 +370,8 @@
       pelvis:'hips', hip:'hips', hips:'hips', root:'hips', rootmotion:'hips', waist:'hips', cog:'hips',
       abdomen:'spine', lowerback:'spine', spine0:'spine', spine01:'spine', spine:'spine',
       midspine:'spine1', spine02:'spine1', spine1:'spine1',
-      chest:'spine2', upperchest:'spine2', ribcage:'spine2', spine03:'spine2', spine2:'spine2',
-      neck01:'neck', neck1:'neck', neck:'neck', head:'head',
+      chest:'spine2', upperchest:'spine2', ribcage:'spine2', spine03:'spine2', spine3:'spine2', spine04:'spine2', spine4:'spine2', spine05:'spine2', spine5:'spine2', spine2:'spine2',
+      neck01:'neck', neck1:'neck', neck:'neck', neck02:'neck2', neck2:'neck2', head:'head',
       leftclavicle:'leftshoulder', leftcollar:'leftshoulder', claviclel:'leftshoulder', lclavicle:'leftshoulder', collarl:'leftshoulder', shoulderl:'leftshoulder', leftshoulder:'leftshoulder',
       rightclavicle:'rightshoulder', rightcollar:'rightshoulder', clavicler:'rightshoulder', rclavicle:'rightshoulder', collarr:'rightshoulder', shoulderr:'rightshoulder', rightshoulder:'rightshoulder',
       leftupperarm:'leftarm', upperarml:'leftarm', lupperarm:'leftarm', arml:'leftarm', leftbicep:'leftarm', leftarm:'leftarm',
@@ -409,6 +412,14 @@
     const skeletonBoneMapCache = new Map();
     const retargetMappingCache = new Map();
     const retargetClipCache = new Map();
+    const retargetObjectIds = new WeakMap();
+    let nextRetargetObjectId = 1;
+    function getRetargetObjectId(obj) {
+      if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) return 'none';
+      let id = retargetObjectIds.get(obj);
+      if (!id) { id = nextRetargetObjectId++; retargetObjectIds.set(obj, id); }
+      return id;
+    }
 
     function getSkeletonSignature(bones) {
       const names = [];
@@ -428,7 +439,7 @@
         if (liveMap.size > 0) return { sig, map: liveMap };
       }
       const map = new Map();
-      const isHelper = (n) => /(twist|roll|helper|ik|pole|socket|end|nub|leaf|attachment|weapon|eye|jaw|hair|skirt|breast|cloth|metacarpal)/i.test(n || '');
+      const isHelper = (n) => /(twist|roll|helper|ik|pole|socket|end|nub|leaf|attachment|weapon|eye|jaw|hair|skirt|breast|cloth|metacarpal|corrective|bulge|pec|scap|deltoid|bicep|muscle)/i.test(n || '');
       for (let i = 0; i < bones.length; i++) {
         const b = bones[i]; if (!b || !b.name) continue;
         if (isHelper(b.name)) continue;
@@ -458,7 +469,7 @@
       });
       saveRestPoseForBones(uniqBones);
 
-      const isHelper = (it) => /(twist|roll|helper|ik|pole|socket|end|nub|leaf|attachment|weapon|eye|jaw|hair|skirt|breast|cloth|metacarpal)/i.test(it.raw);
+      const isHelper = (it) => /(twist|roll|helper|ik|pole|socket|end|nub|leaf|attachment|weapon|eye|jaw|hair|skirt|breast|cloth|metacarpal|corrective|bulge|pec|scap|deltoid|bicep|muscle)/i.test(it.raw);
       const claim = (bn) => { if (!bn || used.has(bn)) return null; used.add(bn); return bn; };
       const pick = (cands, sideFilter = null) => {
         for (const c of cands) { const bn = rawMap[c]; if (bn && !used.has(bn) && !/(twist|roll|helper|ik|pole)/i.test(bn.name || '')) return claim(bn); }
@@ -470,7 +481,7 @@
       bones.spine = pick(['spine', 'spine01', 'spine1', 'spine0', 'abdomen', 'lowerback']);
       bones.spine1 = pick(['spine1', 'spine02', 'spine2', 'chest', 'torso', 'midspine']);
       bones.spine2 = pick(['spine2', 'spine03', 'spine3', 'upperchest', 'chest', 'ribcage']);
-      bones.neck = pick(['neck', 'neck01', 'neck1']); bones.head = pick(['head']);
+      bones.neck = pick(['neck', 'neck01', 'neck1']); bones.neck2 = pick(['neck2', 'neck02']); bones.head = pick(['head']);
       bones.leftarm = pick(['leftarm', 'leftupperarm', 'upperarml', 'arml', 'leftbicep'], 'left');
       bones.rightarm = pick(['rightarm', 'rightupperarm', 'upperarmr', 'armr', 'rightbicep'], 'right');
       bones.leftshoulder = pick(['leftshoulder', 'leftclavicle', 'leftcollar', 'claviclel'], 'left');
@@ -614,11 +625,19 @@
 
       const rigRoot = item?.rigSource || null;
       const bodyMeta = collectAllBonesAndSkeletons(model);
-      if (rigRoot) restoreModelRestPose(rigRoot);
+      if (rigRoot) {
+        rigRoot.matrixAutoUpdate = true;
+        restoreModelRestPose(rigRoot);
+      }
+      const rigMeta = rigRoot ? collectAllBonesAndSkeletons(rigRoot) : null;
       robot.bones = resolveHumanoidBones(rigRoot || model);
       robot._rigRoot = rigRoot;
-      robot._rigBonesList = rigRoot ? robot._vsplatMeta.bones : null;
-      if (rigRoot) { robot._vsplatMeta = bodyMeta; robot._rigRoot.matrixAutoUpdate = false; }
+      robot._rigBonesList = rigMeta ? rigMeta.bones : null;
+      robot._vsplatMeta = bodyMeta;
+      if (rigRoot) {
+        rigRoot.updateMatrixWorld(true);
+        rigRoot.matrixAutoUpdate = false;
+      }
       const b = robot.bones;
 
       const skelFwdLocal = detectModelLocalForward(rigRoot || model, b);
@@ -750,6 +769,7 @@
     }
 
     function setActiveAICharacter(itemOrNull) {
+      if (itemOrNull && itemOrNull.classification !== 'character') return { ok: false, error: 'Target must be a character.' };
       const prevItem = robot.activeAIItem || null;
       if (itemOrNull === prevItem) return { ok: true, activeItem: prevItem };
 
@@ -783,7 +803,6 @@
       }
 
       if (itemOrNull) {
-        if (itemOrNull.classification !== 'character') return { ok: false, error: 'Target must be a character.' };
         detachNonAICharacter(itemOrNull);
         APP.modes?.stopVSplatNativePlayback?.(itemOrNull);
         itemOrNull.playing = false;
@@ -2924,11 +2943,19 @@
       const srcLookup = getCanonicalBoneLookup(srcCol.bones);
       const tgtLookup = getCanonicalBoneLookup(tgtCol.bones);
 
-      const clipSig = `${label || clip.name}:${clip.duration.toFixed(3)}:${clip.tracks.length}:${srcLookup.sig}`;
-      const cacheKey = `${clipSig}::${tgtLookup.sig}`;
+      const poseHash = (bMap, keys) => keys.map(k => {
+        const b = bMap.get(k);
+        if (!b) return '';
+        const q = b.userData?.restQuat || b.quaternion;
+        return `${k}:${q.x.toFixed(2)},${q.y.toFixed(2)},${q.z.toFixed(2)},${q.w.toFixed(2)}`;
+      }).join('|');
+      const srcPoseHash = poseHash(srcLookup.map, Array.from(srcLookup.map.keys()).sort());
+      const tgtPoseHash = poseHash(tgtLookup.map, Array.from(tgtLookup.map.keys()).sort());
+      const clipSig = `${getRetargetObjectId(clip)}:${label || clip.name}:${clip.duration.toFixed(3)}:${clip.tracks.length}:${srcLookup.sig}:${srcPoseHash}`;
+      const cacheKey = `${getRetargetObjectId(targetRoot)}::${clipSig}::${tgtLookup.sig}:${tgtPoseHash}`;
       if (retargetClipCache.has(cacheKey)) return retargetClipCache.get(cacheKey);
 
-      const mapCacheKey = `${srcLookup.sig}::${tgtLookup.sig}`;
+      const mapCacheKey = `${srcLookup.sig}:${srcPoseHash}::${tgtLookup.sig}:${tgtPoseHash}`;
       let mapping = retargetMappingCache.get(mapCacheKey);
 
       const savedSrcPos = sourceRoot.position.clone(), savedSrcQuat = sourceRoot.quaternion.clone();
