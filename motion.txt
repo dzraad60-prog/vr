@@ -458,11 +458,19 @@
     function preloadKeyFbxAnimations() {
       if (fbxState.preloadStarted || !fbxState.catalog.length) return;
       fbxState.preloadStarted = true;
-      const priorityQueries = ['idle', 'walking', 'talking', 'explain', 'wave', 'bow', 'dance', 'thinking', 'excited', 'disappointed', 'confused', 'arguing', 'agree', 'saying_no', 'shrug', 'annoyed', 'relief', 'shy', 'proud', 'surprised', 'skeptical', 'pointing', 'grab', 'boxing', 'punch', 'kick', 'dodge'];
+      const priorityQueries = ['idle', 'walking', 'talking', 'wave', 'nod', 'confused', 'grab', 'boxing'];
       const chosen = [], seen = new Set();
-      for (const pq of priorityQueries) { const res = searchAnimations(pq, { allowVariation: false }); for (const h of res.slice(0, 2)) { if (!seen.has(h.entry.path)) { seen.add(h.entry.path); chosen.push(h.entry); } } }
-      for (const entry of fbxState.catalog) { if (!seen.has(entry.path) && chosen.length < 48) { seen.add(entry.path); chosen.push(entry); } }
-      (async () => { for (const entry of chosen) { if (fbxState.clipCache.has(entry.path) && fbxState.rawFbxCache.has(entry.path)) continue; await loadClipTracksForEntry(entry, entry.isLocomotion); await new Promise((r) => setTimeout(r, 40)); } })().catch(() => {});
+      for (const pq of priorityQueries) {
+        const res = searchAnimations(pq, { allowVariation: false });
+        if (res.length && !seen.has(res[0].entry.path)) { seen.add(res[0].entry.path); chosen.push(res[0].entry); }
+      }
+      (async () => {
+        for (const entry of chosen) {
+          if (fbxState.clipCache.has(entry.path) && fbxState.rawFbxCache.has(entry.path)) continue;
+          await loadClipTracksForEntry(entry, entry.isLocomotion);
+          await new Promise((r) => setTimeout(r, 90));
+        }
+      })().catch(() => {});
     }
 
     function ensureIdleTracks() {
@@ -984,20 +992,22 @@
 
       const cleanKey = q.replace(/[^a-z0-9_ ]+/g, '').trim();
       const context = String(opts.context || '').trim();
-      const memHits = C.fn.queryTrainingMemory?.(`${q} ${emo} ${context} gesture keyframes`, 4, 'Learned Gestures') || [];
-      for (const mh of memHits) {
-        const jm = String(mh.text || '').match(/(\[\s*\{[\s\S]*\}\s*\])/);
-        if (jm) { try { const parsed = JSON.parse(jm[1]); if (Array.isArray(parsed) && parsed.length) { robot.aiImprovCache.set(cleanKey, parsed); return Object.assign({ status: 'layered_memory', mask: mask.summary }, activateProceduralKeyframesLayer(cleanKey, parsed, opts, mask)); } } catch (_) {} }
-      }
-      if (robot.aiImprovCache.has(cleanKey) && Math.random() < 0.55) {
-        const resC = activateProceduralKeyframesLayer(cleanKey, robot.aiImprovCache.get(cleanKey), opts, mask);
-        if (resC) return Object.assign({ status: 'layered_ai_cached', mask: mask.summary }, resC);
+      const isRecentConcept = (robot.animLayer.recentConcepts || []).slice(-2).includes(cleanKey);
+
+      if (!isRecentConcept && cleanKey.length >= 3) {
+        const memHits = C.fn.queryTrainingMemory?.(cleanKey, 3, 'Learned Gestures') || [];
+        for (const mh of memHits) {
+          const ruleLow = String(mh.text || '').toLowerCase();
+          if (!ruleLow.includes(`"${cleanKey}"`)) continue;
+          const jm = String(mh.text || '').match(/(\[\s*\{[\s\S]*\}\s*\])/);
+          if (jm) { try { const parsed = JSON.parse(jm[1]); if (Array.isArray(parsed) && parsed.length) { robot.aiImprovCache.set(cleanKey, parsed); return Object.assign({ status: 'layered_memory', mask: mask.summary }, activateProceduralKeyframesLayer(cleanKey, parsed, opts, mask)); } } catch (_) {} }
+        }
       }
 
       if (fbxState.catalog.length && !opts.proceduralOnly) {
         const ranked = searchAnimations(q, { emotion: emo, context, excludeLocomotion: !robot.walkTarget.active || !/walk|run|sneak|march|limp/.test(q), excludeInteraction: !/grab|pick/.test(q), preferEmotionGesture: true, minScore: 4.0 });
         const recentPaths = robot.animLayer.recentFbxPaths || [];
-        const cachedMatch = ranked.find((r) => fbxState.clipCache.has(r.entry.path) && !recentPaths.slice(-2).includes(r.entry.path) && (performance.now() - (r.entry.lastUsedMs || 0) > 4500))
+        const cachedMatch = ranked.find((r) => fbxState.clipCache.has(r.entry.path) && !recentPaths.slice(-4).includes(r.entry.path) && (performance.now() - (r.entry.lastUsedMs || 0) > 6000))
           || ranked.find((r) => fbxState.clipCache.has(r.entry.path));
         if (cachedMatch) {
           const en = cachedMatch.entry; en.lastUsedMs = performance.now(); en.useCount = (en.useCount || 0) + 1;
@@ -1012,11 +1022,7 @@
               activateOverlayClip(loaded, q, opts, computePhysicalBoneMask(opts));
             }
           }).catch(() => {});
-        } else if (!ranked.length && !/^(explain|talk|talking|speak|chat)$/.test(q)) {
-          improviseGestureWithAI(cleanKey, mask, context);
         }
-      } else if (!/^(explain|talk|talking|speak|chat)$/.test(q) && !opts.proceduralOnly) {
-        improviseGestureWithAI(cleanKey, mask, context);
       }
 
       const procRes = synthesizeRichProceduralGesture(q, opts, mask);
@@ -1062,6 +1068,7 @@
       }
 
       const ov = al.overlay;
+      al.blendedBoneDeltas = null;
       if (ov) {
         ov.elapsed += dt; ov.time += dt * ov.speed; if (ov.time >= ov.duration && ov.loop) ov.time %= ov.duration;
         const liveMask = computePhysicalBoneMask({ mask: ov.mask }), fadingOut = !ov.loop ? (ov.elapsed >= ov.maxDur - ov.fadeOutDur) : (ov.elapsed >= ov.maxDur);
@@ -1071,13 +1078,27 @@
         else {
           const w = math.minJerk(ov.weight), s = sampleTrackFrame(ov.tracks, Math.min(ov.time, ov.duration), ov.mirror, ov.amp);
           const orgMod = math ? math.fbm1D(elapsedSec * 1.4, ov.seed || 7, 2) * 0.032 : 0;
+          let outDeltas = s.boneDeltas;
           if (al.overlayPrev && al.overlayBlend < 1) {
-            al.overlayBlend = Math.min(1, al.overlayBlend + dt / 0.24);
+            al.overlayBlend = Math.min(1, al.overlayBlend + dt / 0.30);
             const bp = math.minJerk(al.overlayBlend), sP = sampleTrackFrame(al.overlayPrev.tracks, al.overlayPrev.time, al.overlayPrev.mirror, al.overlayPrev.amp);
             s.crouch = THREE.MathUtils.lerp(sP.crouch, s.crouch, bp); s.leanX = THREE.MathUtils.lerp(sP.leanX, s.leanX, bp); s.leanZ = THREE.MathUtils.lerp(sP.leanZ, s.leanZ, bp); s.leanYaw = THREE.MathUtils.lerp(sP.leanYaw, s.leanYaw, bp);
             for (let c = 0; c < 3; c++) { s.lArm[c] = THREE.MathUtils.lerp(sP.lArm[c], s.lArm[c], bp); s.rArm[c] = THREE.MathUtils.lerp(sP.rArm[c], s.rArm[c], bp); }
+            if (sP.boneDeltas && s.boneDeltas) {
+              outDeltas = {};
+              for (const bk of Object.keys(s.boneDeltas)) {
+                const qa = sP.boneDeltas[bk], qb = s.boneDeltas[bk];
+                if (!qa) { outDeltas[bk] = qb; continue; }
+                _qSlerpA.set(qa[0], qa[1], qa[2], qa[3]);
+                _qSlerpB.set(qb[0], qb[1], qb[2], qb[3]);
+                if (math?.safeQuatSlerp) math.safeQuatSlerp(_qSlerpA, _qSlerpB, bp, _qSlerpOut);
+                else { _qSlerpOut.copy(_qSlerpA); if (_qSlerpOut.dot(_qSlerpB) < 0) _qSlerpOut.set(-_qSlerpOut.x, -_qSlerpOut.y, -_qSlerpOut.z, -_qSlerpOut.w); _qSlerpOut.slerp(_qSlerpB, bp).normalize(); }
+                outDeltas[bk] = [_qSlerpOut.x, _qSlerpOut.y, _qSlerpOut.z, _qSlerpOut.w];
+              }
+            }
             if (al.overlayBlend >= 1) al.overlayPrev = null;
           }
+          al.blendedBoneDeltas = outDeltas;
           if (liveMask.hips > 0.05) { const hw = w * liveMask.hips; tgtState.crouch = THREE.MathUtils.lerp(tgtState.crouch, s.crouch, hw * 0.72); tgtState.hipLat = THREE.MathUtils.lerp(tgtState.hipLat, s.hipLat, hw * 0.72); tgtState.hipFore = THREE.MathUtils.lerp(tgtState.hipFore, s.hipFore, hw * 0.72); }
           if (liveMask.spine > 0.05) { const sw = w * liveMask.spine; tgtState.leanX = THREE.MathUtils.lerp(tgtState.leanX, s.leanX + orgMod * 0.4, sw); tgtState.leanZ = THREE.MathUtils.lerp(tgtState.leanZ, s.leanZ, sw); tgtState.leanYaw = THREE.MathUtils.lerp(tgtState.leanYaw, s.leanYaw + (ov.yawBias || 0) * 0.55, sw); }
           if (liveMask.head > 0.05) { const hdw = w * liveMask.head; headBias.yaw += (s.headYaw + (ov.yawBias || 0) * 0.65) * hdw; headBias.pitch += (s.headPitch + (ov.pitchBias || 0)) * hdw; headBias.roll += (s.headRoll + (ov.rollBias || 0)) * hdw; }
@@ -1203,20 +1224,21 @@
 
     function checkPostPhysicsWalkProgress(dt, nowMs) {
       const wt = robot.walkTarget;
-      if (!wt.active || wt.arrivedPos) { wt._lastFramePos?.copy?.(robot.worldPos); wt._lastFrameMs = nowMs; return; }
+      if (!wt.active || wt.arrivedPos) { wt._lastFramePos?.copy?.(robot.worldPos); wt._lastFrameMs = nowMs; wt.totalTimer = 0; return; }
+      wt.totalTimer = (wt.totalTimer || 0) + dt;
       if (!wt._lastFramePos) { wt._lastFramePos = robot.worldPos.clone(); wt._lastFrameMs = nowMs; return; }
       if (nowMs - (wt._lastFrameMs || 0) < 350) return;
       const moved = Math.hypot(robot.worldPos.x - wt._lastFramePos.x, robot.worldPos.z - wt._lastFramePos.z);
       wt._lastFramePos.copy(robot.worldPos); wt._lastFrameMs = nowMs;
-      if (moved < 0.015 && robot.walkSpeedCur > 0.15) {
+      if (moved < 0.018 || wt.totalTimer > 14.0) {
         wt.stuckTimer += 0.35;
-        if (wt.stuckTimer >= 1.6) {
-          wt.stuckTimer = 0; wt.active = false; wt.arrivedPos = false; robot.walkQueue = []; robot.walkSpeedCur = 0;
+        if (wt.stuckTimer >= 1.4 || wt.totalTimer > 14.0) {
+          wt.stuckTimer = 0; wt.totalTimer = 0; wt.active = false; wt.arrivedPos = false; robot.walkQueue = []; robot.walkSpeedCur = 0;
           if (robot.walkStyle && !robot.walkStyle.persistent) robot.walkStyle = null;
-          robot.lastActionResult = { type: 'walk', success: false, reason: 'Could not advance further.', t: nowMs };
+          robot.lastActionResult = { type: 'walk', success: false, reason: 'Path blocked or walk timed out.', t: nowMs };
           const cb = wt.onArrive; wt.onArrive = null; if (!cb) verifyGoalOutcome();
         }
-      } else wt.stuckTimer = Math.max(0, wt.stuckTimer - 0.2);
+      } else wt.stuckTimer = Math.max(0, wt.stuckTimer - 0.25);
     }
 
     // ==================================================================
@@ -1586,36 +1608,19 @@
       if (robot.bodyGrabs.left || robot.bodyGrabs.right || robot.sparring?.active) return;
       const mh = robot.motionHistory, aff = embodiedSelf.affect;
       if (nowMs > mh.idleNextShiftMs) {
-        mh.idleNextShiftMs = nowMs + THREE.MathUtils.clamp((2600 + Math.random() * 4800) - aff.arousal * 1000, 2000, 8000);
-        const flip = Math.random() < 0.72 ? (mh.idleWeightBias >= 0 ? -1 : 1) : (mh.idleWeightBias >= 0 ? 1 : -1);
-        mh.idleWeightBias = flip * (0.010 + Math.random() * 0.024);
-        const flavors = ['relaxed', 'calm_attentive', 'curious_pose', 'folded_pause', 'light_stretch'];
-        _idleBrain.flavor = flavors[pickNonRepeatingVariant('idle_flavor', flavors.length)];
-        _idleBrain.flavorUntilMs = nowMs + 3500 + Math.random() * 3500;
-        if (fbxState.catalog.length && Math.random() < 0.45 && !robot.animLayer.overlay && !robot.activePostureHold && !robot.walkTarget.active) {
-          const idles = fbxState.catalog.filter((c) => c.isIdle && c.path !== robot.idlePath);
-          const pool = idles.length ? idles : fbxState.catalog.filter((c) => c.isIdle);
-          if (pool.length) loadClipTracksForEntry(pool[Math.floor(Math.random() * pool.length)], false).then((res) => { if (res?.tracks) { robot.idleTracks = res.tracks; robot.idleName = res.match?.name || robot.idleName; robot.idlePath = res.match?.path || robot.idlePath; } }).catch(() => {});
-        }
+        mh.idleNextShiftMs = nowMs + 6500 + Math.random() * 4500;
+        const flip = mh.idleWeightBias >= 0 ? -1 : 1;
+        mh.idleWeightBias = flip * (0.008 + Math.random() * 0.014);
       }
       const targetBias = mh.idleWeightBias * (1.0 - embodiedSelf.body.balanceRisk * 0.65);
-      mh.idleShiftPhase = THREE.MathUtils.lerp(mh.idleShiftPhase, targetBias, 1 - Math.exp(-1.15 * dt));
-      const sway = mh.idleShiftPhase, breath = organicNoise(elapsedSec, _idleBrain.seed, 0.40 + aff.arousal * 0.16), driftL = organicNoise(elapsedSec, _idleBrain.seed + 13.7, 0.23), driftR = organicNoise(elapsedSec, _idleBrain.seed + 29.1, 0.27);
+      mh.idleShiftPhase = THREE.MathUtils.lerp(mh.idleShiftPhase, targetBias, 1 - Math.exp(-0.9 * dt));
+      const sway = mh.idleShiftPhase, breath = organicNoise(elapsedSec, _idleBrain.seed, 0.36 + aff.arousal * 0.12);
       const loadCounterLean = Math.min(0.12, (embodiedSelf.body.carriedMassKg || 0) * 0.018);
-      tgtState.hipLat += sway; tgtState.leanZ -= sway * 0.68; tgtState.leanYaw += sway * 0.85 + driftL * 0.03; tgtState.crouch = Math.max(tgtState.crouch, 0.026 + Math.abs(sway) * 0.16); tgtState.leanX += breath * 0.015 - loadCounterLean;
-      if (lFree) {
-        tgtArmL.x += 0.014 + Math.max(0, -sway) * 0.28 + driftL * 0.018;
-        tgtArmL.y += breath * 0.010 + driftL * 0.012;
-        tgtArmL.z += 0.018 + sway * 0.32 + driftR * 0.018;
-        if (_idleBrain.flavor === 'folded_pause') tgtArmL.set(0.14, 0.90 + breath * 0.01, 0.20);
-        else if (_idleBrain.flavor === 'light_stretch') tgtArmL.y += 0.04;
-      }
-      if (rFree) {
-        tgtArmR.x -= 0.014 + Math.max(0, sway) * 0.28 + driftR * 0.018;
-        tgtArmR.y += breath * 0.010 + driftR * 0.012;
-        tgtArmR.z += 0.018 - sway * 0.32 + driftL * 0.018;
-        if (_idleBrain.flavor === 'curious_pose') tgtArmR.set(-0.22, 0.94 + breath * 0.01, 0.16);
-      }
+      tgtState.hipLat += sway; tgtState.leanZ -= sway * 0.62; tgtState.leanYaw += sway * 0.55;
+      tgtState.crouch = Math.max(tgtState.crouch, 0.024 + Math.abs(sway) * 0.14);
+      tgtState.leanX += breath * 0.012 - loadCounterLean;
+      if (lFree) { tgtArmL.x += 0.010 + Math.max(0, -sway) * 0.22; tgtArmL.y += breath * 0.008; tgtArmL.z += 0.012 + sway * 0.20; }
+      if (rFree) { tgtArmR.x -= 0.010 + Math.max(0, sway) * 0.22; tgtArmR.y += breath * 0.008; tgtArmR.z += 0.012 - sway * 0.20; }
     }
 
     function applyPalmPresetLocal(palmName, side, outFwdLocal, outPalmLocal) {
@@ -1777,7 +1782,8 @@
       robot.improvLoop = !!loop; robot.improvHold = !!hold; robot.improvHoldTimer = 0; robot.improvHoldingFinal = false;
       robot.improvHoldDuration = hold ? 3.2 : 1.05;
       robot.improvBaseTracks = null; robot.improvBaseTime = 0; robot.improvState = null; robot.improvTotalSec = 0;
-      robot.improvHoldMaxSec = Number(maxHoldSec) || 0; robot.improvLoopMaxSec = 0; robot.activePostureHold = !!(hold || loop);
+      const isExplicitPosture = /sit|kneel|crouch|lying|wall|mount|self/.test(lowIntent);
+      robot.improvHoldMaxSec = Number(maxHoldSec) || (hold && !isExplicitPosture ? 6.0 : 0); robot.improvLoopMaxSec = 0; robot.activePostureHold = !!(hold || loop);
       if (baseFbx && APP.fbx?.findAndLoadTracks) APP.fbx.findAndLoadTracks(baseFbx).then((res) => { if (res?.tracks && robot.actionEpoch === epoch && robot.mode === 'improvise') robot.improvBaseTracks = res.tracks; }).catch(() => {});
       robot.improvPrev = snapshotImprovPose(); setRobotMode('improvise', 0.24);
       return { status: 'ok', intent, hold: !!hold, loop: !!loop, base_fbx: baseFbx || null };
@@ -2738,26 +2744,20 @@
 
       if (userSocial.demonstration.active && !userSocial.offering.active) { const dId = userSocial.demonstration.entityId; bc.understanding = `Observing demonstration with ${dId}.`; embodiedSetIntention('watch_user_demonstration', 0.92, 0.50, { targetId: dId, strategy: 'observe' }); if (dId && !robot.lookUserForced) setLookTarget(dId, false); bc.action = 'observe_demonstration'; return; }
       if (userBeckoning && userSocial.facingRobotScore > 0.42 && nowMs - robot.initiative.lastBeckonMs > 2800) { robot.initiative.lastBeckonMs = nowMs; bc.understanding = 'User beckoned me closer.'; embodiedSetIntention('respond_to_beckon', 0.90, 0.65, { strategy: 'approach' }); bc.stage = 'ACT'; bc.action = 'walkTo(come_here)'; walkTo('come_here'); return; }
-      if (userWaving && userSocial.facingRobotScore > 0.45 && nowMs - robot.initiative.lastWaveMs > 4500) { robot.initiative.lastWaveMs = nowMs; learnerState.gestureMeanings.wave.observations++; bc.understanding = 'User waved.'; embodiedSetIntention('reciprocate_wave', 0.90, 0.55, { strategy: 'greet' }); setLookTarget('teacher', false); bc.stage = 'ACT'; bc.action = 'composeDynamicGesture(wave)'; composeDynamicGesture('wave', 0.95); return; }
-
-      const userGraceOk = (nowMs - (robot.lastUserCommandMs || 0)) > 26000, autoCooldown = userAvail ? 36000 : 54000;
-      if (userGraceOk && !userBusy && userAvail && (nowMs - embodiedSelf.intention.lastAutonomousActionMs > autoCooldown) && !robot.mountTask && !robot.hangTask && (!robot.priority || robot.priority.level <= 2 || nowMs - robot.priority.sinceMs > 4000)) {
-        if (topInterest && topInterest.salience >= 0.78 && !plannerState.cooldowns.get(topInterest.id)) {
-          const ent = rigids.find((e) => e.id === topInterest.id);
-          if (ent && !isHeldByUserHand(ent) && !isEntityHeldByRobot(ent) && !isAttachedToRobot(ent)) {
-            plannerState.cooldowns.set(ent.id, nowMs + 38000); embodiedSelf.intention.lastAutonomousActionMs = nowMs;
-            bc.understanding = `Noticed ${ent.name || ent.id}; glancing curiously.`;
-            claimPriority(1, 'ambient_curiosity', ent.id);
-            embodiedSetIntention('curious_visual_inspection', 0.82, 0.30, { targetId: ent.id, strategy: 'inspect' });
-            setLookTarget(ent.id, false);
-            bc.stage = 'ACT'; bc.action = `look_curious(${ent.id})`; composeDynamicGesture('curious', 0.72);
-            return;
-          }
-        }
+      if (userWaving && userSocial.facingRobotScore > 0.72 && nowMs - robot.initiative.lastWaveMs > 15000) {
+        robot.initiative.lastWaveMs = nowMs;
+        learnerState.gestureMeanings.wave.observations++;
+        bc.understanding = 'User waved directly at me.';
+        embodiedSetIntention('reciprocate_wave', 0.90, 0.55, { strategy: 'greet' });
+        setLookTarget('teacher', false);
+        bc.stage = 'ACT'; bc.action = 'composeDynamicGesture(wave)';
+        composeDynamicGesture('wave', 0.90);
+        return;
       }
+
       for (const [k, exp] of plannerState.cooldowns.entries()) if (nowMs > exp) plannerState.cooldowns.delete(k);
-      bc.understanding = userBusy ? 'User is focused; remaining calm and attentive.' : 'Room is calm; maintaining attentive human-like presence.';
-      embodiedSetIntention('quiet_attentive_presence', 0.84, 0.08, { strategy: 'observe' }); bc.stage = 'OBSERVE'; bc.plan = 'Natural weight shifts and attentive gaze'; bc.action = 'idle_presence';
+      bc.understanding = userBusy ? 'User is focused; remaining calm and attentive.' : 'Room is calm; awaiting user interaction.';
+      embodiedSetIntention('quiet_attentive_presence', 0.84, 0.05, { strategy: 'observe' }); bc.stage = 'OBSERVE'; bc.plan = 'Natural breathing and attentive gaze'; bc.action = 'idle_presence';
     }
 
     function stepPhysicalInitiative(nowMs) {
@@ -2778,16 +2778,6 @@
           robot.initiative.lastActMs = nowMs; robot.allowCloseToUserUntil = nowMs + 9000; robot.allowCloseInteractionUntil = robot.allowCloseToUserUntil; setLookTarget(offeredEnt.id, false);
           embodiedSetIntention('receive_offered_object', 0.95, 0.82, { targetId: offeredEnt.id }); learnerState.gestureMeanings.offer_object.observations++;
           interactPhysics('pick_up', offeredEnt.id, null, 6.5, 'auto', null, false, 0, false, false, { confused: !spatialMemory.inspectedEntities.has(offeredEnt.id) && (embodiedSelf.affect.confusion || 0) > 0.30 });
-          return;
-        }
-      }
-
-      const hsIntent = userSocial.handshakeIntent;
-      const recentTouch = (nowMs - (robot.touchState?.lastTouchMs || 0) < 4000);
-      if (userSocial.conceptualIntent === 'handshake_invite' && hsIntent?.active && hsIntent.lookingAtRobot && hsIntent.confidence > 0.90 && hsIntent.dwellMs > 1200 && !recentTouch && !robot.held.right.obj && !robot.held.right.sharedObj && (embodiedSelf.social.distanceToUserM < 1.35) && userSocial.facingRobotScore > 0.82) {
-        if (nowMs - (robot.initiative.lastAutoHandshakeMs || 0) > 20000) {
-          robot.initiative.lastAutoHandshakeMs = nowMs;
-          offerHandshake();
           return;
         }
       }
