@@ -93,9 +93,11 @@
     #log-toast.show { opacity: 1; transform: translateY(0); }
     #log-toast.error { border-color: rgba(239,68,68,0.7); color: #fecaca; }
 
-    #scenePanel { position: fixed; top: 64px; left: 12px; width: 322px; max-height: calc(100vh - 180px); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; }
+    #scenePanel { position: fixed; top: 64px; left: 12px; width: 326px; max-height: calc(100vh - 180px); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; }
     #scenePanel.collapsed { display: none; }
     .panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .preset-char-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .preset-char-row button { padding: 5px 4px; font-size: 11px; justify-content: center; }
     .obj-list { display: flex; flex-direction: column; gap: 4px; max-height: 136px; overflow-y: auto; }
     .obj-item { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 5px 7px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid transparent; cursor: pointer; font-size: 12px; }
     .obj-item:hover { background: rgba(255,255,255,0.10); }
@@ -221,6 +223,17 @@
       </div>
     </div>
 
+    <div class="panel-head" style="margin-top:2px;">
+      <span>Ready AI Characters</span>
+      <span id="activeVoiceBadge" style="font-size:10px;color:var(--accent);text-transform:none;">Voice: Aoede</span>
+    </div>
+    <div id="presetCharRow" class="preset-char-row">
+      <button class="btn active" data-char-preset="xbot">Xbot</button>
+      <button class="btn" data-char-preset="dad">Dad</button>
+      <button class="btn" data-char-preset="grandma">Grandma</button>
+      <button class="btn" data-char-preset="grandpa">Grandpa</button>
+    </div>
+
     <div class="anim-row">
       <input id="urlInput" type="text" placeholder="Paste scene/model URL..." style="flex:1;min-width:0;" />
       <button id="loadUrlBtn" class="btn icon-btn active">Load</button>
@@ -320,10 +333,10 @@
       <div class="panel-head"><span>Splat High-Res &amp; Performance</span><button id="resetAiDefaultBtn" class="btn icon-btn" title="Restore Gemini AI Brain to Default Xbot">Reset AI</button></div>
       <div class="anim-row">
         <select id="vrPreset" style="flex:1;font-size:11px;padding:4px 6px;">
-          <option value="maxfps">XR Render: 1.00x (Locked FPS)</option>
-          <option value="smooth" selected>XR Render: 1.06x (Crisp Smooth)</option>
-          <option value="ultrasharp">XR Render: 1.15x (High-Res)</option>
-          <option value="nograin">XR Render: 1.24x (Ultra Detail)</option>
+          <option value="maxfps">XR Render: 0.96x (Locked FPS)</option>
+          <option value="smooth" selected>XR Render: 1.00x (Smooth Sharp)</option>
+          <option value="ultrasharp">XR Render: 1.10x (High-Res)</option>
+          <option value="nograin">XR Render: 1.20x (Ultra Detail)</option>
         </select>
         <select id="dprSelect" style="font-size:11px;padding:4px 6px;">
           <option value="1">1.0x</option>
@@ -503,19 +516,19 @@
       renderer,
       preUpdate: false,
       sortRadial: true,
-      minSortIntervalMs: 24,
-      maxStdDev: Math.sqrt(4.0),
-      maxPixelRadius: 160,
+      minSortIntervalMs: 36,
+      maxStdDev: Math.sqrt(3.25),
+      maxPixelRadius: 128,
       minAlpha: 2.5 / 255,
-      clipXY: 1.42,
+      clipXY: 1.26,
       lodSplatCount: 400_000,
       lodSplatScale: 1.0,
       lodRenderScale: 1.0,
-      coneFov0: 88,
-      coneFov: 128,
+      coneFov0: 82,
+      coneFov: 118,
       coneFoveate: 1.0,
-      outsideFoveate: 0.50,
-      behindFoveate: 0.14,
+      outsideFoveate: 0.36,
+      behindFoveate: 0.0,
       focalAdjustment: 1.0,
       preBlurAmount: 0.0,
       blurAmount: 0.20,
@@ -574,8 +587,16 @@
     const _dragPtTmp = new THREE.Vector3(), _dragDirTmp = new THREE.Vector3();
 
     // =========================================================================
-    // 2. EVENT BUS & SHARED APP NAMESPACE
+    // 2. EVENT BUS, CHARACTER PERSONA REGISTRY & SHARED APP NAMESPACE
     // =========================================================================
+    const DEFAULT_VSPLAT_DIR = './assets/glb/splat/models/';
+    const CHARACTER_PRESETS = [
+      { id: 'xbot', name: 'Xbot', label: 'Xbot (Default)', type: 'GLB', url: '', voice: 'Aoede', ttsPitch: 1.0, ttsRate: 1.06, personaHint: 'default' },
+      { id: 'dad', name: 'Dad', label: 'Dad', type: 'VSPLAT', url: `${DEFAULT_VSPLAT_DIR}dad.vsplat`, relPath: 'assets/glb/splat/models/dad.vsplat', voice: 'Charon', ttsPitch: 0.86, ttsRate: 0.98, personaHint: 'dad' },
+      { id: 'grandma', name: 'Grandma', label: 'Grandma', type: 'VSPLAT', url: `${DEFAULT_VSPLAT_DIR}grandma.vsplat`, relPath: 'assets/glb/splat/models/grandma.vsplat', voice: 'Aoede', ttsPitch: 0.94, ttsRate: 0.94, personaHint: 'grandma' },
+      { id: 'grandpa', name: 'Grandpa', label: 'Grandpa', type: 'VSPLAT', url: `${DEFAULT_VSPLAT_DIR}grandpa.vsplat`, relPath: 'assets/glb/splat/models/grandpa.vsplat', voice: 'Fenrir', ttsPitch: 0.82, ttsRate: 0.91, personaHint: 'grandpa' }
+    ];
+
     const eventListeners = new Map();
     const savedWeightRaw = localStorage.getItem('APP_INST_WEIGHT');
     const initialWeight = savedWeightRaw !== null ? Math.max(0, Math.min(100, Number(savedWeightRaw))) : 50;
@@ -589,6 +610,9 @@
       defaultEnvironmentTex: roomEnvTexture, defaultStudioBg: DEFAULT_STUDIO_BG,
       ambientLight: hemiLight, dirLight, lights: { hemiLight, dirLight, rimLight },
       xrEstimatedLight, xrLightEstimationActive: false, defaultPhysicsMaterial: physDefaultMat,
+
+      characterPresets: CHARACTER_PRESETS,
+      activeCharacterPersona: CHARACTER_PRESETS[0],
 
       instWeight: initialWeight, execMode: weightToMode(initialWeight),
       lang: localStorage.getItem('APP_LANG') || 'en-US',
@@ -729,14 +753,14 @@
     syncCoreHUD();
 
     // =========================================================================
-    // 4. HIGH-RES SPLAT SETTINGS (LOCKED RESOLUTION, ZERO-POPPING PERF)
+    // 4. HIGH-RES SPLAT SETTINGS (SMOOTH HEAD ROTATION, ZERO DETAIL LOSS)
     // =========================================================================
     const SPLAT_MIN = 300_000, SPLAT_MAX = 690_000, SPLAT_DEFAULT = 400_000;
     const VR_PRESETS = {
-      maxfps:     { scale: 1.00, foveation: 0.35, maxSh: 1, minAlpha: 3.5 / 255, lodScale: 1.00 },
-      smooth:     { scale: 1.06, foveation: 0.28, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
-      ultrasharp: { scale: 1.15, foveation: 0.18, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00 },
-      nograin:    { scale: 1.24, foveation: 0.12, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 1.00 }
+      maxfps:     { scale: 0.96, foveation: 0.45, maxSh: 1, minAlpha: 3.5 / 255, lodScale: 1.00 },
+      smooth:     { scale: 1.00, foveation: 0.38, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
+      ultrasharp: { scale: 1.10, foveation: 0.24, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00 },
+      nograin:    { scale: 1.20, foveation: 0.14, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 1.00 }
     };
     const vrPreset = document.getElementById('vrPreset');
     const splatResSlider = document.getElementById('splatResSlider');
@@ -748,7 +772,7 @@
 
     let splatBudget = THREE.MathUtils.clamp(parseInt(splatResSlider.value, 10) || SPLAT_DEFAULT, SPLAT_MIN, SPLAT_MAX);
     let autoPerfEnabled = true, perfTier = 0;
-    const PERF_WINDOW = 28, perfSamples = new Float32Array(PERF_WINDOW), perfSorted = new Float32Array(PERF_WINDOW);
+    const PERF_WINDOW = 36, perfSamples = new Float32Array(PERF_WINDOW), perfSorted = new Float32Array(PERF_WINDOW);
     let perfSampleIdx = 0, perfSampleCount = 0, perfLastChangeMs = -Infinity;
 
     function setSplatsMaxSh(targetSh) {
@@ -765,22 +789,22 @@
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
       spark.preUpdate = false;
       spark.sortRadial = true;
-      spark.minSortIntervalMs = 24;
+      spark.minSortIntervalMs = 42;
       spark.lodSplatCount = splatBudget;
       spark.lodSplatScale = 1.0;
       spark.lodRenderScale = p.lodScale;
-      spark.maxStdDev = Math.sqrt(3.8);
-      spark.maxPixelRadius = 140;
+      spark.maxStdDev = Math.sqrt(3.2);
+      spark.maxPixelRadius = 96;
       spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.40;
+      spark.clipXY = 1.24;
       spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
       spark.blurAmount = 0.20;
-      spark.coneFov0 = 86;
-      spark.coneFov = 124;
+      spark.coneFov0 = 76;
+      spark.coneFov = 112;
       spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.44;
-      spark.behindFoveate = 0.12;
+      spark.outsideFoveate = 0.28;
+      spark.behindFoveate = 0.0;
       if (updateShaders) setSplatsMaxSh(p.maxSh);
       try { renderer.xr.setFoveation(p.foveation); } catch (_) {}
     }
@@ -788,22 +812,22 @@
     function applyDesktopSettings(updateShaders = false) {
       spark.preUpdate = false;
       spark.sortRadial = true;
-      spark.minSortIntervalMs = 24;
+      spark.minSortIntervalMs = 34;
       spark.lodSplatCount = splatBudget;
       spark.lodSplatScale = 1.0;
       spark.lodRenderScale = 1.0;
-      spark.maxStdDev = Math.sqrt(4.0);
-      spark.maxPixelRadius = 160;
+      spark.maxStdDev = Math.sqrt(3.3);
+      spark.maxPixelRadius = 128;
       spark.minAlpha = 2.5 / 255;
-      spark.clipXY = 1.42;
+      spark.clipXY = 1.28;
       spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
       spark.blurAmount = 0.20;
-      spark.coneFov0 = 90;
-      spark.coneFov = 130;
+      spark.coneFov0 = 84;
+      spark.coneFov = 120;
       spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.50;
-      spark.behindFoveate = 0.14;
+      spark.outsideFoveate = 0.36;
+      spark.behindFoveate = 0.0;
       if (updateShaders) setSplatsMaxSh(null);
     }
 
@@ -814,20 +838,20 @@
         applyVRSettings(allowShaderChange);
         const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
         if (tier === 1) {
-          spark.minSortIntervalMs = 30; spark.maxPixelRadius = 120; spark.outsideFoveate = 0.36;
-          try { renderer.xr.setFoveation(Math.min(0.45, p.foveation + 0.10)); } catch (_) {}
+          spark.minSortIntervalMs = 48; spark.maxPixelRadius = 86; spark.outsideFoveate = 0.22;
+          try { renderer.xr.setFoveation(Math.min(0.55, p.foveation + 0.10)); } catch (_) {}
         } else if (tier === 2) {
-          spark.minSortIntervalMs = 36; spark.maxPixelRadius = 100; spark.maxStdDev = Math.sqrt(3.5); spark.outsideFoveate = 0.28; spark.behindFoveate = 0.08;
-          try { renderer.xr.setFoveation(Math.min(0.55, p.foveation + 0.18)); } catch (_) {}
+          spark.minSortIntervalMs = 56; spark.maxPixelRadius = 76; spark.maxStdDev = Math.sqrt(3.0); spark.outsideFoveate = 0.18;
+          try { renderer.xr.setFoveation(Math.min(0.65, p.foveation + 0.18)); } catch (_) {}
         } else if (tier >= 3) {
-          spark.minSortIntervalMs = 45; spark.maxPixelRadius = 85; spark.maxStdDev = Math.sqrt(3.2); spark.outsideFoveate = 0.22; spark.behindFoveate = 0.05;
-          try { renderer.xr.setFoveation(Math.min(0.65, p.foveation + 0.26)); } catch (_) {}
+          spark.minSortIntervalMs = 68; spark.maxPixelRadius = 68; spark.maxStdDev = Math.sqrt(2.85); spark.outsideFoveate = 0.14;
+          try { renderer.xr.setFoveation(Math.min(0.75, p.foveation + 0.26)); } catch (_) {}
         }
       } else {
         applyDesktopSettings(allowShaderChange);
-        if (tier === 1) { spark.minSortIntervalMs = 32; spark.maxPixelRadius = 135; spark.outsideFoveate = 0.42; }
-        else if (tier === 2) { spark.minSortIntervalMs = 40; spark.maxPixelRadius = 110; spark.maxStdDev = Math.sqrt(3.6); spark.outsideFoveate = 0.34; }
-        else if (tier >= 3) { spark.minSortIntervalMs = 48; spark.maxPixelRadius = 92; spark.maxStdDev = Math.sqrt(3.3); spark.outsideFoveate = 0.28; }
+        if (tier === 1) { spark.minSortIntervalMs = 42; spark.maxPixelRadius = 110; spark.outsideFoveate = 0.28; }
+        else if (tier === 2) { spark.minSortIntervalMs = 52; spark.maxPixelRadius = 92; spark.maxStdDev = Math.sqrt(3.05); spark.outsideFoveate = 0.22; }
+        else if (tier >= 3) { spark.minSortIntervalMs = 64; spark.maxPixelRadius = 78; spark.maxStdDev = Math.sqrt(2.9); spark.outsideFoveate = 0.16; }
       }
     }
 
@@ -835,13 +859,13 @@
       if (!(rawDtMs > 1 && rawDtMs < 110)) return;
       perfSamples[perfSampleIdx] = rawDtMs; perfSampleIdx = (perfSampleIdx + 1) % PERF_WINDOW;
       if (perfSampleCount < PERF_WINDOW) perfSampleCount++;
-      if (!autoPerfEnabled || perfSampleCount < PERF_WINDOW || nowMs - perfLastChangeMs < 2400) return;
+      if (!autoPerfEnabled || perfSampleCount < PERF_WINDOW || nowMs - perfLastChangeMs < 3500) return;
       perfSorted.set(perfSamples); perfSorted.sort();
       const medianMs = perfSorted[PERF_WINDOW >> 1], inXR = renderer.xr.isPresenting;
       const targetHz = (inXR ? renderer.xr.getSession()?.frameRate : 0) || (inXR ? 72 : 60), budgetMs = 1000 / targetHz;
       let next = perfTier;
-      if (medianMs > (inXR ? budgetMs * 1.12 : 24.0) && perfTier < 3) next++;
-      else if (medianMs < (inXR ? budgetMs * 0.86 : 16.0) && perfTier > 0) next--;
+      if (medianMs > (inXR ? budgetMs * 1.16 : 26.0) && perfTier < 3) next++;
+      else if (medianMs < (inXR ? budgetMs * 0.84 : 15.0) && perfTier > 0) next--;
       if (next !== perfTier) { perfTier = next; perfLastChangeMs = nowMs; perfSampleCount = 0; applyPerfTier(perfTier, false); }
     }
 
@@ -895,6 +919,8 @@
         } else if ((node.isMesh || node.isPoints) && node.geometry && (!excludeVsplat || !node.userData.isVsplat)) {
           if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
           if (node.geometry.boundingBox && !node.geometry.boundingBox.isEmpty()) { tmp.copy(node.geometry.boundingBox).applyMatrix4(node.matrixWorld); box.union(tmp); has = true; }
+        } else if (!excludeVsplat && typeof node.getBoundingBox === 'function') {
+          try { const b = node.getBoundingBox(true); if (b && !b.isEmpty()) { tmp.copy(b).applyMatrix4(node.matrixWorld); box.union(tmp); has = true; } } catch (_) {}
         }
       });
       if (!has || box.isEmpty()) {
@@ -1209,7 +1235,7 @@
     APP.clearAll = APP.clearAllEntities;
 
     // =========================================================================
-    // 6. SCENE ITEMS, CLASSIFICATIONS, MODES (EDIT / IK / ANIM), & AI BRAIN
+    // 6. SCENE ITEMS, READY CHARACTERS, MODES (EDIT / IK / ANIM) & AI BRAIN
     // =========================================================================
     const sceneItems = [];
     let selectedItem = null, nextItemId = 1, appendMode = false, nextFilePickAdds = false;
@@ -1222,6 +1248,7 @@
     const selTitleEl = document.getElementById('selTitle');
     const classSelect = document.getElementById('classSelect');
     const giveAiBrainBtn = document.getElementById('giveAiBrainBtn');
+    const activeVoiceBadge = document.getElementById('activeVoiceBadge');
     const editModeBtn = document.getElementById('editModeBtn');
     const ikModeBtn = document.getElementById('ikModeBtn');
     const animModeBtn = document.getElementById('animModeBtn');
@@ -1253,6 +1280,99 @@
 
     document.getElementById('btn-open-scene').onclick = () => scenePanel.classList.toggle('collapsed');
     document.getElementById('hideScenePanelBtn').onclick = () => scenePanel.classList.add('collapsed');
+
+    function matchCharacterPresetByName(nameOrId) {
+      const low = String(nameOrId || '').toLowerCase();
+      if (!low || low === 'xbot' || low.includes('xbot') || low === 'default') return CHARACTER_PRESETS[0];
+      return CHARACTER_PRESETS.find(p => p.id !== 'xbot' && (low === p.id || low.includes(p.id))) || CHARACTER_PRESETS[0];
+    }
+
+    function applyCharacterPersona(presetOrName) {
+      const preset = typeof presetOrName === 'object' && presetOrName?.id
+        ? presetOrName
+        : matchCharacterPresetByName(presetOrName);
+      APP.activeCharacterPersona = preset;
+      if (APP._botCore?.personality) {
+        APP._botCore.personality.liveVoice = preset.voice;
+        APP._botCore.personality.ttsPitch = preset.ttsPitch;
+        APP._botCore.personality.ttsRate = preset.ttsRate;
+        APP._botCore.personality.characterId = preset.id;
+        APP._botCore.personality.characterName = preset.name;
+      }
+      if (activeVoiceBadge) activeVoiceBadge.textContent = `Voice: ${preset.voice}`;
+      document.querySelectorAll('#presetCharRow button[data-char-preset]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.charPreset === preset.id);
+      });
+      APP.emit('bot:persona_changed', preset);
+      APP.xrUI?.refreshAssets?.();
+      return preset;
+    }
+    APP.applyCharacterPersona = applyCharacterPersona;
+
+    let presetSwitchInFlight = false;
+    async function selectPresetCharacter(presetIdOrName) {
+      const preset = matchCharacterPresetByName(presetIdOrName);
+      if (presetSwitchInFlight) return { ok: false, busy: true };
+      presetSwitchInFlight = true;
+      try {
+        APP.ui.setStatus(`Switching to ${preset.label}...`, 'busy');
+        if (preset.id === 'xbot') {
+          for (const it of sceneItems) {
+            if (it.isPresetVSplat) it.object.visible = false;
+          }
+          applyCharacterPersona(preset);
+          assignAIBrainToItem(null);
+          APP.ui.setStatus('Active AI: Xbot (Default)', 'ok');
+          APP.ui.toast(`🤖 Active Character: Xbot (Voice: ${preset.voice})`);
+          return { ok: true, preset };
+        }
+
+        await ensureDefaultVSplatSkeleton();
+        let item = sceneItems.find(it => it.type === 'VSPLAT' && it.name.toLowerCase().includes(preset.id));
+        if (!item) {
+          const urlsToTry = [preset.url];
+          const fromAssets = Array.from(APP.importedSplats.values()).find(r => r.cleanName.includes(preset.id));
+          if (fromAssets?.url && !urlsToTry.includes(fromAssets.url)) urlsToTry.unshift(fromAssets.url);
+          if (APP.repo.owner && APP.repo.name) {
+            urlsToTry.push(`https://raw.githubusercontent.com/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/${encodeURIComponent(APP.repo.branch || 'main')}/${preset.relPath}`);
+          }
+          let res = null;
+          for (const u of urlsToTry) {
+            try {
+              res = await loadSingleSource(u, `${preset.id}.vsplat`, true, { classification: 'character', activateAsRobot: false });
+              if (res?.ok && res.item) break;
+            } catch (_) {}
+          }
+          if (!res?.ok || !res.item) throw new Error(`Could not load ${preset.id}.vsplat`);
+          item = res.item;
+          item.isPresetVSplat = true;
+        }
+
+        for (const it of sceneItems) {
+          if (it.isPresetVSplat && it !== item) it.object.visible = false;
+        }
+        item.object.visible = true;
+        if (!item.rigSource && vsplatSkeletonBytes) {
+          await buildVSplatRigSource(vsplatSkeletonBytes, item);
+        }
+        applyCharacterPersona(preset);
+        assignAIBrainToItem(item);
+        APP.ui.setStatus(`Active AI: ${preset.name}`, 'ok');
+        APP.ui.toast(`🎭 Active Character: ${preset.name} (Voice: ${preset.voice})`);
+        return { ok: true, preset, item };
+      } catch (err) {
+        APP.ui.setStatus('Character switch failed', 'err');
+        APP.ui.toast(err.message || String(err), 4500);
+        return { ok: false, error: err.message || String(err) };
+      } finally {
+        presetSwitchInFlight = false;
+      }
+    }
+    APP.selectPresetCharacter = selectPresetCharacter;
+
+    document.querySelectorAll('#presetCharRow button[data-char-preset]').forEach(btn => {
+      btn.onclick = () => selectPresetCharacter(btn.dataset.charPreset);
+    });
 
     function updateInfoBadge() {
       let splats = 0, tris = 0;
@@ -1372,33 +1492,34 @@
     speedSlider.oninput = () => setTimeScale(parseFloat(speedSlider.value));
     playPauseBtn.onclick = () => { if (selectedItem) setTimeScale(getEffectiveTimeScale(selectedItem) === 0 ? 1.0 : 0); };
 
-    function assignAIBrainToItem(item) {
+    async function assignAIBrainToItem(item) {
       if (!APP.bot?.setActiveAICharacter) { APP.ui.toast('AI Companion module (bot.txt / ik.txt) not ready yet.'); return; }
       if (item && item.classification !== 'character') setItemClassification(item, 'character');
       if (item && animMode) setAnimMode(false);
-      if (item && item.type === 'VSPLAT' && !item.rigSource && vsplatSkeletonBytes) {
-        buildVSplatRigSource(vsplatSkeletonBytes, item).catch(() => {});
+      if (item && item.type === 'VSPLAT' && !item.rigSource) {
+        if (!vsplatSkeletonBytes) await ensureDefaultVSplatSkeleton().catch(() => null);
+        if (vsplatSkeletonBytes && !item.rigSource) await buildVSplatRigSource(vsplatSkeletonBytes, item).catch(() => {});
       }
       const res = APP.bot.setActiveAICharacter(item || null);
       if (res?.ok) {
         for (const it of sceneItems) it.isAICharacter = (it === item);
+        applyCharacterPersona(item ? item.name : 'xbot');
         renderScenePanel(); renderInspector();
         if (item?.type === 'VSPLAT' && !item.rigSource && !getItemSkeletonBytes(item)) {
           APP.ui.toast('🦴 Load the 441-joint Skeleton GLB in Scene Panel so AI IK & Handles lock onto the VSplat!', 4800);
-        } else {
-          APP.ui.toast(item ? `🧠 "${item.name}" is now the Active AI Robot Body!` : '🧠 Restored AI Robot Body to Default Xbot.');
         }
       } else APP.ui.toast(res?.error || 'Could not assign AI brain.', true);
     }
     APP.on('bot:body_changed', (activeItem) => {
       for (const it of sceneItems) it.isAICharacter = (it === activeItem);
+      applyCharacterPersona(activeItem ? activeItem.name : 'xbot');
       renderScenePanel(); renderInspector(); APP.xrUI?.refreshSceneList?.();
     });
     giveAiBrainBtn.onclick = () => {
       if (!selectedItem || selectedItem.classification !== 'character') return;
       if (selectedItem.isAICharacter) assignAIBrainToItem(null); else assignAIBrainToItem(selectedItem);
     };
-    document.getElementById('resetAiDefaultBtn').onclick = () => assignAIBrainToItem(null);
+    document.getElementById('resetAiDefaultBtn').onclick = () => selectPresetCharacter('xbot');
 
     function setItemClassification(item, cls) {
       if (!item || !['object', 'character', 'scene'].includes(cls)) return;
@@ -1547,13 +1668,12 @@
         }
         rigHintEl.textContent = isVSplat
           ? (selectedItem.isAICharacter
-              ? (selectedItem.rigSource ? 'AI Robot Active (441-joint Rig Synced)' : 'AI Robot Active — Load 441-Joint Skeleton GLB!')
-              : ((selectedItem.skeletonBytes || vsplatSkeletonBytes) ? (selectedItem.vsplatBlinkNote || '441-joint MetaHuman rig ready') : 'Load 441-joint skeleton GLB to retarget FBX / lip-sync'))
+              ? (selectedItem.rigSource ? 'AI Robot Active (441-joint Rig Synced)' : 'AI Robot Active — Loading 441-Joint Skeleton GLB...')
+              : ((selectedItem.skeletonBytes || vsplatSkeletonBytes) ? (selectedItem.vsplatBlinkNote || '441-joint MetaHuman rig ready') : 'Auto-loading 441-joint skeleton GLB...'))
           : (selectedItem.isAICharacter ? 'Active AI Robot (GLB Skeleton)' : (selectedItem.ik?.rigSummary || ''));
       } else animBoxEl.style.display = 'none';
     }
 
-    // Phone-friendly VSplat runtime diagnostic copier
     vsplatDebugBtn.onclick = async () => {
       const it = selectedItem; if (!it || it.type !== 'VSPLAT') return;
       const o = it.object;
@@ -1735,7 +1855,7 @@
     };
 
     // =========================================================================
-    // 8. VSPLAT MIXAMO FBX RETARGETER + LIP-SYNC + BLINK + RIGSOURCE BRIDGE
+    // 8. VSPLAT MIXAMO FBX RETARGETER + LIP-SYNC + BLINK + CACHED RIG BRIDGE
     // =========================================================================
     const BONE_ALIASES = {
       pelvis:'hips', hip:'hips', root:'hips', rootmotion:'hips', waist:'hips', cog:'hips',
@@ -1782,6 +1902,7 @@
     }
 
     let vsplatSkeletonBytes = null, vsplatSkeletonName = '', vsplatBaking = false;
+    let cachedSkelTemplate = null, defaultVSplatSkelPromise = null;
 
     const VSPLAT_MAP = {
       Hips: 'pelvis', Spine: 'spine_01', Spine1: 'spine_02', Spine2: 'spine_03',
@@ -2358,7 +2479,6 @@
       return writeClipGlb(json, bin, joints, rotArr, transArr, times, clipName ?? 'speech_idle');
     }
 
-    // ---- Build Aligned Three.js `rigSource` & Live 2-Frame Pose GLB Bridge for AI VSplat ----
     function computeBoneWorldBounds(root) {
       root.updateMatrixWorld(true);
       const box = new THREE.Box3(), p = new THREE.Vector3(); let count = 0;
@@ -2378,7 +2498,6 @@
       const skelScene = gltf?.scene || gltf?.scenes?.[0];
       if (!skelScene) return null;
 
-      // Measure raw bone bounds vs VSplat visual bounds so IK handles align 1:1
       skelScene.position.set(0, 0, 0); skelScene.rotation.set(0, 0, 0); skelScene.scale.set(1, 1, 1);
       skelScene.updateMatrixWorld(true);
       const boneBox = computeBoneWorldBounds(skelScene);
@@ -2387,7 +2506,6 @@
       const rigHeight = boneBox ? Math.max(0.01, boneBox.getSize(new THREE.Vector3()).y) : 1.65;
       const baseScale = THREE.MathUtils.clamp((vsHeight * 0.94) / rigHeight, 0.004, 250.0);
 
-      // Align skeleton facing to +Z in rigWrap local space
       const findB = (re) => { let found = null; skelScene.traverse(o => { if (!found && re.test(o.name || '')) found = o; }); return found; };
       const uL = findB(/^upperarm_l$/i), uR = findB(/^upperarm_r$/i);
       const fL = findB(/^foot_l$/i), bL = findB(/^ball_l$/i);
@@ -2424,8 +2542,9 @@
       }
       rigWrap.updateMatrixWorld(true);
 
-      // Attach metadata for fast 2-frame live pose GLB building
-      const { json, bin } = readGlb(skelBytes);
+      const { json, bin } = cachedSkelTemplate
+        ? { json: JSON.parse(cachedSkelTemplate.baseJsonStr), bin: cachedSkelTemplate.baseBin }
+        : readGlb(skelBytes);
       const nodes = json.nodes, joints = json.skins[0].joints, jointSet = new Set(joints);
       const parent = new Map();
       for (const j of joints) for (const c of nodes[j].children ?? []) if (jointSet.has(c)) parent.set(c, j);
@@ -2443,7 +2562,6 @@
       return rigWrap;
     }
 
-    const _liveQ = [0, 0, 0, 1], _liveT = [0, 0, 0];
     function captureRigPoseMap(rigSource) {
       const meta = rigSource?.userData?.skelMeta; if (!meta) return null;
       const { nodes, joints, parent, rootNode, boneByName } = meta;
@@ -2469,8 +2587,16 @@
     }
 
     function buildVSplatLivePoseGlb(skelBytes, prevPose, currPose, duration = 0.14) {
-      const { json, bin } = readGlb(skelBytes);
-      const joints = json.skins[0].joints;
+      const useCached = !!(cachedSkelTemplate && skelBytes === vsplatSkeletonBytes);
+      const json = useCached ? JSON.parse(cachedSkelTemplate.baseJsonStr) : null;
+      let bin = useCached ? cachedSkelTemplate.baseBin : null;
+      let parsedJson = json;
+      if (!parsedJson) {
+        const glbData = readGlb(skelBytes);
+        parsedJson = glbData.json;
+        bin = glbData.bin;
+      }
+      const joints = parsedJson.skins[0].joints;
       const frameTimes = [0, Math.max(0.03, duration)];
       const rotArr = new Map(), transArr = new Map();
       for (const n of joints) {
@@ -2481,7 +2607,7 @@
         t.set(p0.t, 0); t.set(p1.t, 3);
         rotArr.set(n, r); transArr.set(n, t);
       }
-      return writeClipGlb(json, bin, joints, rotArr, transArr, frameTimes, 'live_ik_pose');
+      return writeClipGlb(parsedJson, bin, joints, rotArr, transArr, frameTimes, 'live_ik_pose');
     }
 
     APP.buildVSplatRigSource = buildVSplatRigSource;
@@ -2536,8 +2662,10 @@
     }
 
     async function applyVSplatSpeech(item, t0 = 0) {
-      const sp = item?.vsplatSpeech, skelBytes = getItemSkeletonBytes(item);
+      const sp = item?.vsplatSpeech;
+      let skelBytes = getItemSkeletonBytes(item);
       if (!sp || !item || item.type !== 'VSPLAT') return;
+      if (!skelBytes) skelBytes = await ensureDefaultVSplatSkeleton().catch(() => null);
       if (!skelBytes) { APP.ui.toast('Load the 441-joint skeleton GLB first (Scene Panel → Load Skeleton GLB).', 4500); return; }
       if (vsplatBaking) return;
       vsplatBaking = true;
@@ -2579,6 +2707,9 @@
 
     async function startVSplatSpeech(item, sp) {
       if (!item || item.type !== 'VSPLAT') return { ok: false };
+      if (!getItemSkeletonBytes(item)) {
+        await ensureDefaultVSplatSkeleton().catch(() => null);
+      }
       if (!getItemSkeletonBytes(item)) {
         APP.ui.toast('Load the 441-joint skeleton GLB first (Scene Panel → Load Skeleton GLB).', 4500);
         return { ok: false, error: 'Missing 441-joint skeleton GLB' };
@@ -2644,6 +2775,7 @@
       } catch (err) { APP.ui.toast(err.message, 4500); }
     }
 
+    let _lastSpeechDiagSec = -1;
     function stepVSplatSpeechTick(item, stepSec) {
       const sp = item?.vsplatSpeech;
       if (!sp || !sp.clipDur) return;
@@ -2660,9 +2792,13 @@
         sp.audio.currentTime = sp.t;
       }
       const P = sp.face?.paramsAt(sp.t);
-      if (item === selectedItem && P) {
+      if (item === selectedItem && P && !renderer.xr.isPresenting) {
         if (lipMeterFill) lipMeterFill.style.width = `${Math.round(THREE.MathUtils.clamp(P.jaw * 100, 0, 100))}%`;
-        if (audioTimeEl) audioTimeEl.textContent = `${formatTimeSec(sp.t)}/${formatTimeSec(sp.duration)}`;
+        const secNow = Math.floor(sp.t);
+        if (audioTimeEl && secNow !== _lastSpeechDiagSec) {
+          _lastSpeechDiagSec = secNow;
+          audioTimeEl.textContent = `${formatTimeSec(sp.t)}/${formatTimeSec(sp.duration)}`;
+        }
         if (lipDiagEl) lipDiagEl.textContent = `jaw ${P.jaw.toFixed(2)} · round ${P.round.toFixed(2)} · wide ${P.wide.toFixed(2)} · close ${P.close.toFixed(2)}`;
       }
       if (item.isAICharacter) {
@@ -2672,8 +2808,10 @@
     }
 
     async function registerSkeletonBytes(bytes, filename) {
-      const { json } = readGlb(bytes);
+      const { json, bin } = readGlb(bytes);
       if (!json.skins?.[0]?.joints?.length) throw new Error('This GLB has no skin skeleton.');
+      const baseBinLen = json.buffers?.[0]?.byteLength || bin.byteLength;
+      cachedSkelTemplate = { baseJsonStr: JSON.stringify(json), baseBin: bin.subarray(0, baseBinLen) };
       vsplatSkeletonBytes = bytes; vsplatSkeletonName = filename;
       for (const it of sceneItems) {
         if (it.type === 'VSPLAT') {
@@ -2685,8 +2823,37 @@
       const hasFace = (json.nodes || []).some(n => n.name === 'FACIAL_C_Jaw');
       const lidCnt = (json.nodes || []).filter(nd => /^FACIAL_[LR]_Eyelid(Upper|Lower)/.test(nd.name || '')).length;
       if (selectedItem) renderInspector();
-      APP.ui.toast(`🦴 Loaded "${filename}" (${json.skins[0].joints.length} joints${hasFace ? ` · Lip-Sync + ${lidCnt} Eyelids` : ''})`, 3800);
+      APP.ui.toast(`🦴 Loaded "${filename}" (${json.skins[0].joints.length} joints${hasFace ? ` · Lip-Sync + ${lidCnt} Eyelids` : ''})`, 3200);
+      return bytes;
     }
+
+    async function ensureDefaultVSplatSkeleton() {
+      if (vsplatSkeletonBytes) return vsplatSkeletonBytes;
+      if (defaultVSplatSkelPromise) return defaultVSplatSkelPromise;
+      defaultVSplatSkelPromise = (async () => {
+        const urls = [`${DEFAULT_VSPLAT_DIR}vsplat_skeleton.glb`];
+        const assetHit = Array.from(APP.importedGLBs.values()).find(r => r.cleanName.includes('vsplat_skeleton'));
+        if (assetHit?.url && !urls.includes(assetHit.url)) urls.unshift(assetHit.url);
+        if (APP.repo.owner && APP.repo.name) {
+          urls.push(`https://raw.githubusercontent.com/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/${encodeURIComponent(APP.repo.branch || 'main')}/assets/glb/splat/models/vsplat_skeleton.glb`);
+        }
+        for (const u of urls) {
+          try {
+            const res = await fetch(u, { cache: 'default' });
+            if (!res.ok) continue;
+            const ab = await res.arrayBuffer();
+            if (ab && ab.byteLength > 100) {
+              await registerSkeletonBytes(ab, 'vsplat_skeleton.glb');
+              return vsplatSkeletonBytes;
+            }
+          } catch (_) {}
+        }
+        return null;
+      })();
+      try { return await defaultVSplatSkelPromise; }
+      finally { defaultVSplatSkelPromise = null; }
+    }
+    APP.ensureDefaultVSplatSkeleton = ensureDefaultVSplatSkeleton;
 
     loadSkelBtn.onclick = () => document.getElementById('viggleSkelInput').click();
     document.getElementById('viggleSkelInput').onchange = async (e) => {
@@ -2699,6 +2866,7 @@
     testSpeechBtn.onclick = async () => {
       if (!selectedItem || selectedItem.type !== 'VSPLAT') return;
       try {
+        if (!getItemSkeletonBytes(selectedItem)) await ensureDefaultVSplatSkeleton();
         if (!getItemSkeletonBytes(selectedItem)) { APP.ui.toast('Load the 441-joint skeleton GLB first.', 4000); return; }
         const t = synthTestSpeech(22050);
         const url = URL.createObjectURL(new Blob([encodeWav(t.samples, t.sr)], { type: 'audio/wav' }));
@@ -2802,7 +2970,8 @@
       }
 
       if (ext === 'fbx') {
-        const skelBytes = getItemSkeletonBytes(targetItem);
+        let skelBytes = getItemSkeletonBytes(targetItem);
+        if (!skelBytes) skelBytes = await ensureDefaultVSplatSkeleton().catch(() => null);
         if (!skelBytes) {
           APP.ui.toast('Load the 441-joint skeleton GLB first (Scene Panel → Load Skeleton GLB).', 5000);
           return { ok: false, error: 'Missing 441-joint skeleton GLB' };
@@ -2972,7 +3141,8 @@
           }
         } finally { if (isFile) URL.revokeObjectURL(url); }
       } else if (ext === 'vsplat') {
-        rawObj = await loadVSplat(source); itemType = 'VSPLAT'; classification = opts.classification || 'character';
+        const [loadedVSplat] = await Promise.all([loadVSplat(source), ensureDefaultVSplatSkeleton().catch(() => null)]);
+        rawObj = loadedVSplat; itemType = 'VSPLAT'; classification = opts.classification || 'character';
       } else throw new Error(`Unsupported ".${ext}"`);
 
       rawObj.traverse(n => {
@@ -3064,7 +3234,7 @@
       });
 
       if (item.type === 'GLB' && item.clips.length > 0) playItemClip(item, 0);
-      if (opts.activateAsRobot && classification === 'character') assignAIBrainToItem(item);
+      if (opts.activateAsRobot && classification === 'character') await assignAIBrainToItem(item);
       if (renderer.xr.isPresenting) applyPerfTier(perfTier, true); else applyDesktopSettings(true);
       updateInfoBadge(); selectItem(item);
       if (!renderer.xr.isPresenting && (sceneItems.length === 1 || !isAdding)) frameObject(contentRoot);
@@ -3165,7 +3335,7 @@
       const sizes = [
         [/\b(tree|oak|pine|palm)\b/, 3.8], [/\b(house|building|cabin|tower)\b/, 4.2], [/\bgiraffe\b/, 4.5], [/\belephant\b/, 3.0],
         [/\b(truck|bus|van)\b/, 2.7], [/\b(plane|airplane|jet)\b/, 2.5], [/\btractor\b/, 2.4], [/\bdoor\b/, 2.05], [/\bcamel\b/, 1.85],
-        [/\b(human|person|man|woman|boy|girl|soldier|knight|robot|avatar|character|xbot|ybot)\b/, 1.72], [/\bhorse\b/, 1.65], [/\bcar\b/, 1.5],
+        [/\b(human|person|man|woman|boy|girl|soldier|knight|robot|avatar|character|xbot|ybot|dad|grandma|grandpa)\b/, 1.72], [/\bhorse\b/, 1.65], [/\bcar\b/, 1.5],
         [/\b(cow|deer|lion|tiger|bear|gorilla)\b/, 1.25], [/\bbike\b|\b(bicycle|motorcycle)\b/, 1.1], [/\b(chair|sofa|couch|armchair|desk)\b/, 0.88],
         [/\b(table|bench)\b/, 0.75], [/\b(axe|sword|hammer|bat)\b/, 0.7], [/\b(dog|wolf|fox|sheep|goat|pig)\b/, 0.55], [/\b(tv|television|monitor)\b/, 0.55],
         [/\bshark\b|\bdolphin\b/, 0.6], [/\b(cat|rabbit|duck|chicken|penguin)\b/, 0.30], [/\bbottle\b|\bvase\b/, 0.25], [/\b(ball|soccer|basketball|football|globe)\b/, 0.23],
@@ -3244,7 +3414,7 @@
       return () => { o1(); o2(); o3(); };
     };
 
-    // Training Memory Engine
+    // Training Memory Engine (with outcome reinforcement & optional GitHub sync)
     const TRAIN_MEM_LS_KEY = 'wxrmr_training_memory_dev_v1';
     const TM_STOP = new Set(['the','a','an','and','or','to','of','in','on','at','is','are','be','when','if','with','for','that','this','it','my','your','user','robot','always','never']);
     const tmTokenize = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ').trim().split(/\s+/).filter(t => t && t.length >= 2 && !TM_STOP.has(t));
@@ -3274,6 +3444,7 @@
           APP.modules['training_memory.txt'] = this.serialize();
         } else if (devSaved) { this.parse(devSaved, 'developed'); APP.modules['training_memory.txt'] = devSaved; }
         if (APP.ai?.memory?.learn) for (const e of this.entries) APP.ai.memory.learn({ type: 'training_memory', taskType: e.section.toLowerCase(), rule: e.text, source: 'training_memory.txt' });
+        APP.emit('training_memory:updated', this.entries);
         return this.entries;
       },
       query(q = '', limit = 10, secHint = '') {
@@ -3285,13 +3456,44 @@
           return { entry: e, score: sc };
         }).sort((a, b) => b.score - a.score).slice(0, limit).map(s => s.entry);
       },
-      getPromptBlock(q = '', limit = 10) { const list = this.query(q, limit); return list.length ? 'TRAINING MEMORY (training_memory.txt):\n' + list.map(m => `- [${m.section}] ${m.text}`).join('\n') : ''; },
+      getPromptBlock(q = '', limit = 12) { const list = this.query(q, limit); return list.length ? 'TRAINING MEMORY (training_memory.txt):\n' + list.map(m => `- [${m.section}] ${m.text}`).join('\n') : ''; },
       learn(ruleText, section = 'Learned Experience') {
         const clean = String(ruleText || '').replace(/\s+/g, ' ').trim(); if (clean.length < 6) return { ok: false };
         const ex = this.entries.find(e => e.text.toLowerCase() === clean.toLowerCase());
         if (ex) { ex.confidence = Math.min(0.99, ex.confidence + 0.06); ex.updatedMs = Date.now(); }
         else this.entries.push({ id: `tm_${Date.now()}`, section, text: clean, tokens: tmTokenize(`${section} ${clean}`), confidence: 0.84, source: 'developed', updatedMs: Date.now() });
-        const nextTxt = this.serialize(); APP.modules['training_memory.txt'] = nextTxt; try { localStorage.setItem(TRAIN_MEM_LS_KEY, nextTxt); } catch (_) {} return { ok: true, count: this.entries.length };
+        const nextTxt = this.serialize(); APP.modules['training_memory.txt'] = nextTxt;
+        try { localStorage.setItem(TRAIN_MEM_LS_KEY, nextTxt); } catch (_) {}
+        if (APP.ai?.memory?.learn) APP.ai.memory.learn({ type: 'training_memory', taskType: section.toLowerCase(), rule: clean, source: 'training_memory.txt' });
+        APP.emit('training_memory:updated', this.entries);
+        return { ok: true, count: this.entries.length };
+      },
+      recordOutcome(queryOrRule, success = true) {
+        const hits = this.query(queryOrRule, 2);
+        for (const e of hits) {
+          e.confidence = THREE.MathUtils.clamp(e.confidence + (success ? 0.04 : -0.06), 0.30, 0.99);
+          e.updatedMs = Date.now();
+        }
+        return { ok: true, adjusted: hits.length };
+      },
+      async saveToGitHub(commitMsg = 'Update training_memory.txt from NexusXR self-improvement') {
+        if (!APP.repo?.pat || !APP.repo?.owner || !APP.repo?.name) return { ok: false, error: 'GitHub PAT or repo not configured.' };
+        const contentStr = this.serialize(), br = APP.repo.branch || 'main';
+        const apiUrl = `https://api.github.com/repos/${encodeURIComponent(APP.repo.owner)}/${encodeURIComponent(APP.repo.name)}/contents/training_memory.txt`;
+        let sha = null;
+        try {
+          const curRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(br)}`, { headers: { Authorization: `Bearer ${APP.repo.pat}`, Accept: 'application/vnd.github+json' } });
+          if (curRes.ok) { const j = await curRes.json(); sha = j.sha || null; }
+        } catch (_) {}
+        const b64 = btoa(unescape(encodeURIComponent(contentStr)));
+        const putRes = await fetch(apiUrl, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${APP.repo.pat}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: commitMsg, content: b64, branch: br, ...(sha ? { sha } : {}) })
+        });
+        if (!putRes.ok) return { ok: false, error: `GitHub ${putRes.status}` };
+        try { localStorage.setItem('APP_CACHE_training_memory.txt', contentStr); } catch (_) {}
+        return { ok: true };
       },
       forget(q) {
         const ql = String(q || '').toLowerCase().trim(); if (!ql) return { ok: false, removed: 0 };
@@ -3307,7 +3509,7 @@
         const nextOpts = Object.assign({}, opts), sys = String(nextOpts.systemPrompt || '');
         if (!sys.includes('TRAINING MEMORY')) {
           const last = Array.isArray(nextOpts.messages) && nextOpts.messages.length ? String(nextOpts.messages[nextOpts.messages.length - 1]?.content || '') : String(nextOpts.prompt || '');
-          nextOpts.systemPrompt = [sys, APP.trainingMemory?.getPromptBlock?.(last, 10)].filter(Boolean).join('\n\n');
+          nextOpts.systemPrompt = [sys, APP.trainingMemory?.getPromptBlock?.(last, 12)].filter(Boolean).join('\n\n');
         }
         return await orig(nextOpts);
       };
@@ -3346,6 +3548,7 @@
           }
         } catch (_) {}
       }
+      APP.emit('assets:scanned');
       APP.xrUI?.refreshAssets();
     };
 
@@ -3438,7 +3641,7 @@
     };
 
     // =========================================================================
-    // 10. WEBXR INPUTS, LASER TOGGLE + POINT RETICLE, HAND TRACKING & 3D POKE
+    // 10. WEBXR INPUTS, PRE-WARM SWITCHING, STUCK-HAND CLEANUP & BROADPHASE
     // =========================================================================
     const isObjVisible = (o) => { let c = o; while (c) { if (c.visible === false) return false; c = c.parent; } return true; };
     function createHandSlot(id, isCtrl = false, isHand = false) {
@@ -3466,19 +3669,30 @@
       const ctrl = renderer.xr.getController(idx), grip = renderer.xr.getControllerGrip(idx), hand = renderer.xr.getHand(idx);
       grip.add(controllerModelFactory.createControllerModel(grip));
       hand.add(handModelFactory.createHandModel(hand, 'mesh'));
+      grip.visible = false;
+      hand.visible = false;
       xrRig.add(ctrl, grip, hand);
       let handedness = idx === 0 ? 'left' : 'right';
       ctrl.addEventListener('connected', (e) => {
         handedness = (e.data.handedness && e.data.handedness !== 'none') ? e.data.handedness : handedness;
         ctrl.userData.xrSource = e.data; ctrl.userData.handedness = handedness;
         const slot = APP.hands[handedness] || APP.hands.right;
+        const isHandSrc = !!e.data.hand;
         slot.xrController = ctrl; slot.xrHand = hand;
-        slot.isController = !e.data.hand; slot.isHand = !!e.data.hand;
-        if (e.data.gamepad) slot.gamepad = e.data.gamepad; else if (e.data.hand) slot.gamepad = null;
+        slot.isController = !isHandSrc; slot.isHand = isHandSrc;
+        if (e.data.gamepad) slot.gamepad = e.data.gamepad; else if (isHandSrc) slot.gamepad = null;
+        if (isHandSrc) {
+          grip.visible = false;
+        } else {
+          hand.visible = false;
+          grip.visible = true;
+        }
         slot.active = true; slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
       });
       ctrl.addEventListener('disconnected', () => {
         isSelectDown[idx] = false; isSqueezeDown[idx] = false; ctrl.userData.xrSource = null;
+        grip.visible = false;
+        hand.visible = false;
         const slot = APP.hands[handedness];
         const otherOwns = xrControllers.some((o) => o.ctrl !== ctrl && o.ctrl.userData.xrSource && o.ctrl.userData.handedness === handedness);
         if (slot && slot.xrController === ctrl && !otherOwns) {
@@ -3492,6 +3706,13 @@
       ctrl.addEventListener('squeezestart', () => { isSqueezeDown[idx] = true; }); ctrl.addEventListener('squeezeend', () => { isSqueezeDown[idx] = false; });
       return { idx, ctrl, grip, hand, getHandedness: () => ctrl.userData.handedness || handedness };
     });
+
+    function prewarmXRInputs() {
+      const prevVis = xrControllers.map(e => ({ g: e.grip.visible, h: e.hand.visible }));
+      for (const e of xrControllers) { e.grip.visible = true; e.hand.visible = true; }
+      try { renderer.compile(xrRig, camera); } catch (_) {}
+      xrControllers.forEach((e, i) => { e.grip.visible = prevVis[i].g; e.hand.visible = prevVis[i].h; });
+    }
 
     const raycaster = new THREE.Raycaster(), pointerNDC = new THREE.Vector2();
     raycaster.far = 5.0;
@@ -3607,12 +3828,12 @@
     window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
     // =========================================================================
-    // 11. IN-WEBXR 3D STUDIO BROWSER (Assets, Scene List, Anims, Audio & Kbd)
+    // 11. IN-WEBXR 3D STUDIO BROWSER (Chars, Assets, Scene List, Anims & Kbd)
     // =========================================================================
     APP.xrUI = (function () {
       const uiRoot = new THREE.Group(); uiRoot.name = 'NXR_IN_XR_STUDIO_UI'; uiRoot.userData.skipRealism = true; scene.add(uiRoot);
       const UP = new THREE.Vector3(0, 1, 0);
-      const state = { assetsOpen: false, kbdOpen: false, assetsFilter: 'all', assetsPage: 0, searchQuery: '', cmdText: '', kbdMode: 'command', kbdLang: APP.lang?.startsWith('ar') ? 'ar' : 'en', shift: false, hoveredKeyId: null, hoveredAssetId: null, dragTarget: null, lastTouchMap: new Map(), lastRedrawMs: 0 };
+      const state = { assetsOpen: false, kbdOpen: false, assetsFilter: 'chars', assetsPage: 0, searchQuery: '', cmdText: '', kbdMode: 'command', kbdLang: APP.lang?.startsWith('ar') ? 'ar' : 'en', shift: false, hoveredKeyId: null, hoveredAssetId: null, dragTarget: null, lastTouchMap: new Map(), lastRedrawMs: 0 };
       const EN_ROWS = [['1','2','3','4','5','6','7','8','9','0','⌫'],['q','w','e','r','t','y','u','i','o','p'],['a','s','d','f','g','h','j','k','l','_'],['⇧','z','x','c','v','b','n','m','.','-'],['CLR','EN/AR','SPACE','SEND / GO']];
       const AR_ROWS = [['1','2','3','4','5','6','7','8','9','0','⌫'],['ض','ص','ث','ق','ف','غ','ع','ه','خ','ح','ج'],['ش','س','ي','ب','ل','ا','ت','ن','م','ك','ط'],['ئ','ء','ؤ','ر','لا','ى','ة','و','ز','ظ','د'],['مسح','EN/AR','مسافة','إرسال / بحث']];
 
@@ -3645,6 +3866,17 @@
 
       function getFilteredItems() {
         const q = state.searchQuery.trim().toLowerCase();
+        if (state.assetsFilter === 'chars') {
+          const activeId = APP.activeCharacterPersona?.id || 'xbot';
+          return CHARACTER_PRESETS.map(p => ({
+            kind: 'char_preset',
+            preset: p,
+            name: p.label,
+            tag: p.id === activeId ? '🧠 ACTIVE' : p.type,
+            sub: `Voice: ${p.voice}${p.type === 'VSPLAT' ? ' · Auto 441-Skel' : ''}`,
+            selected: p.id === activeId
+          })).filter(a => !q || a.name.toLowerCase().includes(q));
+        }
         if (state.assetsFilter === 'scene_list') {
           return sceneItems.map((it, idx) => ({ kind: 'scene_item', item: it, name: it.name, tag: it.isAICharacter ? '🧠AI' : (it.type === 'VSPLAT' ? 'VSPLAT' : it.classification.toUpperCase()), sub: `${it === selectedItem ? '✓ SELECTED · ' : ''}${it.type} (${idx + 1})`, selected: it === selectedItem })).filter(a => !q || a.name.toLowerCase().includes(q));
         }
@@ -3669,16 +3901,19 @@
         drawFn(b) {
           const { ctx, canvasW: W, canvasH: H } = b; ctx.clearRect(0, 0, W, H);
           drawRoundRect(ctx, 4, 4, W - 8, H - 8, 20, 'rgba(6,16,28,0.95)', '#00f0b4', 3);
-          ctx.fillStyle = '#00f0b4'; ctx.font = 'bold 21px system-ui,sans-serif';
-          const titleTxt = state.assetsFilter === 'scene_list' ? '🎭 Scene List (Select / AI Body)' : (state.assetsFilter === 'anim' ? `🎞️ Anims → ${selectedItem?.name?.slice(0, 12) || 'Select Char'}` : (state.assetsFilter === 'audio' ? `🎵 Audio → ${selectedItem?.name?.slice(0, 12) || 'Select Char'}` : '📦 Assets & Splats'));
-          drawTxt(ctx, titleTxt, 20, 34, 'left', 240);
-          const tabs = [['all','All'],['scene_list','Scene List'],['anim','Anims'],['audio','MP3'],['splat','Splat'],['glb','GLB']];
-          let tx = 268;
-          for (const [tid, tlbl] of tabs) {
-            const act = state.assetsFilter === tid, hov = state.hoveredAssetId === 'tab_' + tid, tw = tid === 'scene_list' ? 104 : 72;
+          ctx.fillStyle = '#00f0b4'; ctx.font = 'bold 20px system-ui,sans-serif';
+          const titleTxt = state.assetsFilter === 'chars' ? '🤖 Ready AI Characters'
+            : (state.assetsFilter === 'scene_list' ? '🎭 Scene List (AI Body)'
+            : (state.assetsFilter === 'anim' ? `🎞️ Anims → ${selectedItem?.name?.slice(0, 10) || 'Char'}`
+            : (state.assetsFilter === 'audio' ? `🎵 Audio → ${selectedItem?.name?.slice(0, 10) || 'Char'}` : '📦 Assets & Splats')));
+          drawTxt(ctx, titleTxt, 18, 34, 'left', 200);
+          const tabs = [['chars','Chars',64],['scene_list','Scene',68],['all','All',50],['anim','Anims',66],['audio','MP3',54],['splat','Splat',58],['glb','GLB',54]];
+          let tx = 226;
+          for (const [tid, tlbl, tw] of tabs) {
+            const act = state.assetsFilter === tid, hov = state.hoveredAssetId === 'tab_' + tid;
             drawRoundRect(ctx, tx, 15, tw, 38, 10, act ? '#065f46' : (hov ? '#0e7490' : '#0f253d'), act ? '#00f0b4' : '#38bdf8', 2);
-            ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui,sans-serif'; drawTxt(ctx, tlbl, tx + tw * 0.5, 34);
-            b.addZone('tab_' + tid, tx, 15, tw, 38, () => { state.assetsFilter = tid; state.assetsPage = 0; assetsBoard.redraw(); }); tx += tw + 6;
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 14px system-ui,sans-serif'; drawTxt(ctx, tlbl, tx + tw * 0.5, 34);
+            b.addZone('tab_' + tid, tx, 15, tw, 38, () => { state.assetsFilter = tid; state.assetsPage = 0; assetsBoard.redraw(); }); tx += tw + 5;
           }
           drawRoundRect(ctx, 766, 15, 102, 38, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#bae6fd'; ctx.font = 'bold 15px system-ui,sans-serif'; drawTxt(ctx, '↻ Scan', 817, 34);
           b.addZone('scan', 766, 15, 102, 38, async () => { await APP.scanRepoAssets(); assetsBoard.redraw(); });
@@ -3710,11 +3945,12 @@
               const c = idx % cols, r = Math.floor(idx / cols), ax = gx + c * (cw + gap), ay = gy + r * (ch + gap), zid = 'asset_' + idx, hov = state.hoveredAssetId === zid;
               const isSel = !!a.selected;
               drawRoundRect(ctx, ax, ay, cw, ch, 14, isSel ? '#0c4a6e' : (hov ? '#103b54' : '#0b2238'), isSel ? '#00f0b4' : (hov ? '#ffffff' : 'rgba(56,189,248,0.45)'), (isSel || hov) ? 3.5 : 2);
-              drawRoundRect(ctx, ax + 12, ay + 12, 82, 24, 6, isSel ? '#065f46' : '#064e3b', '#00f0b4', 1); ctx.fillStyle = '#6ee7b7'; ctx.font = 'bold 13px system-ui,sans-serif'; drawTxt(ctx, a.tag, ax + 53, ay + 24);
+              drawRoundRect(ctx, ax + 12, ay + 12, 96, 24, 6, isSel ? '#065f46' : '#064e3b', '#00f0b4', 1); ctx.fillStyle = '#6ee7b7'; ctx.font = 'bold 12px system-ui,sans-serif'; drawTxt(ctx, a.tag, ax + 60, ay + 24);
               ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 18px system-ui,sans-serif'; drawTxt(ctx, a.name, ax + cw / 2, ay + 66, 'center', cw - 20);
               ctx.fillStyle = isSel ? '#6ee7b7' : '#94a3b8'; ctx.font = '13px system-ui,sans-serif'; drawTxt(ctx, a.sub || 'Tap', ax + cw / 2, ay + 100, 'center', cw - 20);
               b.addZone(zid, ax, ay, cw, ch, () => {
-                if (a.kind === 'scene_item') { selectItem(a.item); APP.ui.toast(`Selected: ${a.name}`, 1600); assetsBoard.redraw(); }
+                if (a.kind === 'char_preset') { selectPresetCharacter(a.preset.id).then(() => assetsBoard.redraw()); }
+                else if (a.kind === 'scene_item') { selectItem(a.item); APP.ui.toast(`Selected: ${a.name}`, 1600); assetsBoard.redraw(); }
                 else if (a.kind === 'anim') APP.applyAnimationToItem(a.url, a.name, selectedItem);
                 else if (a.kind === 'audio') APP.bindAudioToItem(a.url, a.name, selectedItem);
                 else { APP.spawnAsset(a.url || a.cleanName); APP.ui.toast(`Spawning ${a.name}...`, 1800); }
@@ -3788,7 +4024,8 @@
             const hits = getFilteredItems();
             if (hits.length) {
               const a = hits[0];
-              if (a.kind === 'scene_item') selectItem(a.item);
+              if (a.kind === 'char_preset') selectPresetCharacter(a.preset.id).then(() => assetsBoard.redraw());
+              else if (a.kind === 'scene_item') selectItem(a.item);
               else if (a.kind === 'anim') APP.applyAnimationToItem(a.url, a.name, selectedItem);
               else if (a.kind === 'audio') APP.bindAudioToItem(a.url, a.name, selectedItem);
               else { APP.spawnAsset(a.url || a.cleanName); APP.ui.toast(`Spawning ${a.name}...`, 1800); }
@@ -3824,6 +4061,7 @@
         syncPokeRegistration();
       }
       function toggleAssets() { openAssets(!state.assetsOpen); }
+      function openCharacters() { openAssets(true, 'chars'); }
       function openSceneList() { openAssets(true, 'scene_list'); }
       function openAnims() { openAssets(true, 'anim'); }
       function openAudios() { openAssets(true, 'audio'); }
@@ -3890,7 +4128,7 @@
       function onDesktopPointerUp() { if (state.dragTarget?.isDesktop) state.dragTarget = null; }
       function onDesktopHover(origin, dir) { dRay.set(origin, dir); for (const b of boards) { if (!b.grp.visible) continue; const h = dRay.intersectObject(b.screen, false); if (h.length && h[0].uv) for (const z of b.zones) if (h[0].uv.x >= z.u0 && h[0].uv.x <= z.u1 && h[0].uv.y >= z.v0 && h[0].uv.y <= z.v1) { setHover(b, z.id); return; } } }
       return {
-        openAssets, toggleAssets, openSceneList, openAnims, openAudios,
+        openAssets, toggleAssets, openCharacters, openSceneList, openAnims, openAudios,
         openKeyboard, toggleKeyboard, showXRDock: () => {},
         refreshAssets: () => { if (assetsBoard.grp.visible) assetsBoard.redraw(); },
         refreshSceneList: () => { if (assetsBoard.grp.visible && state.assetsFilter === 'scene_list') assetsBoard.redraw(); },
@@ -3899,7 +4137,7 @@
     })();
 
     // =========================================================================
-    // 12. WEBXR SESSION MANAGEMENT (WITH BLACK-SCREEN EXIT RESTORE FIX)
+    // 12. WEBXR SESSION MANAGEMENT (PRE-WARMED INPUTS + BLACK-SCREEN EXIT FIX)
     // =========================================================================
     let xrSupportsAR = null;
     if (navigator.xr) navigator.xr.isSessionSupported('immersive-ar').then((v) => { xrSupportsAR = !!v; }).catch(() => { xrSupportsAR = false; });
@@ -3998,6 +4236,7 @@
         session.addEventListener('end', () => {
           stopXRLoop();
           APP.xrMode = 'none'; APP.isAR = false; APP.isVR = false;
+          for (const e of xrControllers) { e.hand.visible = false; e.grip.visible = false; }
           document.body.classList.remove('xr-presenting');
           restoreDesktopRendererAndCamera();
           applyDesktopSettings(false);
@@ -4016,6 +4255,7 @@
         });
 
         await renderer.xr.setSession(session);
+        prewarmXRInputs();
         controls.enabled = false;
         gizmoHelper.visible = false;
         scenePanel.classList.add('collapsed');
@@ -4202,7 +4442,18 @@
 
     APP.speakTTS = (text) => {
       if (!text || !('speechSynthesis' in window)) return;
-      try { window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = /[\u0600-\u06FF]/.test(text) ? 'ar-SA' : (APP.lang || 'en-US'); u.rate = 1.05; APP.isSpeakingTTS = true; APP.ttsSpeaking = true; u.onend = () => setTimeout(() => { APP.isSpeakingTTS = false; APP.ttsSpeaking = false; }, 220); u.onerror = () => { APP.isSpeakingTTS = false; APP.ttsSpeaking = false; }; window.speechSynthesis.speak(u); } catch (_) {}
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = /[\u0600-\u06FF]/.test(text) ? 'ar-SA' : (APP.lang || 'en-US');
+        const p = APP.activeCharacterPersona;
+        u.pitch = p?.ttsPitch ?? 1.0;
+        u.rate = p?.ttsRate ?? 1.05;
+        APP.isSpeakingTTS = true; APP.ttsSpeaking = true;
+        u.onend = () => setTimeout(() => { APP.isSpeakingTTS = false; APP.ttsSpeaking = false; }, 220);
+        u.onerror = () => { APP.isSpeakingTTS = false; APP.ttsSpeaking = false; };
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
     };
     APP.toggleMic = async (forceState) => {
       const target = typeof forceState === 'boolean' ? forceState : !APP.micActive;
@@ -4271,11 +4522,13 @@
     APP.updateHeadPose = () => {
       if (renderer.xr.isPresenting && typeof renderer.xr.updateCamera === 'function') { try { renderer.xr.updateCamera(camera); } catch (_) {} }
       const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
-      cam.updateMatrixWorld(true); cam.getWorldPosition(APP.headPos); cam.getWorldQuaternion(APP.headQuat);
+      if (!renderer.xr.isPresenting) cam.updateMatrixWorld(true);
+      cam.getWorldPosition(APP.headPos);
+      cam.getWorldQuaternion(APP.headQuat);
       APP.headFwd.set(0, 0, -1).applyQuaternion(APP.headQuat).normalize();
     };
 
-    const xrRaycaster = new THREE.Raycaster(), _handVelTmp = new THREE.Vector3();
+    const xrRaycaster = new THREE.Raycaster(), _handVelTmp = new THREE.Vector3(), _raySphereC = new THREE.Vector3();
     xrRaycaster.far = 5.0;
     const _rayTargetsCache = [];
 
@@ -4288,39 +4541,43 @@
 
     function updateXRInputs(frame, refSpace, dt) {
       if (!renderer.xr.isPresenting || !frame || !refSpace) {
+        for (const entry of xrControllers) { entry.hand.visible = false; entry.grip.visible = false; }
         APP.hands.left.active = false; APP.hands.right.active = false; APP.hands.left.hasPrevPos = false; APP.hands.right.hasPrevPos = false;
+        APP.hands.left.isHand = false; APP.hands.right.isHand = false; APP.hands.left.isController = false; APP.hands.right.isController = false;
         APP.hands.left.rayLine.visible = false; APP.hands.right.rayLine.visible = false; APP.hands.left.hitDot.visible = false; APP.hands.right.hitDot.visible = false;
         APP.hands.dhand.active = true; updateSlotVelocity(APP.hands.dhand, dt); return;
       }
       APP.hands.dhand.active = false; APP.hands.dhand.hasPrevPos = false;
-
-      _rayTargetsCache.length = 0;
-      for (const p of APP.pokeTargets) if (isObjVisible(p)) _rayTargetsCache.push(p);
-      for (let i = 0; i < APP.entities.length; i++) { const e = APP.entities[i]; if (e && e.group?.parent && e.grabbable && !e._drawingInProgress && !e._drawingLocked && isObjVisible(e.group)) _rayTargetsCache.push(e.group); }
 
       for (const entry of xrControllers) {
         const slot = APP.hands[entry.getHandedness()] || APP.hands.right;
         const srcData = entry.ctrl.userData.xrSource;
         const prevPinch = slot.pinching, prevGrip = slot.gripping, prevTrig = slot.trigger;
         const jIndex = entry.hand?.joints?.['index-finger-tip'];
-        const handTrackedNow = !!(jIndex && jIndex.visible && (!srcData || srcData.hand));
+        const jWrist = entry.hand?.joints?.['wrist'];
+        const handTrackedNow = !!(jIndex && jIndex.visible && jWrist && jWrist.visible && (!srcData || srcData.hand));
+        const controllerActiveNow = !handTrackedNow && !!(entry.ctrl && srcData && !srcData.hand && (srcData.gamepad || entry.ctrl.visible));
 
         if (handTrackedNow) {
-          const jW = entry.hand.joints['wrist'], jT = entry.hand.joints['thumb-tip'], jM = entry.hand.joints['middle-finger-tip'], jR = entry.hand.joints['ring-finger-tip'], jP = entry.hand.joints['pinky-finger-tip'];
+          const jT = entry.hand.joints['thumb-tip'], jM = entry.hand.joints['middle-finger-tip'], jR = entry.hand.joints['ring-finger-tip'], jP = entry.hand.joints['pinky-finger-tip'];
           slot.xrController = entry.ctrl; slot.xrHand = entry.hand;
           slot.active = true; slot.isHand = true; slot.isController = false;
+          entry.grip.visible = false;
+          entry.hand.visible = !(APP.vrArms?.isEnabled?.());
           jIndex.getWorldPosition(slot.fingerTips.index);
           if (jT) jT.getWorldPosition(slot.fingerTips.thumb); if (jM) jM.getWorldPosition(slot.fingerTips.middle);
           if (jR) jR.getWorldPosition(slot.fingerTips.ring); if (jP) jP.getWorldPosition(slot.fingerTips.pinky);
-          if (jW) { jW.getWorldPosition(slot.wristPos); jW.getWorldQuaternion(slot.quat); }
+          jWrist.getWorldPosition(slot.wristPos); jWrist.getWorldQuaternion(slot.quat);
           slot.pos.lerpVectors(slot.fingerTips.index, slot.fingerTips.thumb, 0.5);
           if (entry.ctrl?.visible) { entry.ctrl.updateMatrixWorld(true); entry.ctrl.getWorldPosition(slot.rayOrigin); entry.ctrl.getWorldQuaternion(slot.rayQuat); slot.dir.set(0, 0, -1).applyQuaternion(slot.rayQuat).normalize(); slot.rayDir.copy(slot.dir); }
           else { slot.rayOrigin.copy(slot.pos); slot.rayQuat.copy(slot.quat); slot.dir.set(0, 0, -1).applyQuaternion(slot.quat).normalize(); slot.rayDir.copy(slot.dir); }
           slot.pinching = slot.fingerTips.index.distanceTo(slot.fingerTips.thumb) < 0.028 || isSelectDown[entry.idx]; slot.trigger = slot.pinching;
           slot.gripping = (slot.fingerTips.middle.distanceTo(slot.wristPos) < 0.085) || isSqueezeDown[entry.idx];
-        } else if (entry.ctrl && (srcData?.gamepad || entry.ctrl.visible)) {
+        } else if (controllerActiveNow) {
           slot.xrController = entry.ctrl;
           slot.isHand = false; slot.isController = true; slot.active = true;
+          entry.hand.visible = false;
+          entry.grip.visible = true;
           if (srcData?.gamepad) slot.gamepad = srcData.gamepad;
           entry.ctrl.updateMatrixWorld(true); entry.ctrl.getWorldPosition(slot.pos); entry.ctrl.getWorldQuaternion(slot.quat);
           slot.rayQuat.copy(slot.quat); slot.dir.set(0, 0, -1).applyQuaternion(slot.quat).normalize(); slot.rayOrigin.copy(slot.pos); slot.rayDir.copy(slot.dir);
@@ -4328,10 +4585,13 @@
           slot.trigger = !!(src?.buttons?.[0] && (src.buttons[0].pressed || src.buttons[0].value > 0.35)) || isSelectDown[entry.idx]; slot.pinching = slot.trigger;
           slot.gripping = !!(src?.buttons?.[1] && (src.buttons[1].pressed || src.buttons[1].value > 0.35)) || isSqueezeDown[entry.idx];
         } else {
-          if (slot.xrController === entry.ctrl) {
+          entry.hand.visible = false;
+          entry.grip.visible = false;
+          if (slot.xrController === entry.ctrl || !slot.active) {
             if (slot.heldEntity) releaseFromSlot(slot);
             slot.active = false; slot.isHand = false; slot.isController = false;
             slot.trigger = false; slot.pinching = false; slot.gripping = false;
+            slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
             slot.rayLine.visible = false; slot.hitDot.visible = false;
           }
           continue;
@@ -4339,10 +4599,21 @@
         updateSlotVelocity(slot, dt);
         slot.justPinched = slot.pinching && !prevPinch; slot.justTriggered = slot.trigger && !prevTrig; slot.justGripped = slot.gripping && !prevGrip;
 
-        if (slot.active && (entry.ctrl?.visible || !slot.isHand)) {
+        if (slot.active && !slot.isHand) {
           let beamLen = 3.0, hitPoint = null;
+          xrRaycaster.set(slot.rayOrigin, slot.rayDir);
+          _rayTargetsCache.length = 0;
+          for (const p of APP.pokeTargets) if (isObjVisible(p)) _rayTargetsCache.push(p);
+          for (let i = 0; i < APP.entities.length; i++) {
+            const e = APP.entities[i];
+            if (!e || !e.group?.parent || !e.grabbable || e._drawingInProgress || e._drawingLocked || !isObjVisible(e.group)) continue;
+            const bc = e.group.userData?._boundsCache?.bounds;
+            if (bc) { _raySphereC.set(bc.center[0], bc.center[1], bc.center[2]); }
+            else { e.group.getWorldPosition(_raySphereC); }
+            const r = (bc ? bc.radius : (e.physics?.radius || 0.25)) + 0.16;
+            if (xrRaycaster.ray.distanceSqToPoint(_raySphereC) <= r * r) _rayTargetsCache.push(e.group);
+          }
           if (_rayTargetsCache.length) {
-            xrRaycaster.set(slot.rayOrigin, slot.rayDir);
             const hits = xrRaycaster.intersectObjects(_rayTargetsCache, true);
             for (let i = 0; i < hits.length; i++) {
               const h = hits[i];
@@ -4381,8 +4652,11 @@
     }
 
     const _planePool = [], _planeQuat = new THREE.Quaternion();
-    function updateXRPlanes(frame, refSpace) {
+    let _lastPlaneScanMs = -Infinity;
+    function updateXRPlanes(frame, refSpace, nowMs = performance.now()) {
       if (!frame?.detectedPlanes || !refSpace) return;
+      if (nowMs - _lastPlaneScanMs < 150) return;
+      _lastPlaneScanMs = nowMs;
       APP.planes.length = 0;
       let pIdx = 0;
       for (const xrPlane of frame.detectedPlanes) {
@@ -4416,10 +4690,28 @@
         for (let i = 0; i < APP.planes.length; i++) {
           const p = APP.planes[i]; if (p.orientation !== 'horizontal' || p.pos.y <= 0.12) continue;
           const hx = Math.max(0.08, (p.box.max.x - p.box.min.x) * 0.5), hz = Math.max(0.08, (p.box.max.z - p.box.min.z) * 0.5);
+          const cx = (p.box.min.x + p.box.max.x) * 0.5, cy = p.pos.y - 0.025, cz = (p.box.min.z + p.box.max.z) * 0.5;
           let b = xrPlaneBodies[hCount];
-          if (!b) { b = new CANNON.Body({ mass: 0, material: physDefaultMat }); b.addShape(new CANNON.Box(new CANNON.Vec3(hx, 0.025, hz))); physicsWorld.addBody(b); xrPlaneBodies.push(b); }
-          else { b.shapes[0].halfExtents.set(hx, 0.025, hz); b.shapes[0].updateConvexPolyhedronRepresentation?.(); b.updateBoundingRadius(); }
-          b.position.set((p.box.min.x + p.box.max.x) * 0.5, p.pos.y - 0.025, (p.box.min.z + p.box.max.z) * 0.5);
+          if (!b) {
+            b = new CANNON.Body({ mass: 0, material: physDefaultMat });
+            b.addShape(new CANNON.Box(new CANNON.Vec3(hx, 0.025, hz)));
+            b._lastSize = { hx, hz };
+            b._lastPos = { x: cx, y: cy, z: cz };
+            b.position.set(cx, cy, cz);
+            physicsWorld.addBody(b);
+            xrPlaneBodies.push(b);
+          } else {
+            if (!b._lastSize || Math.abs(b._lastSize.hx - hx) > 0.005 || Math.abs(b._lastSize.hz - hz) > 0.005) {
+              b.shapes[0].halfExtents.set(hx, 0.025, hz);
+              b.shapes[0].updateConvexPolyhedronRepresentation?.();
+              b.updateBoundingRadius();
+              b._lastSize = { hx, hz };
+            }
+            if (!b._lastPos || Math.abs(b._lastPos.x - cx) > 0.003 || Math.abs(b._lastPos.y - cy) > 0.003 || Math.abs(b._lastPos.z - cz) > 0.003) {
+              b.position.set(cx, cy, cz);
+              b._lastPos = { x: cx, y: cy, z: cz };
+            }
+          }
           hCount++;
         }
         while (xrPlaneBodies.length > hCount) { const b = xrPlaneBodies.pop(); try { physicsWorld.removeBody(b); } catch (_) {} }
@@ -4529,7 +4821,7 @@
 
     APP.captureVisionFrame = (force = false, fromRobotEye = false) => {
       const now = performance.now(), hasSplats = sceneItems.some(i => i.type === 'SPLAT');
-      const minMs = force ? (hasSplats ? 900 : 250) : (hasSplats ? 2400 : 1000);
+      const minMs = force ? (hasSplats ? 1200 : 280) : (hasSplats ? 2800 : 1100);
       if (APP.latestVisionB64 && now - _lastVisionRenderMs < minMs) return APP.latestVisionB64;
       if (renderer.xr.isPresenting) { APP._visionCaptureWanted = true; APP._visionFromRobotEye = !!fromRobotEye; return APP.latestVisionB64 || null; }
       return _renderVisionPass(!!fromRobotEye);
@@ -4537,14 +4829,14 @@
     APP.captureVisionFrame._isCoreWebXRSafe = true;
     APP.captureVisionFrameAsync = (force = true, fromRobotEye = false) => {
       const now = performance.now();
-      if (!force && APP.latestVisionB64 && now - _lastVisionRenderMs < 750) return Promise.resolve(APP.latestVisionB64);
+      if (!force && APP.latestVisionB64 && now - _lastVisionRenderMs < 1100) return Promise.resolve(APP.latestVisionB64);
       if (!renderer.xr.isPresenting) return Promise.resolve(_renderVisionPass(!!fromRobotEye));
       return new Promise((resolve) => { APP._visionCaptureWanted = true; APP._visionFromRobotEye = !!fromRobotEye; APP._visionWaiters.push(resolve); setTimeout(() => resolve(APP.latestVisionB64 || null), 90); });
     };
 
     const clock = new THREE.Clock(), flyMove = new THREE.Vector3(), flyFwd = new THREE.Vector3(), flyRight = new THREE.Vector3();
     let lastPerfNow = performance.now(), fpsFrames = 0, fpsTimer = lastPerfNow;
-    let desktopRafId = null, activeRenderLoopMode = 'none';
+    let desktopRafId = null, activeRenderLoopMode = 'none', _lastDomAudioSec = -1, _lastDomLipPct = -1;
 
     function stepFrame(now, frame, inXR) {
       const rawDtMs = now - lastPerfNow;
@@ -4557,7 +4849,7 @@
 
       const refSpace = inXR ? renderer.xr.getReferenceSpace() : null;
       updateXRInputs(frame, refSpace, dt);
-      updateXRPlanes(frame, refSpace);
+      updateXRPlanes(frame, refSpace, now);
 
       if (!inXR) {
         if (scene.background === null && APP.xrMode === 'none') {
@@ -4626,19 +4918,26 @@
         const actAudio = getActiveAudioForItem(item), speech = sampleSpeechFromAudio(actAudio, dt);
         if (!inXR && item === selectedItem) {
           selSpeechEnergy = speech.energy;
-          if (actAudio && audioMetaRow.style.display === 'flex') { const d = actAudio.duration || actAudio.audioEl?.duration || 0; audioTimeEl.textContent = `${formatTimeSec(getAudioPlaybackTime(actAudio))}/${formatTimeSec(d)}`; }
+          if (actAudio && audioMetaRow.style.display === 'flex') {
+            const pb = getAudioPlaybackTime(actAudio), secPb = Math.floor(pb);
+            if (secPb !== _lastDomAudioSec) {
+              _lastDomAudioSec = secPb;
+              const d = actAudio.duration || actAudio.audioEl?.duration || 0;
+              audioTimeEl.textContent = `${formatTimeSec(pb)}/${formatTimeSec(d)}`;
+            }
+          }
         }
         if (item.isAICharacter && actAudio?.isPlaying) { APP.botSpeechEnergy = speech.energy; APP.botSpeaking = speech.energy > 0.04; }
         if (item.ik && !item.isAICharacter) { item.ik.speech = speech; item.ik.animActive = (scale !== 0 && item.clips.length > 0); }
       }
       if (!inXR && selectedItem && selectedItem.type !== 'VSPLAT' && lipMeterWrap.style.display === 'block') {
-        lipMeterFill.style.width = `${Math.round(THREE.MathUtils.clamp(selSpeechEnergy * 100, 0, 100))}%`;
+        const pct = Math.round(THREE.MathUtils.clamp(selSpeechEnergy * 100, 0, 100));
+        if (pct !== _lastDomLipPct) { _lastDomLipPct = pct; lipMeterFill.style.width = `${pct}%`; }
       }
 
       for (const hook of APP.frameHooks) { try { hook(dt, now * 0.001); } catch (err) { console.error('[FrameHook Error]', err); } }
       APP.ik?.updateNonAICharacters?.(dt);
 
-      // Post-IK VSplat flush for AI-controlled VSplat characters
       for (let i = 0; i < sceneItems.length; i++) {
         const item = sceneItems[i];
         if (item.type === 'VSPLAT' && item.isAICharacter && item.object.visible) {
@@ -4702,7 +5001,7 @@
 
     window.addEventListener('resize', () => {
       if (renderer.xr.isPresenting) return;
-      camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); applyDPR(false);
+      camera.aspect = window.innerWidth / Math.max(1, window.innerHeight); camera.updateProjectionMatrix(); applyDPR(false);
     });
 
     try {
@@ -4718,5 +5017,4 @@
   </script>
 </body>
 </html>
-
 
