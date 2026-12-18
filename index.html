@@ -347,8 +347,8 @@
       </div>
       <div class="slider-row">
         <span>Splats</span>
-        <input id="splatResSlider" type="range" min="300000" max="690000" step="10000" value="450000" />
-        <span id="splatResVal">450K</span>
+        <input id="splatResSlider" type="range" min="300000" max="690000" step="10000" value="420000" />
+        <span id="splatResVal">420K</span>
       </div>
       <div class="slider-row">
         <span>Exp</span>
@@ -516,22 +516,22 @@
       renderer,
       preUpdate: true,
       sortRadial: true,
-      minSortIntervalMs: 16,
-      maxStdDev: Math.sqrt(3.3),
+      minSortIntervalMs: 26,
+      maxStdDev: Math.sqrt(3.2),
       maxPixelRadius: 160,
       minAlpha: 2.0 / 255,
-      clipXY: 1.45,
-      lodSplatCount: 450_000,
+      clipXY: 1.5,
+      lodSplatCount: 420_000,
       lodSplatScale: 1.0,
       lodRenderScale: 1.0,
-      coneFov0: 88,
-      coneFov: 128,
-      coneFoveate: 0.88,
-      outsideFoveate: 0.45,
-      behindFoveate: 0.22,
+      coneFov0: 92,
+      coneFov: 132,
+      coneFoveate: 0.90,
+      outsideFoveate: 0.55,
+      behindFoveate: 0.35,
       focalAdjustment: 1.0,
       preBlurAmount: 0.0,
-      blurAmount: 0.18,
+      blurAmount: 0.04,
       pagedExtSplats: true
     });
     scene.add(spark);
@@ -755,12 +755,12 @@
     // =========================================================================
     // 4. HIGH-RES SPLAT SETTINGS (SMOOTH HEAD ROTATION, ZERO DETAIL LOSS)
     // =========================================================================
-    const SPLAT_MIN = 300_000, SPLAT_MAX = 690_000, SPLAT_DEFAULT = 450_000;
+    const SPLAT_MIN = 300_000, SPLAT_MAX = 690_000, SPLAT_DEFAULT = 420_000;
     const VR_PRESETS = {
-      maxfps:     { scale: 0.96, foveation: 0.38, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
-      smooth:     { scale: 1.00, foveation: 0.30, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00 },
-      ultrasharp: { scale: 1.10, foveation: 0.20, maxSh: 2, minAlpha: 1.8 / 255, lodScale: 1.00 },
-      nograin:    { scale: 1.20, foveation: 0.12, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 1.00 }
+      maxfps:     { scale: 0.96, foveation: 0.12, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
+      smooth:     { scale: 1.00, foveation: 0.00, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00 },
+      ultrasharp: { scale: 1.10, foveation: 0.00, maxSh: 2, minAlpha: 1.8 / 255, lodScale: 1.00 },
+      nograin:    { scale: 1.20, foveation: 0.00, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 1.00 }
     };
     const vrPreset = document.getElementById('vrPreset');
     const splatResSlider = document.getElementById('splatResSlider');
@@ -787,74 +787,36 @@
 
     function applyVRSettings(updateShaders = false) {
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
-      spark.preUpdate = true;
-      spark.sortRadial = true;
-      spark.minSortIntervalMs = 14;
-      spark.lodSplatCount = splatBudget;
-      spark.lodSplatScale = 1.0;
-      spark.lodRenderScale = p.lodScale;
-      spark.maxStdDev = Math.sqrt(3.25);
-      spark.maxPixelRadius = 140;
-      spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.45;
-      spark.focalAdjustment = 1.0;
-      spark.preBlurAmount = 0.0;
-      spark.blurAmount = 0.18;
-      spark.coneFov0 = 86;
-      spark.coneFov = 126;
-      spark.coneFoveate = 0.88;
-      spark.outsideFoveate = 0.38;
-      spark.behindFoveate = 0.20;
+      spark.preUpdate = true; spark.sortRadial = true; spark.minSortIntervalMs = 24;
+      spark.lodSplatCount = splatBudget; spark.lodSplatScale = 1.0; spark.lodRenderScale = p.lodScale;
+      spark.maxStdDev = Math.sqrt(3.2); spark.maxPixelRadius = 148; spark.minAlpha = p.minAlpha; spark.clipXY = 1.5;
+      spark.focalAdjustment = 1.0; spark.preBlurAmount = 0.0; spark.blurAmount = APP.splatBlurAmount ?? 0.04;
+      spark.coneFov0 = 90; spark.coneFov = 130; spark.coneFoveate = 0.90; spark.outsideFoveate = 0.50; spark.behindFoveate = 0.30;
       if (updateShaders) setSplatsMaxSh(p.maxSh);
       try { renderer.xr.setFoveation(p.foveation); } catch (_) {}
     }
-
     function applyDesktopSettings(updateShaders = false) {
-      spark.preUpdate = true;
-      spark.sortRadial = true;
-      spark.minSortIntervalMs = 16;
-      spark.lodSplatCount = splatBudget;
-      spark.lodSplatScale = 1.0;
-      spark.lodRenderScale = 1.0;
-      spark.maxStdDev = Math.sqrt(3.3);
-      spark.maxPixelRadius = 160;
-      spark.minAlpha = 2.0 / 255;
-      spark.clipXY = 1.45;
-      spark.focalAdjustment = 1.0;
-      spark.preBlurAmount = 0.0;
-      spark.blurAmount = 0.18;
-      spark.coneFov0 = 88;
-      spark.coneFov = 128;
-      spark.coneFoveate = 0.88;
-      spark.outsideFoveate = 0.45;
-      spark.behindFoveate = 0.22;
+      spark.preUpdate = true; spark.sortRadial = true; spark.minSortIntervalMs = 24;
+      spark.lodSplatCount = splatBudget; spark.lodSplatScale = 1.0; spark.lodRenderScale = 1.0;
+      spark.maxStdDev = Math.sqrt(3.25); spark.maxPixelRadius = 160; spark.minAlpha = 2.0 / 255; spark.clipXY = 1.5;
+      spark.focalAdjustment = 1.0; spark.preBlurAmount = 0.0; spark.blurAmount = APP.splatBlurAmount ?? 0.04;
+      spark.coneFov0 = 92; spark.coneFov = 132; spark.coneFoveate = 0.90; spark.outsideFoveate = 0.55; spark.behindFoveate = 0.35;
       if (updateShaders) setSplatsMaxSh(null);
     }
-
     applyDesktopSettings(false);
-
     function applyPerfTier(tier, allowShaderChange = false) {
       if (renderer.xr.isPresenting) {
-        applyVRSettings(allowShaderChange);
-        const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
-        if (tier === 1) {
-          spark.minSortIntervalMs = 18; spark.maxPixelRadius = 128; spark.outsideFoveate = 0.32; spark.behindFoveate = 0.18;
-          try { renderer.xr.setFoveation(Math.min(0.45, p.foveation + 0.08)); } catch (_) {}
-        } else if (tier === 2) {
-          spark.minSortIntervalMs = 22; spark.maxPixelRadius = 116; spark.maxStdDev = Math.sqrt(3.15); spark.outsideFoveate = 0.28; spark.behindFoveate = 0.18;
-          try { renderer.xr.setFoveation(Math.min(0.55, p.foveation + 0.15)); } catch (_) {}
-        } else if (tier >= 3) {
-          spark.minSortIntervalMs = 28; spark.maxPixelRadius = 112; spark.maxStdDev = Math.sqrt(3.15); spark.outsideFoveate = 0.25; spark.behindFoveate = 0.16;
-          try { renderer.xr.setFoveation(Math.min(0.62, p.foveation + 0.22)); } catch (_) {}
-        }
+        applyVRSettings(allowShaderChange); const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
+        if (tier === 1) { spark.minSortIntervalMs = 28; spark.maxPixelRadius = 136; spark.outsideFoveate = 0.44; spark.behindFoveate = 0.26; try { renderer.xr.setFoveation(Math.min(0.18, p.foveation + 0.08)); } catch (_) {} }
+        else if (tier === 2) { spark.minSortIntervalMs = 34; spark.maxPixelRadius = 124; spark.outsideFoveate = 0.38; spark.behindFoveate = 0.22; try { renderer.xr.setFoveation(Math.min(0.28, p.foveation + 0.16)); } catch (_) {} }
+        else if (tier >= 3) { spark.minSortIntervalMs = 40; spark.maxPixelRadius = 116; spark.outsideFoveate = 0.34; spark.behindFoveate = 0.20; try { renderer.xr.setFoveation(Math.min(0.35, p.foveation + 0.22)); } catch (_) {} }
       } else {
         applyDesktopSettings(allowShaderChange);
-        if (tier === 1) { spark.minSortIntervalMs = 20; spark.maxPixelRadius = 140; spark.outsideFoveate = 0.38; }
-        else if (tier === 2) { spark.minSortIntervalMs = 24; spark.maxPixelRadius = 124; spark.maxStdDev = Math.sqrt(3.15); spark.outsideFoveate = 0.32; }
-        else if (tier >= 3) { spark.minSortIntervalMs = 30; spark.maxPixelRadius = 112; spark.maxStdDev = Math.sqrt(3.15); spark.outsideFoveate = 0.26; }
+        if (tier === 1) { spark.minSortIntervalMs = 28; spark.maxPixelRadius = 144; spark.outsideFoveate = 0.48; }
+        else if (tier === 2) { spark.minSortIntervalMs = 34; spark.maxPixelRadius = 130; spark.outsideFoveate = 0.40; }
+        else if (tier >= 3) { spark.minSortIntervalMs = 40; spark.maxPixelRadius = 120; spark.outsideFoveate = 0.34; }
       }
     }
-
     function updateAutoPerformance(rawDtMs, nowMs) {
       if (!(rawDtMs > 1 && rawDtMs < 110)) return;
       perfSamples[perfSampleIdx] = rawDtMs; perfSampleIdx = (perfSampleIdx + 1) % PERF_WINDOW;
@@ -1446,7 +1408,9 @@
         if (selectedItem.entity) APP.bvh?.clearEntityCache?.(selectedItem.entity);
       }
       syncInspectorInputs();
+      if (!transformControls.dragging) saveSceneStateToStorage?.();
     });
+    transformControls.addEventListener('dragging-changed', (e) => { if (!e.value) saveSceneStateToStorage?.(); });
     function bindTransformInput(el, fn) {
       el.addEventListener('input', () => {
         if (!selectedItem) return;
@@ -1456,6 +1420,7 @@
         else if (selectedItem.isAICharacter) APP.ik?.syncRobotTransformFromRoot?.(selectedItem);
         else if (selectedItem.classification === 'scene') rebuildSceneCollision();
         if (selectedItem.entity) { APP.syncEntityToCannonBody?.(selectedItem.entity, true); APP.bvh?.clearEntityCache?.(selectedItem.entity); }
+        saveSceneStateToStorage?.();
       });
     }
     bindTransformInput(posX, (o, v) => { o.position.x = v; }); bindTransformInput(posY, (o, v) => { o.position.y = v; }); bindTransformInput(posZ, (o, v) => { o.position.z = v; });
@@ -1571,6 +1536,7 @@
       if (item.entity && !fromRemoveEntity) { item.entity.sceneItem = null; APP.removeEntity(item.entity, false); }
       else { contentRoot.remove(item.object); APP.disposeObject3D(item.object); }
       sceneItems.splice(idx, 1);
+      saveSceneStateToStorage?.();
       if (item.classification === 'scene') rebuildSceneCollision();
       if (!selectedItem && sceneItems.length) selectedItem = sceneItems[sceneItems.length - 1];
       updateInfoBadge(); renderScenePanel(); renderInspector(); APP.xrUI?.refreshSceneList?.();
@@ -1579,6 +1545,7 @@
       transformControls.detach(); gizmoHelper.visible = false; selectedItem = null;
       if (APP.bot?.getActiveAICharacter?.()) assignAIBrainToItem(null);
       while (sceneItems.length) removeItem(sceneItems[sceneItems.length - 1], false);
+      localStorage.removeItem(SCENE_STATE_KEY); clearLocalFilesDB();
       rebuildSceneCollision(); updateInfoBadge(); renderScenePanel(); renderInspector(); APP.xrUI?.refreshSceneList?.();
     }
 
@@ -3188,8 +3155,11 @@
       const modelHorizRadius = Math.max(0.25, Math.hypot(finalSz.x, finalSz.z) * 0.5);
 
       const { splats, tris } = countStats(finalObj);
+      const idbId = (source instanceof File) ? `idb_${filename}_${source.size}` : null;
+      if (source instanceof File && !opts.skipSaveScene) saveLocalFileToDB(idbId, source);
       const item = {
         id: nextItemId++, name: filename, type: itemType, classification,
+        sourceType: (source instanceof File) ? 'idb' : 'url', sourceRef: (source instanceof File) ? idbId : String(source),
         isCharacter: classification === 'character', isAICharacter: false,
         object: finalObj, mixer, clips: initialClips, activeClipIdx: initialClips.length ? 0 : -1,
         playing: true, timeScale: 1.0, animClock: 0, standaloneAudio: null,
@@ -3240,6 +3210,7 @@
       updateInfoBadge(); selectItem(item);
       if (!renderer.xr.isPresenting && (sceneItems.length === 1 || !isAdding)) frameObject(contentRoot);
       APP.ui.setStatus(`Loaded ${filename}`, 'ok');
+      if (!opts.skipSaveScene) saveSceneStateToStorage();
       return { ok: true, item, entity: item.entity };
     }
 
@@ -3530,9 +3501,23 @@
     }
     function clearNonLocalAssets(map) { for (const [k, rec] of map.entries()) if (!String(rec?.url || '').startsWith('blob:')) map.delete(k); }
 
+    const ASSETS_CACHE_KEY = 'NXR_ASSETS_CACHE_V1';
+    const SCENE_STATE_KEY = 'NXR_SCENE_STATE_V1';
+    const IDB_NAME = 'NexusXRAssetDB', IDB_STORE = 'files';
+    function openAssetDB() { return new Promise(resolve => { try { const req = indexedDB.open(IDB_NAME, 1); req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(IDB_STORE)) req.result.createObjectStore(IDB_STORE, { keyPath: 'id' }); }; req.onsuccess = () => resolve(req.result); req.onerror = () => resolve(null); } catch (_) { resolve(null); } }); }
+    async function saveLocalFileToDB(id, file) { if (!file || file.size > 140 * 1024 * 1024) return; const db = await openAssetDB(); if (!db) return; try { const ab = await file.arrayBuffer(); db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).put({ id, name: file.name, type: file.type || '', data: ab, ts: Date.now() }); } catch (_) {} }
+    async function getLocalFileFromDB(id) { const db = await openAssetDB(); if (!db) return null; return new Promise(resolve => { try { const req = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(id); req.onsuccess = () => resolve(req.result ? new File([req.result.data], req.result.name, { type: req.result.type }) : null); req.onerror = () => resolve(null); } catch (_) { resolve(null); } }); }
+    async function clearLocalFilesDB() { const db = await openAssetDB(); if (!db) return; try { db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).clear(); } catch (_) {} }
+    function saveAssetsCatalogCache() { try { const dump = map => Array.from(map.values()).filter(r => !String(r.url || '').startsWith('blob:')).map(r => ({ name:r.name,url:r.url,ext:r.ext,relPath:r.relPath })); localStorage.setItem(ASSETS_CACHE_KEY, JSON.stringify({ ts:Date.now(), glbs:dump(APP.importedGLBs), imgs:dump(APP.importedImages), vids:dump(APP.importedVideos), splats:dump(APP.importedSplats), audios:dump(APP.importedAudios), anims:dump(APP.importedAnims) })); } catch (_) {} }
+    function restoreAssetsCatalogCache() { try { const c=JSON.parse(localStorage.getItem(ASSETS_CACHE_KEY)||'null'); if(!c)return false; let count=0; for(const list of [c.glbs,c.imgs,c.vids,c.splats,c.audios,c.anims]) if(Array.isArray(list)) for(const r of list){ registerAssetRecord(r.name,r.url,r.ext||r.name.split('.').pop(),r.relPath||r.name); count++; } return count>0; } catch(_){return false;} }
+    restoreAssetsCatalogCache();
+    function saveSceneStateToStorage() { try { const list=sceneItems.filter(it=>it.sourceRef).map(it=>({ sourceType:it.sourceType||'url',sourceRef:it.sourceRef,name:it.name,classification:it.classification,isAICharacter:!!it.isAICharacter,isPresetVSplat:!!it.isPresetVSplat,pos:it.object.position.toArray(),rot:[it.object.rotation.x,it.object.rotation.y,it.object.rotation.z],scale:it.object.scale.x,visible:it.object.visible })); localStorage.setItem(SCENE_STATE_KEY,JSON.stringify(list)); } catch(_){} }
+    async function restoreSavedSceneState() { let list=null; try{list=JSON.parse(localStorage.getItem(SCENE_STATE_KEY)||'null');}catch(_){} if(!Array.isArray(list)||!list.length)return; for(const rec of list){ try{let src=rec.sourceRef;if(rec.sourceType==='idb'){src=await getLocalFileFromDB(rec.sourceRef);if(!src)continue;} const res=await loadSingleSource(src,rec.name,true,{classification:rec.classification,position:new THREE.Vector3(...(rec.pos||[0,0,0])),skipSaveScene:true}); if(res?.ok&&res.item){if(Array.isArray(rec.rot))res.item.object.rotation.set(...rec.rot);if(Number.isFinite(rec.scale))res.item.object.scale.setScalar(rec.scale);res.item.object.visible=rec.visible!==false;res.item.isPresetVSplat=!!rec.isPresetVSplat;if(rec.isAICharacter)await assignAIBrainToItem(res.item);if(res.item.classification==='scene')rebuildSceneCollision();}}catch(_){} } renderScenePanel();renderInspector(); }
+
     APP.scanRepoAssets = async function () {
       clearNonLocalAssets(APP.importedGLBs); clearNonLocalAssets(APP.importedImages); clearNonLocalAssets(APP.importedVideos);
       clearNonLocalAssets(APP.importedSplats); clearNonLocalAssets(APP.importedAudios); clearNonLocalAssets(APP.importedAnims);
+      let scannedAny = false;
       if (APP.repo.owner && APP.repo.name) {
         const headers = APP.repo.pat ? { Authorization: `Bearer ${APP.repo.pat}` } : {}, br = encodeURIComponent(APP.repo.branch || 'main');
         try {
@@ -3543,12 +3528,13 @@
               if (it.type !== 'blob') continue;
               const fn = it.path.split('/').pop();
               if (ASSET_EXT_GLB.test(fn) || ASSET_EXT_IMG.test(fn) || ASSET_EXT_VID.test(fn) || ASSET_EXT_SPLAT.test(fn) || ASSET_EXT_AUDIO.test(fn) || ASSET_EXT_ANIM.test(fn)) {
-                registerAssetRecord(fn, './' + it.path.split('/').map(encodeURIComponent).join('/'), fn.split('.').pop(), it.path);
+                registerAssetRecord(fn, './' + it.path.split('/').map(encodeURIComponent).join('/'), fn.split('.').pop(), it.path); scannedAny = true;
               }
             }
           }
         } catch (_) {}
       }
+      if (scannedAny) saveAssetsCatalogCache(); else restoreAssetsCatalogCache();
       APP.emit('assets:scanned');
       APP.xrUI?.refreshAssets();
     };
@@ -3612,13 +3598,16 @@
       }
       return out;
     }
-    document.getElementById('ghAssetsBtn').onclick = () => { ghModal.classList.add('open'); if (!ghRepoInput.value && APP.repo.owner && APP.repo.name) ghRepoInput.value = `${APP.repo.owner}/${APP.repo.name}`; };
+    document.getElementById('ghAssetsBtn').onclick = () => { ghModal.classList.add('open'); if (!ghRepoInput.value) ghRepoInput.value = localStorage.getItem('NXR_LAST_GH_REPO') || (APP.repo.owner && APP.repo.name ? `${APP.repo.owner}/${APP.repo.name}` : ''); };
     document.getElementById('ghCloseBtn').onclick = () => ghModal.classList.remove('open');
     document.getElementById('ghFetchBtn').onclick = async () => {
       const p = parseGitHubRepo(ghRepoInput.value); if (!p) { ghStatusEl.textContent = 'Enter owner/repo or GitHub URL.'; return; }
+      try { localStorage.setItem('NXR_LAST_GH_REPO', ghRepoInput.value); } catch (_) {}
       ghStatusEl.textContent = `Fetching ${p.owner}/${p.repo}...`; ghListEl.innerHTML = '';
       try {
         const assets = await fetchGHAssetsModal(p.owner, p.repo, p.branch), folders = new Map();
+        for (const a of assets) { const fn=a.name, url=a.url, ext=fn.split('.').pop().toLowerCase(); const map=a.kind==='audio'?APP.importedAudios:(a.kind==='anim'?APP.importedAnims:(/^(png|jpe?g|webp|gif)$/i.test(ext)?APP.importedImages:(/^(mp4|webm|mov)$/i.test(ext)?APP.importedVideos:(/^(spz|splat|ksplat|sog|rad|vsplat)$/i.test(ext)?APP.importedSplats:APP.importedGLBs)))); registerAssetRecord(fn,url,ext,a.path||fn); }
+        saveAssetsCatalogCache();
         for (const a of assets) { if (!folders.has(a.folder)) folders.set(a.folder, []); folders.get(a.folder).push(a); }
         ghStatusEl.textContent = `${assets.length} asset(s) in ${folders.size} folder(s).`;
         for (const [folderName, items] of Array.from(folders.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -3844,7 +3833,7 @@
       function makeBoard({ id, width, height, canvasW, canvasH, drawFn }) {
         const grp = new THREE.Group(); grp.visible = false; grp.userData.skipRealism = true; uiRoot.add(grp);
         const cv = document.createElement('canvas'); cv.width = canvasW; cv.height = canvasH;
-        const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+        const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.anisotropy = 4;
         const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
         grp.add(screen);
         const dragBar = new THREE.Mesh(new THREE.BoxGeometry(width * 0.56, 0.026, 0.016), new THREE.MeshStandardMaterial({ color: 0x0f2942, emissive: 0x00f0b4, emissiveIntensity: 0.75, roughness: 0.3 }));
@@ -3905,10 +3894,11 @@
           ctx.fillStyle = '#00f0b4'; ctx.font = 'bold 20px system-ui,sans-serif';
           const titleTxt = state.assetsFilter === 'chars' ? '🤖 Ready AI Characters'
             : (state.assetsFilter === 'scene_list' ? '🎭 Scene List (AI Body)'
+            : (state.assetsFilter === 'splat_cfg' ? '⚙ VR Splat & Studio Settings'
             : (state.assetsFilter === 'anim' ? `🎞️ Anims → ${selectedItem?.name?.slice(0, 10) || 'Char'}`
             : (state.assetsFilter === 'audio' ? `🎵 Audio → ${selectedItem?.name?.slice(0, 10) || 'Char'}` : '📦 Assets & Splats')));
           drawTxt(ctx, titleTxt, 18, 34, 'left', 200);
-          const tabs = [['chars','Chars',64],['scene_list','Scene',68],['all','All',50],['anim','Anims',66],['audio','MP3',54],['splat','Splat',58],['glb','GLB',54]];
+          const tabs = [['chars','Chars',56],['scene_list','Scene',56],['splat_cfg','⚙Splat',62],['all','All',44],['anim','Anims',66],['audio','MP3',54],['splat','Splat',58],['glb','GLB',54]];
           let tx = 226;
           for (const [tid, tlbl, tw] of tabs) {
             const act = state.assetsFilter === tid, hov = state.hoveredAssetId === 'tab_' + tid;
@@ -3931,6 +3921,22 @@
             b.addZone('clear_search', 842, 66, 98, 44, () => { state.searchQuery = ''; state.assetsPage = 0; assetsBoard.redraw(); kbdBoard.redraw(); });
           }
 
+          if (state.assetsFilter === 'splat_cfg') {
+            const curK = Math.round(splatBudget / 1000), counts = [300,360,420,500,600,690];
+            ctx.fillStyle='#bae6fd';ctx.font='bold 20px system-ui,sans-serif';drawTxt(ctx,`Splat Count: ${curK}K (300K – 690K)`,28,92,'left');
+            counts.forEach((ck,i)=>{const bx=28+i*150,act=Math.abs(curK-ck)<15;drawRoundRect(ctx,bx,114,138,48,10,act?'#065f46':'#0f253d',act?'#00f0b4':'#38bdf8',2);ctx.fillStyle='#fff';ctx.font='bold 18px system-ui,sans-serif';drawTxt(ctx,`${ck}K`,bx+69,138);b.addZone('sc_'+ck,bx,114,138,48,()=>{splatBudget=ck*1000;splatResSlider.value=String(splatBudget);splatResVal.textContent=`${ck}K`;applyPerfTier(perfTier,false);assetsBoard.redraw();});});
+            ctx.fillStyle='#bae6fd';ctx.font='bold 20px system-ui,sans-serif';drawTxt(ctx,`XR Quality Preset (${vrPreset.value})`,28,192,'left');
+            [['maxfps','MaxFPS 0.96x'],['smooth','Smooth 1.00x'],['ultrasharp','HighRes 1.10x'],['nograin','Ultra 1.20x']].forEach(([pid,lbl],i)=>{const bx=28+i*226,act=vrPreset.value===pid;drawRoundRect(ctx,bx,214,214,48,10,act?'#065f46':'#0f253d',act?'#00f0b4':'#38bdf8',2);ctx.fillStyle='#fff';ctx.font='bold 17px system-ui,sans-serif';drawTxt(ctx,lbl,bx+107,238);b.addZone('vp_'+pid,bx,214,214,48,()=>{vrPreset.value=pid;applyPerfTier(perfTier,true);assetsBoard.redraw();});});
+            const curBlur=APP.splatBlurAmount??0.04,curExp=parseFloat(expSlider.value)||1.0;ctx.fillStyle='#bae6fd';ctx.font='bold 18px system-ui,sans-serif';drawTxt(ctx,`Sharpness / Blur: ${curBlur.toFixed(2)}`,28,290,'left');
+            [[0.00,'Crisp 0.00'],[0.04,'Sharp 0.04'],[0.14,'Soft 0.14']].forEach(([bv,lbl],i)=>{const bx=28+i*150,act=Math.abs(curBlur-bv)<0.02;drawRoundRect(ctx,bx,310,140,44,10,act?'#065f46':'#0f253d',act?'#00f0b4':'#38bdf8',2);ctx.fillStyle='#fff';ctx.font='bold 15px system-ui,sans-serif';drawTxt(ctx,lbl,bx+70,332);b.addZone('bl_'+i,bx,310,140,44,()=>{APP.splatBlurAmount=bv;applyPerfTier(perfTier,false);assetsBoard.redraw();});});
+            ctx.fillStyle='#bae6fd';ctx.font='bold 18px system-ui,sans-serif';drawTxt(ctx,`Exposure: ${curExp.toFixed(2)}`,500,290,'left');
+            for(const [id,x,label,fn] of [['exp_m',500,'−',()=>{expSlider.value=String(Math.max(.2,curExp-.1));applyExposure();assetsBoard.redraw();}],['exp_p',612,'+',()=>{expSlider.value=String(Math.min(1.6,curExp+.1));applyExposure();assetsBoard.redraw();}],['exp_r',724,'Reset Exp 1.0',()=>{expSlider.value='1.00';applyExposure();assetsBoard.redraw();}]]){drawRoundRect(ctx,x,310,id==='exp_r'?206:100,44,10,'#0f253d','#38bdf8',2);ctx.fillStyle='#fff';ctx.font='bold 17px system-ui,sans-serif';drawTxt(ctx,label,x+(id==='exp_r'?103:50),332);b.addZone(id,x,310,id==='exp_r'?206:100,44,fn);}
+            const toggles=[['auto_p',`Auto-Perf: ${autoPerfEnabled?'ON':'OFF'}`,autoPerfEnabled,()=>document.getElementById('autoPerfBtn').click()],['flr_s',`Floor Snap: ${collisionsEnabled?'ON':'OFF'}`,collisionsEnabled,()=>document.getElementById('collisionBtn').click()],['las_t',`Laser: ${APP.laserVisible?'ON':'OFF'}`,APP.laserVisible,()=>APP.setLaserVisible(!APP.laserVisible)],['ik_t',`IK Handles: ${APP.ik?.areHandlesVisible?.()?'ON':'OFF'}`,!!APP.ik?.areHandlesVisible?.(),()=>setIKMode(!APP.ik?.areHandlesVisible?.())]];
+            toggles.forEach(([id,lbl,on,fn],i)=>{const x=28+i*226;drawRoundRect(ctx,x,384,214,52,10,on?'#065f46':'#0f253d',on?'#00f0b4':'#38bdf8',2);ctx.fillStyle='#fff';ctx.font='bold 16px system-ui,sans-serif';drawTxt(ctx,lbl,x+107,410);b.addZone(id,x,384,214,52,()=>{fn();assetsBoard.redraw();});});
+            drawRoundRect(ctx,28,456,290,52,10,'#0c4a6e','#38bdf8',2);ctx.fillStyle='#fff';ctx.font='bold 17px system-ui,sans-serif';drawTxt(ctx,APP.isAR?'🕶 Switch to VR':'📷 Switch to AR',173,482);b.addZone('sw_xr',28,456,290,52,()=>APP.toggleXRMode('vr_ui'));
+            drawRoundRect(ctx,336,456,290,52,10,'#065f46','#00f0b4',2);ctx.fillStyle='#fff';ctx.font='bold 17px system-ui,sans-serif';drawTxt(ctx,'⟲ Reset Xbot AI',481,482);b.addZone('rst_ai',336,456,290,52,()=>selectPresetCharacter('xbot').then(()=>assetsBoard.redraw()));
+            drawRoundRect(ctx,644,456,286,52,10,'#5f1626','#fb7185',2);ctx.fillStyle='#ffe4e6';ctx.font='bold 17px system-ui,sans-serif';drawTxt(ctx,'🗑 Clear All',787,482);b.addZone('clr_all',644,456,286,52,()=>{APP.clearAllEntities();assetsBoard.redraw();});return;
+          }
           const items = getFilteredItems(), perPage = 9, pCount = Math.max(1, Math.ceil(items.length / perPage));
           if (state.assetsPage >= pCount) state.assetsPage = 0;
           const slice = items.slice(state.assetsPage * perPage, (state.assetsPage + 1) * perPage);
@@ -4073,7 +4079,7 @@
       xrRay.far = 4.5;
       function setHover(board, zid) {
         const now = performance.now();
-        if (now - state.lastRedrawMs < 60) return;
+        if (now - state.lastRedrawMs < 140) return;
         if (board === kbdBoard && state.hoveredKeyId !== zid) { state.hoveredKeyId = zid; state.lastRedrawMs = now; kbdBoard.redraw(); }
         else if (board === assetsBoard && state.hoveredAssetId !== zid) { state.hoveredAssetId = zid; state.lastRedrawMs = now; assetsBoard.redraw(); }
       }
@@ -4129,7 +4135,7 @@
       function onDesktopPointerUp() { if (state.dragTarget?.isDesktop) state.dragTarget = null; }
       function onDesktopHover(origin, dir) { dRay.set(origin, dir); for (const b of boards) { if (!b.grp.visible) continue; const h = dRay.intersectObject(b.screen, false); if (h.length && h[0].uv) for (const z of b.zones) if (h[0].uv.x >= z.u0 && h[0].uv.x <= z.u1 && h[0].uv.y >= z.v0 && h[0].uv.y <= z.v1) { setHover(b, z.id); return; } } }
       return {
-        openAssets, toggleAssets, openCharacters, openSceneList, openAnims, openAudios,
+        openAssets, toggleAssets, openCharacters, openSceneList, openAnims, openAudios, openSettings: () => openAssets(true, 'splat_cfg'),
         openKeyboard, toggleKeyboard, showXRDock: () => {},
         refreshAssets: () => { if (assetsBoard.grp.visible) assetsBoard.redraw(); },
         refreshSceneList: () => { if (assetsBoard.grp.visible && state.assetsFilter === 'scene_list') assetsBoard.redraw(); },
@@ -4458,8 +4464,17 @@
     };
     APP.toggleMic = async (forceState) => {
       const target = typeof forceState === 'boolean' ? forceState : !APP.micActive;
+      ensureLipAudioCtx();
+      if (target) {
+        if (recognition) { try { recognition.stop(); } catch (_) {} recognition = null; }
+        if (whisperRecorder?.state !== 'inactive') try { whisperRecorder.stop(); } catch (_) {}
+        if (whisperStream) { whisperStream.getTracks().forEach(t => t.stop()); whisperStream = null; }
+      }
+      if (APP.ai?.isLiveModelSelected?.() && APP.bot?.setLiveMic) {
+        try { const ok = await APP.bot.setLiveMic(target); APP.micActive = ok === false ? false : target; syncCoreHUD(); APP.emit('mic:changed', APP.micActive); APP.toolbar?.syncState?.(); if (target && ok === false) APP.ui.toast('Live Duplex mic failed — check browser mic permission or connect Live first.',4000); return APP.micActive; }
+        catch(err) { APP.micActive=false;syncCoreHUD();APP.emit('mic:changed',false);APP.toolbar?.syncState?.();APP.ui.toast(`Live mic error: ${err?.message||err}`,4000);return false; }
+      }
       APP.micActive = target; syncCoreHUD(); APP.emit('mic:changed', APP.micActive); APP.toolbar?.syncState?.();
-      if (APP.ai?.isLiveModelSelected?.() && APP.bot?.setLiveMic) { await APP.bot.setLiveMic(APP.micActive); return APP.micActive; }
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (APP.micActive) {
         if (SpeechRec) {
@@ -4550,14 +4565,17 @@
       }
       APP.hands.dhand.active = false; APP.hands.dhand.hasPrevPos = false;
 
+      const anyControllerActive = xrControllers.some(e => { const sd=e.ctrl.userData.xrSource; return !!(sd && !sd.hand && e.ctrl.visible); });
       for (const entry of xrControllers) {
         const slot = APP.hands[entry.getHandedness()] || APP.hands.right;
         const srcData = entry.ctrl.userData.xrSource;
         const prevPinch = slot.pinching, prevGrip = slot.gripping, prevTrig = slot.trigger;
         const jIndex = entry.hand?.joints?.['index-finger-tip'];
         const jWrist = entry.hand?.joints?.['wrist'];
-        const handTrackedNow = !!(jIndex && jIndex.visible && jWrist && jWrist.visible && (!srcData || srcData.hand));
-        const controllerActiveNow = !handTrackedNow && !!(entry.ctrl && srcData && !srcData.hand && (srcData.gamepad || entry.ctrl.visible));
+        let liveHandPoseOk = !!(jIndex && jIndex.visible && jWrist && jWrist.visible && jWrist.position.lengthSq() > 1e-6);
+        if (liveHandPoseOk && srcData?.hand && typeof frame.getJointPose === 'function') { try { const ws=srcData.hand.get('wrist'); if(!ws || !frame.getJointPose(ws,refSpace)) liveHandPoseOk=false; } catch (_) {} }
+        const handTrackedNow = !anyControllerActive && liveHandPoseOk && (!srcData || !!srcData.hand);
+        const controllerActiveNow = !handTrackedNow && !!(entry.ctrl && srcData && !srcData.hand && entry.ctrl.visible);
 
         if (handTrackedNow) {
           const jT = entry.hand.joints['thumb-tip'], jM = entry.hand.joints['middle-finger-tip'], jR = entry.hand.joints['ring-finger-tip'], jP = entry.hand.joints['pinky-finger-tip'];
@@ -4588,7 +4606,7 @@
         } else {
           entry.hand.visible = false;
           entry.grip.visible = false;
-          if (slot.xrController === entry.ctrl || !slot.active) {
+          if (slot.xrController === entry.ctrl || !slot.active || anyControllerActive) {
             if (slot.heldEntity) releaseFromSlot(slot);
             slot.active = false; slot.isHand = false; slot.isController = false;
             slot.trigger = false; slot.pinching = false; slot.gripping = false;
@@ -5011,6 +5029,7 @@
     try {
       await APP.loadAllModules();
       APP.scanRepoAssets();
+    await restoreSavedSceneState();
       const srcParam = new URLSearchParams(location.search).get('src');
       if (srcParam) loadSingleSource(srcParam, srcParam.split('/').pop() || 'scene.spz', false).catch(e => APP.ui.toast(e.message, 4500));
     } catch (bootErr) {

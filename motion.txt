@@ -2763,31 +2763,12 @@
     function stepPhysicalInitiative(nowMs) {
       if (robot.mode !== 'idle' || robot.activePostureHold || robot.improvHold || isActionBusy() || robot.walkTarget.active || robot.sparring?.active || robot.fallTask?.active || (missionState.active && missionState.active.status === 'running')) return;
       if (robot.mountTask || robot.hangTask || robot.handshakeTask || robot.pointTask || robot.bodyGrabs.left || robot.bodyGrabs.right || robot.handTasks.left || robot.handTasks.right || robot.bimanual.active) return;
-
-      const cs = userSocial.clapState;
-      if (cs.lastClapMs > 0 && (nowMs - cs.lastClapMs) < 950 && cs.lastInterpretedMs < cs.lastClapMs) {
-        cs.lastInterpretedMs = nowMs; learnerState.gestureMeanings.clap.observations++; setLookTarget('teacher', false);
-        if (cs.contextTag === 'approval') { learnerState.gestureMeanings.clap.approvalWeight = THREE.MathUtils.clamp(learnerState.gestureMeanings.clap.approvalWeight + 0.03, 0.2, 0.9); embodiedSelf.affect.valence = Math.min(1, embodiedSelf.affect.valence + 0.22); embodiedSetIntention('enjoy_user_applause', 0.90, 0.55); playLayeredBehavior('excited', { emotion: 'excited', duration: 1.8 }); }
-        else { learnerState.gestureMeanings.clap.attentionWeight = THREE.MathUtils.clamp(learnerState.gestureMeanings.clap.attentionWeight + 0.03, 0.2, 0.9); embodiedSelf.affect.attention = Math.min(1, embodiedSelf.affect.attention + 0.28); embodiedSetIntention('attend_to_user_clap', 0.90, 0.60); composeDynamicGesture('curious', 0.80); }
-        saveLearnerState?.(); return;
-      }
-
       if (userSocial.offering.active && userSocial.offering.entity && !userSocial.placingOnRobot?.active && (!robot.held.left.obj || !robot.held.right.obj)) {
-        const offeredEnt = userSocial.offering.entity, distOffer = userSocial.offering.pos.distanceTo(robot.worldPos), nearHand = (userSocial.offering.distToRobotHandM || Infinity) < 0.52;
-        if ((distOffer < 1.18 || nearHand) && userSocial.offering.dwellMs > 340 && !isRuleForbiddingObject(offeredEnt) && (!offeredEnt._robReleaseMs || nowMs - offeredEnt._robReleaseMs > 3200) && (!offeredEnt._stolenFromRobotMs || nowMs - offeredEnt._stolenFromRobotMs > 4500) && nowMs - robot.initiative.lastActMs > 900) {
-          robot.initiative.lastActMs = nowMs; robot.allowCloseToUserUntil = nowMs + 9000; robot.allowCloseInteractionUntil = robot.allowCloseToUserUntil; setLookTarget(offeredEnt.id, false);
-          embodiedSetIntention('receive_offered_object', 0.95, 0.82, { targetId: offeredEnt.id }); learnerState.gestureMeanings.offer_object.observations++;
-          interactPhysics('pick_up', offeredEnt.id, null, 6.5, 'auto', null, false, 0, false, false, { confused: !spatialMemory.inspectedEntities.has(offeredEnt.id) && (embodiedSelf.affect.confusion || 0) > 0.30 });
-          return;
-        }
-      }
-
-      for (const o of getSceneRigidEntities()) {
-        const oRoot = getEntRoot(o); if (!oRoot || o.isHeld || isEntityHeldByRobot(o) || isAttachedToRobot(o) || o.meta?.isStatic || o.grabbable === false || o.physics.vel.lengthSq() < 0.65) continue;
-        if (o._robReleaseMs && nowMs - o._robReleaseMs < 1500) continue;
-        if (oRoot.position.distanceTo(robot.worldPos) < 1.60 && _v1.subVectors(robot.worldPos, oRoot.position).setY(0).normalize().dot(o.physics.vel) > 0.55) {
-          robot.initiative.lastActMs = nowMs; setLookTarget(o.id, false);
-          robot.droppedTrack = { obj: o, id: o.id, droppedAtMs: nowMs, side: 'auto', catchTried: false, retrieveTried: false, settledAtMs: 0 }; return;
+        const offeredEnt=userSocial.offering.entity,distOffer=userSocial.offering.pos.distanceTo(robot.worldPos),nearHand=(userSocial.offering.distToRobotHandM||Infinity)<0.40;
+        if ((distOffer<0.72||nearHand)&&userSocial.offering.dwellMs>750&&!isRuleForbiddingObject(offeredEnt)&&(!offeredEnt._robReleaseMs||nowMs-offeredEnt._robReleaseMs>3200)&&(!offeredEnt._stolenFromRobotMs||nowMs-offeredEnt._stolenFromRobotMs>4500)&&nowMs-robot.initiative.lastActMs>1200) {
+          robot.initiative.lastActMs=nowMs;robot.allowCloseToUserUntil=nowMs+9000;robot.allowCloseInteractionUntil=robot.allowCloseToUserUntil;setLookTarget(offeredEnt.id,false);
+          embodiedSetIntention('receive_offered_object',0.95,0.82,{targetId:offeredEnt.id});learnerState.gestureMeanings.offer_object.observations++;
+          interactPhysics('pick_up',offeredEnt.id,null,6.5,'auto',null,false,0,false,false,{confused:false});return;
         }
       }
     }
