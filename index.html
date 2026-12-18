@@ -8,7 +8,7 @@
   <title>NexusXR — Hybrid Splat & Embodied AI Studio</title>
   <style>
     :root {
-      --bg-glass: rgba(10, 16, 26, 0.86);
+      --bg-glass: rgba(10, 16, 26, 0.90);
       --border-glass: rgba(0, 240, 180, 0.28);
       --accent: #00f0b4;
       --accent-2: #38bdf8;
@@ -37,17 +37,14 @@
     }
     body.xr-presenting #hud-root,
     body.xr-presenting #scenePanel { display: none !important; }
-    body.xr-presenting .glass { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
     #hud-root.hidden, #scenePanel.hidden { opacity: 0; pointer-events: none !important; }
     #hud-root.hidden *, #scenePanel.hidden * { pointer-events: none !important; }
     #hud-root .interactive { pointer-events: auto; }
     .glass {
       background: var(--bg-glass);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
       border: 1px solid var(--border-glass);
       border-radius: 14px;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.45);
+      box-shadow: 0 8px 28px rgba(0,0,0,0.45);
     }
     .btn, button.btn, select.btn-sel {
       background: rgba(255,255,255,0.08);
@@ -96,7 +93,7 @@
     #log-toast.show { opacity: 1; transform: translateY(0); }
     #log-toast.error { border-color: rgba(239,68,68,0.7); color: #fecaca; }
 
-    #scenePanel { position: fixed; top: 64px; left: 12px; width: 318px; max-height: calc(100vh - 180px); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; }
+    #scenePanel { position: fixed; top: 64px; left: 12px; width: 322px; max-height: calc(100vh - 180px); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; }
     #scenePanel.collapsed { display: none; }
     .panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
     .obj-list { display: flex; flex-direction: column; gap: 4px; max-height: 136px; overflow-y: auto; }
@@ -124,11 +121,11 @@
     .slider-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
     .slider-row input[type="range"] { flex: 1; }
 
-    #dropzone { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(56, 189, 248, 0.12); backdrop-filter: blur(4px); z-index: 40; pointer-events: none; }
+    #dropzone { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(56, 189, 248, 0.12); z-index: 40; pointer-events: none; }
     #dropzone.dragging { display: flex; pointer-events: auto; }
     #dropzone .card { text-align: center; padding: 26px 32px; border-radius: 16px; background: rgba(10, 14, 22, 0.94); border: 2px dashed var(--accent); }
 
-    .modal-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,0.68); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 14px; pointer-events: auto; }
+    .modal-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,0.72); display: none; align-items: center; justify-content: center; padding: 14px; pointer-events: auto; }
     .modal-backdrop.open { display: flex; }
     .modal-card { width: min(95vw, 760px); max-height: 86vh; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     .modal-header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; }
@@ -159,10 +156,11 @@
 <body>
   <canvas id="xr-canvas"></canvas>
 
-  <input id="fileInput" type="file" multiple accept=".spz,.ply,.glb,.gltf,.vsplat,.splat,.ksplat,.sog,.rad,.fbx,.mp3,.wav,.ogg,.m4a" hidden />
+  <input id="fileInput" type="file" multiple accept=".spz,.ply,.glb,.gltf,.vsplat,.splat,.ksplat,.sog,.rad,.fbx,.mp3,.wav,.ogg,.m4a,.webm" hidden />
+  <input id="viggleSkelInput" type="file" accept=".glb" hidden />
   <input id="viggleAnimInput" type="file" accept=".fbx,.glb,.gltf" hidden />
   <input id="mixamoAnimInput" type="file" accept=".fbx,.glb,.gltf" hidden />
-  <input id="animAudioInput" type="file" accept=".mp3,.wav,.ogg,.m4a,audio/*" hidden />
+  <input id="animAudioInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.webm" hidden />
 
   <div id="hud-root">
     <div id="top-bar" class="glass interactive">
@@ -283,10 +281,12 @@
           <input id="speedSlider" type="range" min="-2.0" max="2.0" step="0.05" value="1.0" />
           <span id="speedVal">1.00x</span>
         </div>
+        <button id="loadSkelBtn" class="btn" style="width:100%;justify-content:center;display:none;">🦴 1. Load 441-Joint Skeleton GLB</button>
         <button id="loadAnimBtn" class="btn active" style="width:100%;justify-content:center;"></button>
         <div id="clipRow" class="anim-row" style="display:none;"><select id="clipSelect"></select></div>
         <div class="anim-row">
           <button id="bindAudioBtn" class="btn" style="flex:1;justify-content:center;">+ Bind Audio (MP3)</button>
+          <button id="testSpeechBtn" class="btn icon-btn" style="display:none;" title="Test built-in formant speech">🗣 Test</button>
           <button id="playAudioBtn" class="btn icon-btn" style="display:none;">🔊</button>
           <button id="clearAudioBtn" class="btn icon-btn danger" style="display:none;">✕</button>
         </div>
@@ -295,6 +295,15 @@
           <span id="audioTimeEl">0:00</span>
         </div>
         <div id="lipMeterWrap" class="lip-meter-wrap" style="display:none;"><div id="lipMeterFill" class="lip-meter-fill"></div></div>
+        <details id="vsplatLipDetails" style="display:none;font-size:10.5px;color:var(--muted);">
+          <summary style="cursor:pointer;color:var(--accent);">Lip-sync settings</summary>
+          <div class="slider-row" style="margin-top:4px;"><span>Jaw</span><input id="sJaw" type="range" min="0.5" max="1.8" step="0.05" value="1"><span id="sJawVal">1.00</span></div>
+          <div class="slider-row"><span>Lips</span><input id="sLips" type="range" min="0" max="2" step="0.05" value="1"><span id="sLipsVal">1.00</span></div>
+          <div class="slider-row"><span>Lead</span><input id="sLead" type="range" min="-100" max="250" step="5" value="50"><span id="sLeadVal">50ms</span></div>
+          <div class="slider-row"><span>Smooth</span><input id="sSmooth" type="range" min="0.5" max="2.5" step="0.05" value="1"><span id="sSmoothVal">1.00</span></div>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:3px;cursor:pointer;"><input id="loopSpeech" type="checkbox" checked /> Loop speech</label>
+          <div id="lipDiagEl" style="font-size:10px;color:#9fe8d0;margin-top:2px;"></div>
+        </details>
         <div id="rigHintEl" style="font-size:10px;color:var(--muted);"></div>
       </div>
     </div>
@@ -304,9 +313,9 @@
       <div class="anim-row">
         <select id="vrPreset" style="flex:1;font-size:11px;padding:4px 6px;">
           <option value="maxfps">XR Render: 1.00x (Locked FPS)</option>
-          <option value="smooth" selected>XR Render: 1.12x (Crisp Smooth)</option>
-          <option value="ultrasharp">XR Render: 1.20x (High-Res)</option>
-          <option value="nograin">XR Render: 1.28x (Ultra Detail)</option>
+          <option value="smooth" selected>XR Render: 1.06x (Crisp Smooth)</option>
+          <option value="ultrasharp">XR Render: 1.15x (High-Res)</option>
+          <option value="nograin">XR Render: 1.24x (Ultra Detail)</option>
         </select>
         <select id="dprSelect" style="font-size:11px;padding:4px 6px;">
           <option value="1">1.0x</option>
@@ -339,8 +348,8 @@
 
   <div id="dropzone">
     <div class="card">
-      <h3 style="margin:0 0 6px;color:var(--accent);">Drop Scene, Character, Object, FBX or MP3</h3>
-      <p style="margin:0;font-size:12px;color:var(--muted);">Supports .spz · .ply · .splat · .ksplat · .sog · .rad · .vsplat · .glb · .fbx · .mp3</p>
+      <h3 style="margin:0 0 6px;color:var(--accent);">Drop Scene, Character, Skeleton, FBX or Audio</h3>
+      <p style="margin:0;font-size:12px;color:var(--muted);">Supports .spz · .ply · .splat · .ksplat · .sog · .rad · .vsplat · .glb · .fbx · .mp3 · .wav</p>
     </div>
   </div>
 
@@ -410,17 +419,20 @@
     renderer.xr.setReferenceSpaceType('local-floor');
     renderer.localClippingEnabled = true;
 
+    const DEFAULT_STUDIO_BG = new THREE.Color(0x05080d);
     const dprSelect = document.getElementById('dprSelect');
-    function applyDPR() {
-      if (renderer.xr.isPresenting) return;
+    function applyDPR(force = false) {
+      if (!force && renderer.xr.isPresenting) return;
       const val = dprSelect.value;
       const baseDpr = val === 'native' ? window.devicePixelRatio : Math.min(window.devicePixelRatio || 1, parseFloat(val) || 1.5);
       renderer.setPixelRatio(Math.max(1.0, baseDpr));
       renderer.setSize(window.innerWidth, window.innerHeight, false);
+      renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
     }
-    applyDPR();
+    applyDPR(true);
+    renderer.setClearColor(DEFAULT_STUDIO_BG, 1);
+    renderer.setClearAlpha(1);
 
-    const DEFAULT_STUDIO_BG = new THREE.Color(0x05080d);
     const scene = new THREE.Scene();
     scene.background = DEFAULT_STUDIO_BG;
     scene.environmentIntensity = 0.48;
@@ -481,11 +493,11 @@
 
     const spark = new SparkRenderer({
       renderer,
-      preUpdate: true,
+      preUpdate: false,
       sortRadial: true,
-      minSortIntervalMs: 16,
-      maxStdDev: Math.sqrt(4.5),
-      maxPixelRadius: 300,
+      minSortIntervalMs: 24,
+      maxStdDev: Math.sqrt(4.0),
+      maxPixelRadius: 160,
       minAlpha: 2.5 / 255,
       clipXY: 1.42,
       lodSplatCount: 400_000,
@@ -494,11 +506,11 @@
       coneFov0: 88,
       coneFov: 128,
       coneFoveate: 1.0,
-      outsideFoveate: 0.48,
-      behindFoveate: 0.12,
+      outsideFoveate: 0.50,
+      behindFoveate: 0.14,
       focalAdjustment: 1.0,
       preBlurAmount: 0.0,
-      blurAmount: 0.24,
+      blurAmount: 0.20,
       pagedExtSplats: true
     });
     scene.add(spark);
@@ -510,8 +522,8 @@
     const physicsWorld = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.81, 0) });
     physicsWorld.broadphase = new CANNON.SAPBroadphase(physicsWorld);
     physicsWorld.allowSleep = true;
-    physicsWorld.solver.iterations = 14;
-    physicsWorld.solver.tolerance = 0.001;
+    physicsWorld.solver.iterations = 12;
+    physicsWorld.solver.tolerance = 0.002;
 
     const physDefaultMat = new CANNON.Material('default');
     const physFloorMat = new CANNON.Material('floor');
@@ -548,7 +560,6 @@
       gltfLoader.setKTX2Loader(ktx2);
     } catch (_) {}
 
-    // Pre-allocated scratch objects for zero-GC hot paths
     const _worldUp = new THREE.Vector3(0, 1, 0);
     const _spawnFwdTmp = new THREE.Vector3(), _spawnRightTmp = new THREE.Vector3();
     const _planeMat = new THREE.Matrix4(), _planePt = new THREE.Vector3(), _planeCorner = new THREE.Vector3();
@@ -710,14 +721,14 @@
     syncCoreHUD();
 
     // =========================================================================
-    // 4. HIGH-RES SPLAT SETTINGS (300K-690K), DYNAMIC LOD & FLOOR HEIGHTMAP
+    // 4. HIGH-RES SPLAT SETTINGS (LOCKED RESOLUTION, ZERO-POPPING PERF)
     // =========================================================================
     const SPLAT_MIN = 300_000, SPLAT_MAX = 690_000, SPLAT_DEFAULT = 400_000;
     const VR_PRESETS = {
-      maxfps:     { scale: 1.00, foveation: 0.35, maxSh: 1, minAlpha: 3.5 / 255, lodScale: 1.20 },
-      smooth:     { scale: 1.12, foveation: 0.25, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
-      ultrasharp: { scale: 1.20, foveation: 0.15, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00 },
-      nograin:    { scale: 1.28, foveation: 0.10, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 0.95 }
+      maxfps:     { scale: 1.00, foveation: 0.35, maxSh: 1, minAlpha: 3.5 / 255, lodScale: 1.00 },
+      smooth:     { scale: 1.06, foveation: 0.28, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
+      ultrasharp: { scale: 1.15, foveation: 0.18, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00 },
+      nograin:    { scale: 1.24, foveation: 0.12, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 1.00 }
     };
     const vrPreset = document.getElementById('vrPreset');
     const splatResSlider = document.getElementById('splatResSlider');
@@ -750,74 +761,66 @@
       spark.lodSplatCount = splatBudget;
       spark.lodSplatScale = 1.0;
       spark.lodRenderScale = p.lodScale;
-      spark.maxStdDev = Math.sqrt(4.5);
-      spark.maxPixelRadius = 300;
+      spark.maxStdDev = Math.sqrt(3.8);
+      spark.maxPixelRadius = 140;
       spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.42;
+      spark.clipXY = 1.40;
       spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
-      spark.blurAmount = 0.24;
-      spark.coneFov0 = 88;
-      spark.coneFov = 128;
+      spark.blurAmount = 0.20;
+      spark.coneFov0 = 86;
+      spark.coneFov = 124;
       spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.48;
+      spark.outsideFoveate = 0.44;
       spark.behindFoveate = 0.12;
       if (updateShaders) setSplatsMaxSh(p.maxSh);
       try { renderer.xr.setFoveation(p.foveation); } catch (_) {}
     }
 
     function applyDesktopSettings(updateShaders = false) {
-      spark.preUpdate = true;
+      spark.preUpdate = false;
       spark.sortRadial = true;
-      spark.minSortIntervalMs = 16;
+      spark.minSortIntervalMs = 24;
       spark.lodSplatCount = splatBudget;
       spark.lodSplatScale = 1.0;
       spark.lodRenderScale = 1.0;
-      spark.maxStdDev = Math.sqrt(5.0);
-      spark.maxPixelRadius = 340;
-      spark.minAlpha = 2.0 / 255;
-      spark.clipXY = 1.44;
+      spark.maxStdDev = Math.sqrt(4.0);
+      spark.maxPixelRadius = 160;
+      spark.minAlpha = 2.5 / 255;
+      spark.clipXY = 1.42;
       spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
-      spark.blurAmount = 0.24;
-      spark.coneFov0 = 92;
-      spark.coneFov = 132;
+      spark.blurAmount = 0.20;
+      spark.coneFov0 = 90;
+      spark.coneFov = 130;
       spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.55;
-      spark.behindFoveate = 0.15;
+      spark.outsideFoveate = 0.50;
+      spark.behindFoveate = 0.14;
       if (updateShaders) setSplatsMaxSh(null);
     }
 
     applyDesktopSettings(false);
 
+    // Auto-Perf NEVER reduces lodSplatCount or inflates lodRenderScale (preserves full crisp resolution)
     function applyPerfTier(tier, allowShaderChange = false) {
       if (renderer.xr.isPresenting) {
         applyVRSettings(allowShaderChange);
         const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
         if (tier === 1) {
-          spark.lodRenderScale = p.lodScale * 1.25;
-          spark.lodSplatCount = Math.round(splatBudget * 0.90);
-          spark.outsideFoveate = 0.40;
+          spark.minSortIntervalMs = 30; spark.maxPixelRadius = 120; spark.outsideFoveate = 0.36;
           try { renderer.xr.setFoveation(Math.min(0.45, p.foveation + 0.10)); } catch (_) {}
         } else if (tier === 2) {
-          spark.lodRenderScale = p.lodScale * 1.55;
-          spark.lodSplatCount = Math.max(SPLAT_MIN, Math.round(splatBudget * 0.78));
-          spark.outsideFoveate = 0.30;
-          spark.behindFoveate = 0.08;
+          spark.minSortIntervalMs = 36; spark.maxPixelRadius = 100; spark.maxStdDev = Math.sqrt(3.5); spark.outsideFoveate = 0.28; spark.behindFoveate = 0.08;
           try { renderer.xr.setFoveation(Math.min(0.55, p.foveation + 0.18)); } catch (_) {}
         } else if (tier >= 3) {
-          spark.lodRenderScale = p.lodScale * 1.90;
-          spark.lodSplatCount = Math.max(SPLAT_MIN, Math.round(splatBudget * 0.68));
-          spark.outsideFoveate = 0.24;
-          spark.behindFoveate = 0.06;
-          spark.minSortIntervalMs = 34;
+          spark.minSortIntervalMs = 45; spark.maxPixelRadius = 85; spark.maxStdDev = Math.sqrt(3.2); spark.outsideFoveate = 0.22; spark.behindFoveate = 0.05;
           try { renderer.xr.setFoveation(Math.min(0.65, p.foveation + 0.26)); } catch (_) {}
         }
       } else {
         applyDesktopSettings(allowShaderChange);
-        if (tier === 1) { spark.lodRenderScale = 1.20; spark.lodSplatCount = Math.round(splatBudget * 0.90); }
-        else if (tier === 2) { spark.lodRenderScale = 1.45; spark.lodSplatCount = Math.max(SPLAT_MIN, Math.round(splatBudget * 0.78)); }
-        else if (tier >= 3) { spark.lodRenderScale = 1.75; spark.lodSplatCount = Math.max(SPLAT_MIN, Math.round(splatBudget * 0.68)); }
+        if (tier === 1) { spark.minSortIntervalMs = 32; spark.maxPixelRadius = 135; spark.outsideFoveate = 0.42; }
+        else if (tier === 2) { spark.minSortIntervalMs = 40; spark.maxPixelRadius = 110; spark.maxStdDev = Math.sqrt(3.6); spark.outsideFoveate = 0.34; }
+        else if (tier >= 3) { spark.minSortIntervalMs = 48; spark.maxPixelRadius = 92; spark.maxStdDev = Math.sqrt(3.3); spark.outsideFoveate = 0.28; }
       }
     }
 
@@ -830,7 +833,7 @@
       const medianMs = perfSorted[PERF_WINDOW >> 1], inXR = renderer.xr.isPresenting;
       const targetHz = (inXR ? renderer.xr.getSession()?.frameRate : 0) || (inXR ? 72 : 60), budgetMs = 1000 / targetHz;
       let next = perfTier;
-      if (medianMs > (inXR ? budgetMs * 1.08 : 22.0) && perfTier < 3) next++;
+      if (medianMs > (inXR ? budgetMs * 1.12 : 24.0) && perfTier < 3) next++;
       else if (medianMs < (inXR ? budgetMs * 0.86 : 16.0) && perfTier > 0) next--;
       if (next !== perfTier) { perfTier = next; perfLastChangeMs = nowMs; perfSampleCount = 0; applyPerfTier(perfTier, false); }
     }
@@ -1204,7 +1207,7 @@
     const sceneItems = [];
     let selectedItem = null, nextItemId = 1, appendMode = false, nextFilePickAdds = false;
     let editMode = false, animMode = false, gizmoMode = 'off', globalTimeScale = 1.0, timeScope = 'selected';
-    let fbxLoader = null, meshPlyLoader = null;
+    let fbxLoader = null, FBXLoaderClass = null, meshPlyLoader = null;
 
     const scenePanel = document.getElementById('scenePanel');
     const objListEl = document.getElementById('objList');
@@ -1218,6 +1221,7 @@
     const lookAtBtn = document.getElementById('lookAtBtn');
     const animBoxEl = document.getElementById('animBox');
     const animTitleEl = document.getElementById('animTitle');
+    const loadSkelBtn = document.getElementById('loadSkelBtn');
     const loadAnimBtn = document.getElementById('loadAnimBtn');
     const clipRowEl = document.getElementById('clipRow');
     const clipSelect = document.getElementById('clipSelect');
@@ -1225,6 +1229,7 @@
     const speedSlider = document.getElementById('speedSlider');
     const speedVal = document.getElementById('speedVal');
     const bindAudioBtn = document.getElementById('bindAudioBtn');
+    const testSpeechBtn = document.getElementById('testSpeechBtn');
     const playAudioBtn = document.getElementById('playAudioBtn');
     const clearAudioBtn = document.getElementById('clearAudioBtn');
     const audioMetaRow = document.getElementById('audioMetaRow');
@@ -1232,6 +1237,8 @@
     const audioTimeEl = document.getElementById('audioTimeEl');
     const lipMeterWrap = document.getElementById('lipMeterWrap');
     const lipMeterFill = document.getElementById('lipMeterFill');
+    const vsplatLipDetails = document.getElementById('vsplatLipDetails');
+    const lipDiagEl = document.getElementById('lipDiagEl');
     const rigHintEl = document.getElementById('rigHintEl');
     const posX = document.getElementById('posX'), posY = document.getElementById('posY'), posZ = document.getElementById('posZ');
     const rotY = document.getElementById('rotY'), rotX = document.getElementById('rotX'), scaleU = document.getElementById('scaleU');
@@ -1328,10 +1335,25 @@
     bindTransformInput(scaleU, (o, v) => { o.scale.setScalar(Math.max(0.001, v)); });
 
     function getEffectiveTimeScale(item) { if (!item.playing) return 0; return timeScope === 'all' ? globalTimeScale : item.timeScale; }
+    function syncVSplatPlaybackRate(item) {
+      if (!item || item.type !== 'VSPLAT') return;
+      const scale = getEffectiveTimeScale(item), paused = (scale === 0 || !item.object.visible);
+      item.object.paused = paused;
+      const sp = item.vsplatSpeech;
+      if (sp?.audio) {
+        if (paused) sp.audio.pause();
+        else { sp.audio.playbackRate = THREE.MathUtils.clamp(Math.abs(scale), 0.25, 4.0); sp.audio.play().catch(() => {}); }
+      }
+    }
     function setTimeScale(val) {
       const c = Math.round(THREE.MathUtils.clamp(val, -2.0, 2.0) * 100) / 100;
-      if (timeScope === 'all') { globalTimeScale = c; for (const it of sceneItems) { it.playing = c !== 0; syncItemAudioPlayback(it, false); } }
-      else if (selectedItem) { selectedItem.timeScale = c; selectedItem.playing = c !== 0; syncItemAudioPlayback(selectedItem, false); }
+      if (timeScope === 'all') {
+        globalTimeScale = c;
+        for (const it of sceneItems) { it.playing = c !== 0; syncVSplatPlaybackRate(it); syncItemAudioPlayback(it, false); }
+      } else if (selectedItem) {
+        selectedItem.timeScale = c; selectedItem.playing = c !== 0;
+        syncVSplatPlaybackRate(selectedItem); syncItemAudioPlayback(selectedItem, false);
+      }
       syncSpeedUI();
     }
     function syncSpeedUI() {
@@ -1376,7 +1398,7 @@
           if (item.entity.physics?.body) { try { physicsWorld.removeBody(item.entity.physics.body); } catch (_) {} item.entity.physics.body = null; }
           item.entity.physics.enabled = false; item.entity.physics.gravity = false;
         }
-        if (!item.isAICharacter) APP.ik?.attachNonAICharacter?.(item);
+        if (!item.isAICharacter && item.type !== 'VSPLAT') APP.ik?.attachNonAICharacter?.(item);
       } else {
         APP.ik?.detachNonAICharacter?.(item);
         if (item.entity) {
@@ -1407,6 +1429,7 @@
       if (selectedItem === item) { transformControls.detach(); gizmoHelper.visible = false; selectedItem = null; }
       for (const c of item.clips) if (c.audio) disposeAudioEntry(c.audio);
       if (item.standaloneAudio) disposeAudioEntry(item.standaloneAudio);
+      disposeVSplatSpeech(item);
       APP.ik?.detachNonAICharacter?.(item);
       if (item.entity && !fromRemoveEntity) { item.entity.sceneItem = null; APP.removeEntity(item.entity, false); }
       else { contentRoot.remove(item.object); APP.disposeObject3D(item.object); }
@@ -1437,7 +1460,7 @@
         if (item.isAICharacter) { const aiTag = document.createElement('span'); aiTag.className = 'obj-tag ai-on'; aiTag.textContent = '🧠AI'; row.append(aiTag); }
         const visBtn = document.createElement('button');
         visBtn.className = 'btn icon-btn'; visBtn.textContent = item.object.visible ? '👁' : '🚫';
-        visBtn.onclick = (e) => { e.stopPropagation(); item.object.visible = !item.object.visible; visBtn.textContent = item.object.visible ? '👁' : '🚫'; syncItemAudioPlayback(item, false); };
+        visBtn.onclick = (e) => { e.stopPropagation(); item.object.visible = !item.object.visible; visBtn.textContent = item.object.visible ? '👁' : '🚫'; syncVSplatPlaybackRate(item); syncItemAudioPlayback(item, false); };
         const delBtn = document.createElement('button');
         delBtn.className = 'btn icon-btn danger'; delBtn.textContent = '✕';
         delBtn.onclick = (e) => { e.stopPropagation(); removeItem(item, false); };
@@ -1462,8 +1485,17 @@
       if (selectedItem.type === 'VSPLAT' || selectedItem.type === 'GLB' || selectedItem.classification === 'character') {
         animBoxEl.style.display = 'flex';
         const isVSplat = selectedItem.type === 'VSPLAT';
-        animTitleEl.textContent = isVSplat ? 'VSplat Mixamo / Viggle Anim' : 'Character Anim & Voice';
-        loadAnimBtn.textContent = isVSplat ? '+ Mixamo FBX / GLB / Viggle Anim' : '+ Mixamo FBX / GLB Anim';
+        animTitleEl.textContent = isVSplat ? 'VSplat Mixamo FBX + Lip-Sync' : 'Character Anim & Voice';
+        loadSkelBtn.style.display = isVSplat ? 'flex' : 'none';
+        if (isVSplat) {
+          const skName = selectedItem.skeletonName || vsplatSkeletonName;
+          const hasSk = !!(selectedItem.skeletonBytes || vsplatSkeletonBytes);
+          loadSkelBtn.textContent = hasSk ? `🦴 Skeleton: ${skName} ✓` : '🦴 1. Load 441-Joint Skeleton GLB';
+          loadSkelBtn.classList.toggle('active-green', hasSk);
+        }
+        testSpeechBtn.style.display = isVSplat ? 'inline-flex' : 'none';
+        vsplatLipDetails.style.display = isVSplat ? 'block' : 'none';
+        loadAnimBtn.textContent = isVSplat ? '+ Mixamo FBX / GLB Clip' : '+ Mixamo FBX / GLB Anim';
         loadAnimBtn.onclick = () => (isVSplat ? viggleAnimInput : mixamoAnimInput).click();
         syncSpeedUI();
         if (selectedItem.clips.length > 0) {
@@ -1474,23 +1506,36 @@
           });
           playPauseBtn.style.display = 'inline-block';
         } else { clipRowEl.style.display = 'none'; playPauseBtn.style.display = 'none'; }
-        const activeAudio = getActiveAudioForItem(selectedItem);
-        bindAudioBtn.textContent = selectedItem.clips.length > 0 ? '+ Bind MP3 to Clip' : '+ Talking Audio (MP3)';
-        if (activeAudio) {
+
+        const vsSp = isVSplat ? getActiveVSplatSpeech(selectedItem) : null;
+        const activeAudio = vsSp ? null : getActiveAudioForItem(selectedItem);
+        bindAudioBtn.textContent = isVSplat ? '+ Lip-Sync Audio' : (selectedItem.clips.length > 0 ? '+ Bind MP3 to Clip' : '+ Talking Audio (MP3)');
+        if (vsSp) {
+          playPauseBtn.style.display = 'inline-block';
+          audioMetaRow.style.display = 'flex'; lipMeterWrap.style.display = 'block';
+          playAudioBtn.style.display = 'inline-block'; clearAudioBtn.style.display = 'inline-block';
+          playAudioBtn.textContent = (vsSp.audio && !vsSp.audio.paused) ? '⏸' : '▶';
+          audioNameEl.textContent = vsSp.name || 'Speech';
+          audioTimeEl.textContent = `${formatTimeSec(vsSp.t)}/${formatTimeSec(vsSp.duration)}`;
+        } else if (activeAudio) {
           audioMetaRow.style.display = 'flex'; lipMeterWrap.style.display = 'block';
           playAudioBtn.style.display = 'inline-block'; clearAudioBtn.style.display = 'inline-block';
           playAudioBtn.textContent = activeAudio.isPlaying ? '⏸' : '▶'; audioNameEl.textContent = activeAudio.name;
           const dur = activeAudio.duration || activeAudio.audioEl?.duration || 0;
           audioTimeEl.textContent = `${formatTimeSec(getAudioPlaybackTime(activeAudio))}/${formatTimeSec(dur)}`;
-        } else { audioMetaRow.style.display = 'none'; lipMeterWrap.style.display = 'none'; playAudioBtn.style.display = 'none'; clearAudioBtn.style.display = 'none'; }
-        rigHintEl.textContent = selectedItem.isAICharacter
-          ? `Active AI Robot (${isVSplat ? 'VSplat Skeleton + Splats' : 'GLB Skeleton'})`
-          : (selectedItem.ik?.rigSummary || '');
+        } else {
+          audioMetaRow.style.display = 'none'; lipMeterWrap.style.display = 'none';
+          playAudioBtn.style.display = 'none'; clearAudioBtn.style.display = 'none';
+          if (lipDiagEl) lipDiagEl.textContent = '';
+        }
+        rigHintEl.textContent = isVSplat
+          ? ((selectedItem.skeletonBytes || vsplatSkeletonBytes) ? '441-joint MetaHuman rig ready' : 'Load 441-joint skeleton GLB to retarget FBX / lip-sync')
+          : (selectedItem.isAICharacter ? 'Active AI Robot (GLB Skeleton)' : (selectedItem.ik?.rigSummary || ''));
       } else animBoxEl.style.display = 'none';
     }
 
     // =========================================================================
-    // 7. WEB AUDIO PLAYER (FORWARD + REVERSED SYNC & LIP-SYNC ENVELOPE)
+    // 7. WEB AUDIO PLAYER (GLB LIP-SYNC) & AUDIO BINDING
     // =========================================================================
     let lipAudioCtx = null;
     function ensureLipAudioCtx() {
@@ -1560,11 +1605,12 @@
     function getItemAnimationTime(item) {
       const c = item?.clips[item.activeClipIdx];
       if (item?.mixer && c?.clip) { const a = item.mixer.existingAction(c.clip); if (a) return a.time || 0; }
-      if (item?.type === 'VSPLAT' && c?.kind !== 'retarget' && typeof item.object.time === 'number') return item.object.time;
+      if (item?.type === 'VSPLAT' && typeof item.object.time === 'number') return item.object.time;
       return item?.animClock || 0;
     }
     function stopItemAudio(item, except = null) { if (!item) return; for (const c of item.clips) if (c.audio && c.audio !== except) { pauseAudioEntry(c.audio); c.audio.pausedOffset = 0; } if (item.standaloneAudio && item.standaloneAudio !== except) pauseAudioEntry(item.standaloneAudio); }
     function syncItemAudioPlayback(item, restartFromZero = false) {
+      if (item?.type === 'VSPLAT') return;
       const activeAudio = getActiveAudioForItem(item); stopItemAudio(item, activeAudio); if (!activeAudio) return;
       const scale = getEffectiveTimeScale(item);
       if (!item.object.visible || scale === 0 || activeAudio.muted || activeAudio.userPaused) { pauseAudioEntry(activeAudio); return; }
@@ -1601,6 +1647,7 @@
     async function bindAudioSourceToItem(source, labelName, targetItem = selectedItem) {
       const item = targetItem || [...sceneItems].reverse().find(x => x.classification === 'character') || selectedItem;
       if (!item) { APP.ui.toast('Select a character first.'); return { ok: false }; }
+      if (item.type === 'VSPLAT') return await bindVSplatSpeechFromSource(source, labelName, item);
       ensureLipAudioCtx();
       const entry = await createAudioEntry(source, labelName), activeClip = item.clips[item.activeClipIdx], scale = getEffectiveTimeScale(item);
       if (activeClip) {
@@ -1621,18 +1668,33 @@
     bindAudioBtn.onclick = () => document.getElementById('animAudioInput').click();
     document.getElementById('animAudioInput').onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) bindAudioSourceToItem(f, f.name, selectedItem); };
     playAudioBtn.onclick = () => {
-      if (!selectedItem) return; const a = getActiveAudioForItem(selectedItem); if (!a) return; ensureLipAudioCtx();
+      if (!selectedItem) return;
+      if (selectedItem.type === 'VSPLAT') {
+        const sp = getActiveVSplatSpeech(selectedItem);
+        if (!sp) return;
+        const pausedNow = !selectedItem.playing || getEffectiveTimeScale(selectedItem) === 0;
+        if (pausedNow) {
+          selectedItem.playing = true; if (selectedItem.timeScale === 0) selectedItem.timeScale = 1.0;
+          selectedItem.object.paused = false; sp.audio?.play().catch(() => {});
+        } else {
+          selectedItem.playing = false; selectedItem.object.paused = true; sp.audio?.pause();
+        }
+        syncSpeedUI(); renderInspector(); return;
+      }
+      const a = getActiveAudioForItem(selectedItem); if (!a) return; ensureLipAudioCtx();
       if (a.isPlaying) { a.userPaused = true; pauseAudioEntry(a); } else { a.userPaused = false; if (a.finished) { a.finished = false; a.pausedOffset = 0; } syncItemAudioPlayback(selectedItem, false); }
       renderInspector();
     };
-    clearAudioBtn.onclick = () => {
-      if (!selectedItem) return; const c = selectedItem.clips[selectedItem.activeClipIdx];
+    clearAudioBtn.onclick = async () => {
+      if (!selectedItem) return;
+      if (selectedItem.type === 'VSPLAT') { await endVSplatSpeech(selectedItem); renderInspector(); return; }
+      const c = selectedItem.clips[selectedItem.activeClipIdx];
       if (c?.audio) { disposeAudioEntry(c.audio); c.audio = null; } else if (selectedItem.standaloneAudio) { disposeAudioEntry(selectedItem.standaloneAudio); selectedItem.standaloneAudio = null; }
       renderInspector();
     };
 
     // =========================================================================
-    // 8. MIXAMO RETARGETING, SPLAT / VSPLAT / GLB / PLY LOADING (SCENES 50%)
+    // 8. VSPLAT MIXAMO FBX RETARGETER + LIP-SYNC + GLB/SPLAT LOADING
     // =========================================================================
     const BONE_ALIASES = {
       pelvis:'hips', hip:'hips', root:'hips', rootmotion:'hips', waist:'hips', cog:'hips',
@@ -1669,15 +1731,740 @@
       return BONE_ALIASES[s] || s;
     }
 
-    function stopVSplatNativePlayback(item) {
-      if (!item || item.type !== 'VSPLAT' || !item.object) return;
-      try { item.object.stop?.(); } catch (_) {}
-      try { item.object.pause?.(); } catch (_) {}
-      try { item.object.mixer?.stopAllAction?.(); } catch (_) {}
-      try { item.object._mixer?.stopAllAction?.(); } catch (_) {}
-      for (const k of ['clip', '_clip', 'activeClip', '_activeClip', 'currentClip', 'action', '_action']) {
-        if (k in item.object && item.object[k]) try { item.object[k] = null; } catch (_) {}
+    async function getFBXLoader() {
+      if (!fbxLoader) {
+        const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
+        FBXLoaderClass = FBXLoader;
+        fbxLoader = new FBXLoader();
       }
+      return fbxLoader;
+    }
+
+    // ---- VSplat Realtime Mixamo FBX -> GLB Retargeter + MetaHuman Lip-Sync Engine ----
+    let vsplatSkeletonBytes = null, vsplatSkeletonName = '', vsplatBaking = false;
+
+    const VSPLAT_MAP = {
+      Hips: 'pelvis', Spine: 'spine_01', Spine1: 'spine_02', Spine2: 'spine_03',
+      Neck: 'neck_01', Head: 'head',
+    };
+    for (const [side, sfx] of [['Left', '_l'], ['Right', '_r']]) {
+      Object.assign(VSPLAT_MAP, {
+        [`${side}Shoulder`]: `clavicle${sfx}`, [`${side}Arm`]: `upperarm${sfx}`,
+        [`${side}ForeArm`]: `lowerarm${sfx}`, [`${side}Hand`]: `hand${sfx}`,
+        [`${side}UpLeg`]: `thigh${sfx}`, [`${side}Leg`]: `calf${sfx}`,
+        [`${side}Foot`]: `foot${sfx}`, [`${side}ToeBase`]: `ball${sfx}`,
+      });
+      for (const [mx, mh] of [['Thumb', 'thumb'], ['Index', 'index'], ['Middle', 'middle'], ['Ring', 'ring'], ['Pinky', 'pinky']]) {
+        for (let k = 1; k <= 3; k++) VSPLAT_MAP[`${side}Hand${mx}${k}`] = `${mh}_0${k}${sfx}`;
+      }
+    }
+    const VSPLAT_PREFER_CHILD = { Hips: 'Spine', Spine2: 'Neck', LeftHand: 'LeftHandMiddle1', RightHand: 'RightHandMiddle1' };
+    const VSPLAT_ONE = new THREE.Vector3(1, 1, 1);
+    const vsShort = n => String(n || '').replace(/^mixamorig\d*:?/, '');
+    const vsPosOf = m => new THREE.Vector3().setFromMatrixPosition(m);
+    const vsQuatOf = m => { const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); m.decompose(p, q, s); return q; };
+
+    function readGlb(buffer) {
+      const ab = buffer instanceof ArrayBuffer ? buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+      const dv = new DataView(ab);
+      if (new TextDecoder().decode(new Uint8Array(ab, 0, 4)) !== 'glTF') throw new Error('Skeleton file is not a GLB');
+      const clen = dv.getUint32(12, true);
+      const json = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 20, clen)));
+      const boff = 20 + clen;
+      const blen = dv.getUint32(boff, true);
+      return { json, bin: new Uint8Array(ab, boff + 8, blen) };
+    }
+    function vsConcat(arrs) {
+      const total = arrs.reduce((a, b) => a + b.byteLength, 0);
+      const out = new Uint8Array(total);
+      let o = 0;
+      for (const a of arrs) { out.set(new Uint8Array(a.buffer ?? a, a.byteOffset ?? 0, a.byteLength), o); o += a.byteLength; }
+      return out;
+    }
+    function writeGlb(json, parts) {
+      let jb = new TextEncoder().encode(JSON.stringify(json));
+      jb = vsConcat([jb, new Uint8Array((4 - (jb.length % 4)) % 4).fill(0x20)]);
+      const bodyLen = parts.reduce((a, p) => a + p.byteLength, 0);
+      const bb = vsConcat([...parts, new Uint8Array((4 - (bodyLen % 4)) % 4)]);
+      const out = new ArrayBuffer(12 + 8 + jb.length + 8 + bb.length);
+      const dv = new DataView(out);
+      dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.byteLength, true);
+      dv.setUint32(12, jb.length, true); dv.setUint32(16, 0x4e4f534a, true);
+      new Uint8Array(out, 20, jb.length).set(jb);
+      const bo = 20 + jb.length;
+      dv.setUint32(bo, bb.length, true); dv.setUint32(bo + 4, 0x004e4942, true);
+      new Uint8Array(out, bo + 8, bb.length).set(bb);
+      return out;
+    }
+    function makeQuatContinuous(joints, rotArr, N) {
+      for (const n of joints) {
+        const a = rotArr.get(n);
+        for (let f = 1; f < N; f++) {
+          const d = a[f * 4] * a[(f - 1) * 4] + a[f * 4 + 1] * a[(f - 1) * 4 + 1] + a[f * 4 + 2] * a[(f - 1) * 4 + 2] + a[f * 4 + 3] * a[(f - 1) * 4 + 3];
+          if (d < 0) for (let k = 0; k < 4; k++) a[f * 4 + k] = -a[f * 4 + k];
+        }
+      }
+    }
+    function bakeFrameTimes(bake) {
+      const M = Math.max(2, Math.ceil(bake.duration * bake.fps) + 1);
+      return Array.from({ length: M }, (_, k) => k / bake.fps);
+    }
+    function writeClipGlb(json, bin, joints, rotArr, transArr, frameTimes, clipName) {
+      const N = frameTimes.length;
+      makeQuatContinuous(joints, rotArr, N);
+      const chunks = [];
+      let binLen = json.buffers[0].byteLength;
+      const base = bin.subarray(0, binLen);
+      const addAccessor = (arr, type, count, minmax) => {
+        const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+        json.bufferViews.push({ buffer: 0, byteOffset: binLen, byteLength: bytes.byteLength });
+        chunks.push(bytes);
+        binLen += bytes.byteLength;
+        const acc = { bufferView: json.bufferViews.length - 1, componentType: 5126, count, type };
+        if (minmax) Object.assign(acc, minmax);
+        json.accessors.push(acc);
+        return json.accessors.length - 1;
+      };
+      const timeAcc = addAccessor(new Float32Array(frameTimes), 'SCALAR', N, { min: [frameTimes[0]], max: [frameTimes[N - 1]] });
+      const samplers = [], channels = [];
+      for (const n of joints) {
+        const rAcc = addAccessor(rotArr.get(n), 'VEC4', N);
+        const tAcc = addAccessor(transArr.get(n), 'VEC3', N);
+        samplers.push({ input: timeAcc, output: rAcc, interpolation: 'LINEAR' });
+        channels.push({ sampler: samplers.length - 1, target: { node: n, path: 'rotation' } });
+        samplers.push({ input: timeAcc, output: tAcc, interpolation: 'LINEAR' });
+        channels.push({ sampler: samplers.length - 1, target: { node: n, path: 'translation' } });
+      }
+      json.animations = [{ name: clipName ?? 'mixamo_clip', samplers, channels }];
+      json.buffers[0].byteLength = binLen;
+      return writeGlb(json, [base, ...chunks]);
+    }
+
+    function retargetFbxToGlb(fbxBuffer, skeletonBuffer, { clipName, bake } = {}) {
+      const fbx = new FBXLoaderClass().parse(fbxBuffer, '');
+      fbx.updateMatrixWorld(true);
+      const clip = fbx.animations[0];
+      if (!clip) throw new Error('FBX contains no animation');
+
+      const srcBones = [];
+      fbx.traverse(o => { if (o.isBone) srcBones.push(o); });
+      const srcIdx = new Map(srcBones.map((b, i) => [vsShort(b.name), i]));
+      const hipsI = srcIdx.get('Hips');
+      if (hipsI === undefined) throw new Error('No mixamorigHips bone in the FBX');
+      const srcBase = srcBones[hipsI].parent ? srcBones[hipsI].parent.matrixWorld.clone() : new THREE.Matrix4();
+      const srcRest = srcBones.map(b => ({ p: b.position.clone(), q: b.quaternion.clone() }));
+      const interps = new Map();
+      let times = null, fallbackTimes = null;
+      for (const tr of clip.tracks) {
+        const dot = tr.name.lastIndexOf('.');
+        if (dot < 0) continue;
+        const bn = tr.name.slice(0, dot), prop = tr.name.slice(dot + 1);
+        const i = srcIdx.get(vsShort(bn));
+        if (i === undefined || (prop !== 'position' && prop !== 'quaternion')) continue;
+        interps.set(`${i}.${prop}`, tr.createInterpolant());
+        if (i === hipsI && prop === 'position') times = Array.from(tr.times);
+        if (!fallbackTimes || tr.times.length > fallbackTimes.length) fallbackTimes = Array.from(tr.times);
+      }
+      if (!times) times = fallbackTimes;
+      if (!times || !times.length) throw new Error('FBX animation has no keyframe times');
+      const srcT0 = times[0], srcDur = times[times.length - 1] - times[0];
+      const frameTimes = bake ? bakeFrameTimes(bake) : times.map(t => t - times[0]);
+      const evalTimes = bake ? frameTimes.map(t => srcT0 + (srcDur > 0 ? t % srcDur : 0)) : times;
+      const N = frameTimes.length;
+      const srcLocals = t => srcBones.map((_, i) => {
+        let p = srcRest[i].p, q = srcRest[i].q;
+        const pI = interps.get(`${i}.position`), qI = interps.get(`${i}.quaternion`);
+        if (pI) { const v = pI.evaluate(t); p = new THREE.Vector3(v[0], v[1], v[2]); }
+        if (qI) { const v = qI.evaluate(t); q = new THREE.Quaternion(v[0], v[1], v[2], v[3]); }
+        return { p, q };
+      });
+      const srcWorlds = locals => {
+        const W = new Array(srcBones.length);
+        for (let i = 0; i < srcBones.length; i++) {
+          const b = srcBones[i];
+          const pIdx = b.parent && b.parent.isBone ? srcBones.indexOf(b.parent) : -1;
+          W[i] = (pIdx >= 0 ? W[pIdx] : srcBase).clone().multiply(new THREE.Matrix4().compose(locals[i].p, locals[i].q, VSPLAT_ONE));
+        }
+        return W;
+      };
+      const srcRestW = srcWorlds(srcRest);
+      const srcRestPos = i => vsPosOf(srcRestW[i]);
+
+      const { json, bin } = readGlb(skeletonBuffer);
+      const nodes = json.nodes;
+      if (!json.skins?.[0]?.joints?.length) throw new Error('Skeleton GLB has no skin joints.');
+      const joints = json.skins[0].joints;
+      const jointSet = new Set(joints);
+      const tgtParent = new Map();
+      for (const j of joints) for (const c of nodes[j].children ?? []) if (jointSet.has(c)) tgtParent.set(c, j);
+      const rootNode = joints.find(j => !tgtParent.has(j));
+      const tgtOrder = [];
+      (function walk(n) { tgtOrder.push(n); for (const c of nodes[n].children ?? []) if (jointSet.has(c)) walk(c); })(rootNode);
+      if (tgtOrder.length !== joints.length) throw new Error('Skeleton joint hierarchy is not one tree');
+      const tgtByName = new Map(joints.map(j => [nodes[j].name, j]));
+      const restT = new Map(joints.map(n => [n, new THREE.Vector3(...(nodes[n].translation ?? [0, 0, 0]))]));
+      const nodeLocal = n => new THREE.Matrix4().compose(
+        new THREE.Vector3(...(n.translation ?? [0, 0, 0])),
+        new THREE.Quaternion(...(n.rotation ?? [0, 0, 0, 1])),
+        new THREE.Vector3(...(n.scale ?? [1, 1, 1])));
+      const W0 = new Map();
+      for (const n of tgtOrder) {
+        const p = tgtParent.get(n);
+        W0.set(n, (p === undefined ? new THREE.Matrix4() : W0.get(p).clone()).multiply(nodeLocal(nodes[n])));
+      }
+      const W0rot = new Map(tgtOrder.map(n => [n, vsQuatOf(W0.get(n))]));
+      const tgtRestPos = n => vsPosOf(W0.get(n));
+      const tPos = name => tgtRestPos(tgtByName.get(name));
+      const sPos = name => srcRestPos(srcIdx.get(name));
+
+      const anatomyBasis = (up, lat) => {
+        const u = up.clone().normalize();
+        const l = lat.clone().sub(u.clone().multiplyScalar(lat.dot(u))).normalize();
+        const f = new THREE.Vector3().crossVectors(l, u).normalize();
+        return new THREE.Matrix4().makeBasis(l, u, f);
+      };
+      const Ms = anatomyBasis(sPos('Head').sub(sPos('Hips')), sPos('LeftArm').sub(sPos('RightArm')));
+      const Mt = anatomyBasis(tPos('head').sub(tPos('pelvis')), tPos('upperarm_l').sub(tPos('upperarm_r')));
+      const B = new THREE.Matrix4().multiplyMatrices(Mt, Ms.clone().transpose());
+      const qB = vsQuatOf(B);
+      const qBinv = qB.clone().invert();
+      const scale = tPos('pelvis').distanceTo(tPos('foot_l')) / sPos('Hips').distanceTo(sPos('LeftFoot'));
+
+      const pairs = [];
+      for (const [sName, tName] of Object.entries(VSPLAT_MAP)) {
+        const s = srcIdx.get(sName), t = tgtByName.get(tName);
+        if (s !== undefined && t !== undefined) pairs.push({ s, t, sName });
+      }
+      const srcOfTgt = new Map(pairs.map(p => [p.t, p.s]));
+      const isDescendant = (m, n) => { for (let p = tgtParent.get(m); p !== undefined; p = tgtParent.get(p)) if (p === n) return true; return false; };
+      const childInfo = new Map();
+      for (const { s, t, sName } of pairs) {
+        const cands = srcBones[s].children
+          .filter(c => c.isBone && VSPLAT_MAP[vsShort(c.name)] !== undefined && tgtByName.has(VSPLAT_MAP[vsShort(c.name)]) && isDescendant(tgtByName.get(VSPLAT_MAP[vsShort(c.name)]), t))
+          .map(c => srcBones.indexOf(c));
+        if (!cands.length) continue;
+        const ci = cands.find(i => vsShort(srcBones[i].name) === VSPLAT_PREFER_CHILD[sName]) ?? cands[0];
+        const u0 = srcRestPos(ci).sub(srcRestPos(s)).normalize().applyQuaternion(qB);
+        const t0 = tgtRestPos(tgtByName.get(VSPLAT_MAP[vsShort(srcBones[ci].name)])).sub(tgtRestPos(t)).normalize();
+        childInfo.set(t, { sChild: ci, u0, t0 });
+      }
+
+      const rotArr = new Map(joints.map(n => [n, new Float32Array(N * 4)]));
+      const transArr = new Map(joints.map(n => [n, new Float32Array(N * 3)]));
+      for (let f = 0; f < N; f++) {
+        if (bake?.face) bake.face.setFrame(frameTimes[f]);
+        const Ws = srcWorlds(srcLocals(evalTimes[f]));
+        const Dt = new Map();
+        for (const n of tgtOrder) {
+          if (n === rootNode) { Dt.set(n, new THREE.Quaternion()); continue; }
+          if (!srcOfTgt.has(n)) { Dt.set(n, Dt.get(tgtParent.get(n)).clone()); continue; }
+          const si = srcOfTgt.get(n);
+          const Ds = vsQuatOf(Ws[si]).multiply(vsQuatOf(srcRestW[si]).invert());
+          const Dfull = qB.clone().multiply(Ds).multiply(qBinv);
+          const ci = childInfo.get(n);
+          if (!ci) { Dt.set(n, Dfull); continue; }
+          const uF = vsPosOf(Ws[ci.sChild]).sub(vsPosOf(Ws[si])).normalize().applyQuaternion(qB);
+          const theta = 2 * Math.atan2(new THREE.Vector3(Dfull.x, Dfull.y, Dfull.z).dot(ci.u0), Dfull.w);
+          const twist = new THREE.Quaternion().setFromAxisAngle(ci.t0, theta);
+          const swing = new THREE.Quaternion().setFromUnitVectors(ci.t0, uF);
+          Dt.set(n, swing.multiply(twist));
+        }
+        const dy = vsPosOf(Ws[hipsI]).sub(vsPosOf(srcRestW[hipsI])).applyQuaternion(qB).multiplyScalar(scale).y;
+        for (const n of tgtOrder) {
+          const wGlb = Dt.get(n).clone().multiply(W0rot.get(n));
+          let rOut;
+          if (n === rootNode) rOut = new THREE.Quaternion();
+          else if (tgtParent.get(n) === rootNode) rOut = wGlb;
+          else { const p = tgtParent.get(n); rOut = Dt.get(p).clone().multiply(W0rot.get(p)).invert().multiply(wGlb); }
+          const tOut = restT.get(n).clone();
+          if (n === tgtByName.get('pelvis')) tOut.y += dy;
+          if (n === rootNode) tOut.set(0, 0, 0);
+          const fo = bake?.face ? bake.face.pose(nodes[n].name) : null;
+          if (fo) { rOut.set(fo.q[0], fo.q[1], fo.q[2], fo.q[3]); tOut.set(fo.t[0], fo.t[1], fo.t[2]); }
+          rotArr.get(n).set([rOut.x, rOut.y, rOut.z, rOut.w], f * 4);
+          transArr.get(n).set([tOut.x, tOut.y, tOut.z], f * 3);
+        }
+      }
+      return writeClipGlb(json, bin, joints, rotArr, transArr, frameTimes, clipName);
+    }
+
+    // ---- Lip-Sync Pure-JS Math, 60Hz LPC Formant Analyzer & MetaHuman Facial Driver ----
+    const _qmul = (a, b) => [
+      a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+      a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+      a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+    const _qconj = q => [-q[0], -q[1], -q[2], q[3]];
+    const _qrot = (q, v) => {
+      const t = [2 * (q[1] * v[2] - q[2] * v[1]), 2 * (q[2] * v[0] - q[0] * v[2]), 2 * (q[0] * v[1] - q[1] * v[0])];
+      return [v[0] + q[3] * t[0] + (q[1] * t[2] - q[2] * t[1]),
+              v[1] + q[3] * t[1] + (q[2] * t[0] - q[0] * t[2]),
+              v[2] + q[3] * t[2] + (q[0] * t[1] - q[1] * t[0])];
+    };
+    const _qaxis = (ax, ang) => { const s = Math.sin(ang / 2); return [ax[0] * s, ax[1] * s, ax[2] * s, Math.cos(ang / 2)]; };
+    const _sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const _add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    const _clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
+    const _sstep = (a, b, x) => { const t = _clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+    function analyzeSpeech(x, sr) {
+      const M = Math.max(1, Math.round(sr / 16000));
+      const nd = Math.floor(x.length / M);
+      const xd = new Float32Array(nd);
+      for (let i = 0; i < nd; i++) { let s = 0; for (let k = 0; k < M; k++) s += x[i * M + k]; xd[i] = s / M; }
+      const fs = sr / M, FPS = 60;
+      const nF = Math.max(2, Math.ceil(x.length / sr * FPS) + 1);
+      const W = Math.round(0.030 * fs), order = Math.round(fs / 1000) + 2;
+      const hw = new Float32Array(W);
+      for (let i = 0; i < W; i++) hw[i] = 0.54 - 0.46 * Math.cos(2 * Math.PI * i / (W - 1));
+      const grid = []; for (let f = 220; f <= 3600; f += 20) grid.push(f);
+      const cosT = grid.map(f => { const w = 2 * Math.PI * f / fs, c = new Float64Array(order + 1), s = new Float64Array(order + 1); for (let k = 0; k <= order; k++) { c[k] = Math.cos(w * k); s[k] = Math.sin(w * k); } return [c, s]; });
+      const frame = new Float64Array(W), r = new Float64Array(order + 1), a = new Float64Array(order + 1), tmp = new Float64Array(order + 1);
+      const eDb = new Float32Array(nF), hf = new Float32Array(nF), F1 = new Float32Array(nF), F2 = new Float32Array(nF);
+      for (let i = 0; i < nF; i++) {
+        const s0 = Math.round(i / FPS * fs) - (W >> 1);
+        let e = 0, d = 0, prev = 0;
+        for (let n = 0; n < W; n++) {
+          const idx = s0 + n, v = idx >= 0 && idx < nd ? xd[idx] : 0;
+          e += v * v; d += (v - prev) * (v - prev); prev = v;
+          const pv = (idx - 1 >= 0 && idx - 1 < nd) ? xd[idx - 1] : 0;
+          frame[n] = (v - 0.97 * pv) * hw[n];
+        }
+        const rms = Math.sqrt(e / W);
+        eDb[i] = 20 * Math.log10(rms + 1e-9);
+        hf[i] = rms > 1e-5 ? Math.sqrt(d / W) / rms : 0;
+        F1[i] = 500; F2[i] = 1500;
+        if (rms < 1e-4) continue;
+        for (let k = 0; k <= order; k++) { let s = 0; for (let n = k; n < W; n++) s += frame[n] * frame[n - k]; r[k] = s; }
+        if (r[0] < 1e-12) continue;
+        r[0] *= 1.0001; r[0] += 1e-9;
+        a.fill(0); a[0] = 1; let err = r[0];
+        for (let m = 1; m <= order; m++) {
+          let acc = r[m]; for (let k = 1; k < m; k++) acc += a[k] * r[m - k];
+          const kk = -acc / err;
+          tmp.set(a); for (let k = 1; k < m; k++) a[k] = tmp[k] + kk * tmp[m - k];
+          a[m] = kk; err *= (1 - kk * kk); if (err <= 0) break;
+        }
+        const env = new Float64Array(grid.length);
+        for (let g = 0; g < grid.length; g++) {
+          let re = 0, im = 0; const [c, s] = cosT[g];
+          for (let k = 0; k <= order; k++) { re += a[k] * c[k]; im -= a[k] * s[k]; }
+          env[g] = -Math.log(re * re + im * im + 1e-12);
+        }
+        const peaks = [];
+        for (let g = 1; g < grid.length - 1; g++) if (env[g] > env[g - 1] && env[g] >= env[g + 1]) peaks.push({ f: grid[g], h: env[g] });
+        const p1 = peaks.find(o => o.f >= 220 && o.f <= 1000);
+        if (p1 !== undefined) {
+          F1[i] = p1.f;
+          let best = null;
+          for (const o of peaks) if (o.f >= p1.f + 300 && o.f <= 3200 && (!best || o.h > best.h)) best = o;
+          F2[i] = best ? best.f : 1500;
+        }
+      }
+      const sorted = Array.from(eDb).filter(v => v > -70).sort((p, q) => p - q);
+      const peak = sorted.length ? sorted[Math.floor(sorted.length * 0.97)] : -20;
+      const jaw = new Float32Array(nF), round = new Float32Array(nF), wide = new Float32Array(nF), lvl = new Float32Array(nF);
+      for (let i = 0; i < nF; i++) {
+        const rel = eDb[i] - peak;
+        const L = _sstep(-30, -5, rel);
+        const fric = _sstep(0.75, 1.15, hf[i]) * _sstep(-30, -14, rel);
+        const voiced = 1 - fric, Lf = _sstep(-28, -10, rel);
+        const open = _sstep(350, 750, F1[i]);
+        const notOpen = 1 - _sstep(520, 760, F1[i]);
+        lvl[i] = Math.max(L * voiced, Lf * fric);
+        jaw[i] = voiced * L * (0.22 + 0.78 * open) + fric * 0.15 * Lf;
+        round[i] = voiced * L * (1 - _sstep(850, 1350, F2[i])) * notOpen;
+        wide[i] = voiced * L * _sstep(1500, 2250, F2[i]) * notOpen + fric * 0.5 * Lf;
+      }
+      const close = new Float32Array(nF), R = 9;
+      for (let i = 0; i < nF; i++) {
+        let m = 0; for (let k = Math.max(0, i - R); k <= Math.min(nF - 1, i + R); k++) m = Math.max(m, lvl[k]);
+        close[i] = _sstep(0.35, 0.65, m) * (1 - _sstep(0.08, 0.30, lvl[i]));
+      }
+      return { fps: FPS, n: nF, duration: x.length / sr, jaw, round, wide, close, lvl, F1, F2 };
+    }
+
+    function buildTrack(raw, { smooth = 1 } = {}) {
+      const dt = 1 / raw.fps, n = raw.n;
+      const one = (src, atk, rel) => {
+        const out = new Float32Array(n); let y = 0;
+        for (let i = 0; i < n; i++) {
+          const tau = (src[i] > y ? atk : rel) * smooth;
+          y += (src[i] - y) * (1 - Math.exp(-dt / tau)); out[i] = y;
+        }
+        return out;
+      };
+      const res = { fps: raw.fps, n, duration: raw.duration };
+      res.jaw = one(raw.jaw, 0.030, 0.085);
+      res.round = one(raw.round, 0.045, 0.100);
+      res.wide = one(raw.wide, 0.045, 0.100);
+      res.close = one(raw.close, 0.020, 0.040);
+      return res;
+    }
+
+    class LipSyncFace {
+      constructor(skeletonBuffer, { track = null, gains = {}, lead = 0.05 } = {}) {
+        const { json } = readGlb(skeletonBuffer);
+        const nodes = json.nodes, n = nodes.length;
+        const par = new Array(n).fill(-1);
+        nodes.forEach((nd, i) => (nd.children || []).forEach(c => { par[c] = i; }));
+        const wq = new Array(n), wp = new Array(n), done = new Array(n).fill(false);
+        const world = i => {
+          if (done[i]) return; done[i] = true;
+          const nd = nodes[i], q0 = nd.rotation || [0, 0, 0, 1], t0 = nd.translation || [0, 0, 0];
+          if (par[i] < 0) { wq[i] = q0.slice(); wp[i] = t0.slice(); return; }
+          world(par[i]); wq[i] = _qmul(wq[par[i]], q0); wp[i] = _add(wp[par[i]], _qrot(wq[par[i]], t0));
+        };
+        for (let i = 0; i < n; i++) world(i);
+        const byName = new Map(); nodes.forEach((nd, i) => { if (nd.name) byName.set(nd.name, i); });
+        const spec = name => {
+          const i = byName.get(name); if (i === undefined) return null;
+          return { name, q0: nodes[i].rotation || [0, 0, 0, 1], t0: nodes[i].translation || [0, 0, 0],
+            Pq: par[i] >= 0 ? wq[par[i]] : [0, 0, 0, 1], p0: wp[i],
+            side: name.startsWith('FACIAL_L_') ? 1 : name.startsWith('FACIAL_R_') ? -1 : 0 };
+        };
+        const G = names => names.map(spec).filter(Boolean);
+        const LR = base => [`FACIAL_L_${base}`, `FACIAL_R_${base}`];
+        this.jawSpec = spec('FACIAL_C_Jaw');
+        this.ok = !!this.jawSpec;
+        this.pivot = this.ok ? this.jawSpec.p0 : [0, 0, 0];
+        this.jawRot = G(['FACIAL_C_Jaw', 'FACIAL_C_LowerLipRotation']);
+        this.follow = [
+          ...LR('12IPV_UnderChin3').map(s => [s, 1]), ...LR('12IPV_UnderChin5').map(s => [s, 1]), ...LR('12IPV_UnderChin6').map(s => [s, 1]),
+          ...LR('JawBulge').map(s => [s, 0.6]), ...LR('Masseter').map(s => [s, 0.4]),
+        ].map(([s, k]) => ({ s: spec(s), k })).filter(o => o.s);
+        this.upper = G(['FACIAL_C_LipUpper', ...LR('LipUpper'), ...LR('LipUpperOuter')]);
+        this.upperSkin = G(['FACIAL_C_12IPV_LipUpperSkin1', 'FACIAL_C_12IPV_LipUpperSkin2', ...LR('12IPV_LipUpperSkin')]);
+        this.lower = G(['FACIAL_C_MouthLower']);
+        this.lowerSkin = G(['FACIAL_C_12IPV_LipLowerSkin1', ...LR('12IPV_LipLowerSkin'), ...LR('12IPV_LipLowerOuterSkin1')]);
+        this.corners = G(LR('LipCorner'));
+        this.cheeks = G([...LR('CheekLower'), ...LR('NasolabialBulge')]);
+        this.jawMax = 0.26;
+        this.gains = { jaw: 1, lips: 1, ...gains };
+        this.track = track; this.lead = lead;
+        this.out = new Map();
+        this.params = { jaw: 0, round: 0, wide: 0, close: 0 };
+      }
+      paramsAt(t) {
+        const tr = this.track, P = this.params;
+        if (!tr) { P.jaw = P.round = P.wide = P.close = 0; return P; }
+        let x = (t + this.lead) * tr.fps; x = x < 0 ? 0 : x > tr.n - 1 ? tr.n - 1 : x;
+        const i0 = Math.floor(x), i1 = Math.min(tr.n - 1, i0 + 1), f = x - i0;
+        for (const k of ['jaw', 'round', 'wide', 'close']) P[k] = tr[k][i0] * (1 - f) + tr[k][i1] * f;
+        return P;
+      }
+      setFrame(t) {
+        const P = this.paramsAt(t), g = this.gains, out = this.out; out.clear();
+        if (!this.ok) return;
+        const J = _clamp01(P.jaw) * g.jaw, p = _clamp01(P.round) * g.lips, w = _clamp01(P.wide) * g.lips, c = _clamp01(P.close);
+        const th = J * this.jawMax, X = [1, 0, 0];
+        const rotAbout = (s, R) => _qmul(_qconj(s.Pq), _qmul(R, _qmul(s.Pq, s.q0)));
+        const loc = (s, d) => _qrot(_qconj(s.Pq), d);
+        const move = (s, d) => out.set(s.name, { q: s.q0, t: _add(s.t0, loc(s, d)) });
+        const R = _qaxis(X, th);
+        for (const s of this.jawRot) out.set(s.name, { q: rotAbout(s, R), t: s.t0 });
+        for (const { s, k } of this.follow) {
+          const Rk = _qaxis(X, th * k), rel = _sub(s.p0, this.pivot), d = _sub(_qrot(Rk, rel), rel);
+          out.set(s.name, { q: rotAbout(s, Rk), t: _add(s.t0, loc(s, d)) });
+        }
+        const upperD = s => [s.side * (-0.003 * p + 0.003 * w), 0.0020 * J - 0.0015 * c, 0.007 * p - 0.0015 * w];
+        for (const s of this.upper) move(s, upperD(s));
+        for (const s of this.upperSkin) { const d = upperD(s); move(s, [d[0] * 0.6, d[1] * 0.6, d[2] * 0.6]); }
+        const lowerD = s => [s.side * (-0.002 * p), 0.0015 * c, 0.008 * p];
+        for (const s of this.lower) move(s, lowerD(s));
+        for (const s of this.lowerSkin) { const d = lowerD(s); move(s, [d[0] * 0.5, d[1] * 0.5, d[2] * 0.5]); }
+        for (const s of this.corners) move(s, [s.side * (-0.011 * p + 0.007 * w), -0.004 * J + 0.002 * w, 0.010 * p - 0.003 * J - 0.002 * w]);
+        for (const s of this.cheeks) move(s, [s.side * (-0.004 * p + 0.004 * w), -0.004 * J + 0.002 * w, 0.003 * p]);
+      }
+      pose(name) { return this.out.get(name) || null; }
+    }
+
+    function synthTestSpeech(sr = 22050) {
+      const V = { a: [800, 1250, 2600], e: [560, 1850, 2600], i: [300, 2300, 3000], o: [500, 900, 2500], u: [320, 850, 2400] };
+      const segs = [], caps = []; let t = 0;
+      const add = s => { s.t0 = t; t += s.dur; segs.push(s); };
+      const vow = (v, dur, amp = 1) => ({ k: 'v', f: V[v], dur, amp });
+      const nas = dur => ({ k: 'v', f: [250, 1100, 2200], dur, amp: 0.07 });
+      const bil = dur => ({ k: 'bil', dur });
+      const fric = (kind, dur) => ({ k: 'n', dur, amp: kind === 's' ? 0.55 : 0.30, hp: kind === 's' ? 2 : 1 });
+      const sil = dur => ({ k: 's', dur });
+      const syl = (label, parts) => { const t0 = t; parts.forEach(add); caps.push({ t0, t1: t, label }); };
+      [['AH', 'a'], ['EH', 'e'], ['EE', 'i'], ['OH', 'o'], ['OO', 'u']].forEach(([l, v]) => { syl(l, [vow(v, 0.55)]); add(sil(0.14)); });
+      add(sil(0.3));
+      syl('MAH', [nas(0.10), vow('a', 0.30)]); add(sil(0.10));
+      syl('PAH', [bil(0.10), vow('a', 0.30)]); add(sil(0.10));
+      syl('BAH', [bil(0.10), vow('a', 0.30)]); add(sil(0.25));
+      syl('FEE', [fric('f', 0.14), vow('i', 0.32)]); add(sil(0.10));
+      syl('FOO', [fric('f', 0.14), vow('u', 0.32)]); add(sil(0.10));
+      syl('SEE', [fric('s', 0.14), vow('i', 0.32)]); add(sil(0.10));
+      syl('SO', [fric('s', 0.14), vow('o', 0.32)]); add(sil(0.3));
+      for (let rep = 0; rep < 2; rep++) for (const [l, v] of [['AH', 'a'], ['EE', 'i'], ['OO', 'u']]) syl(l, [vow(v, 0.22)]);
+      add(sil(0.35));
+      const total = t, N = Math.ceil(total * sr), CT = 200, spc = sr / CT;
+      const render = (segList, len, gv, gn) => {
+        const y = new Float32Array(len);
+        let cur = { f1: 500, f2: 1500, f3: 2500, v: 0, n: 0, hp: 0 }, si = 0;
+        let ph = 0, lp = 0, s1 = [0, 0, 0], s2 = [0, 0, 0], co = null, pn1 = 0, pn2 = 0, rng = 12345;
+        let lastCtl = -1;
+        for (let i = 0; i < len; i++) {
+          const ts = i / sr, ci = Math.floor(i / spc);
+          if (ci !== lastCtl) {
+            lastCtl = ci; const tc = ci / CT;
+            while (si < segList.length - 1 && tc >= segList[si].t0 + segList[si].dur) si++;
+            const sg = segList[si]; let tg = { f1: cur.f1, f2: cur.f2, f3: cur.f3, v: 0, n: 0, hp: 0 };
+            if (tc < sg.t0 + sg.dur) {
+              if (sg.k === 'v') tg = { f1: sg.f[0], f2: sg.f[1], f3: sg.f[2], v: sg.amp, n: 0, hp: 0 };
+              else if (sg.k === 'n') tg = { ...tg, n: sg.amp, hp: sg.hp };
+              else if (sg.k === 'bil' && tc > sg.t0 + sg.dur - 0.012) tg = { ...tg, n: 0.35, hp: 1 };
+            }
+            const kf = 1 - Math.exp(-1 / CT / 0.018), ka = 1 - Math.exp(-1 / CT / 0.007);
+            cur.f1 += (tg.f1 - cur.f1) * kf; cur.f2 += (tg.f2 - cur.f2) * kf; cur.f3 += (tg.f3 - cur.f3) * kf;
+            cur.v += (tg.v - cur.v) * ka; cur.n += (tg.n - cur.n) * ka; cur.hp = tg.hp;
+            co = [[cur.f1, 80], [cur.f2, 110], [cur.f3, 160]].map(([F, BW]) => {
+              const C = -Math.exp(-2 * Math.PI * BW / sr), B = 2 * Math.exp(-Math.PI * BW / sr) * Math.cos(2 * Math.PI * F / sr);
+              return [1 - B - C, B, C];
+            });
+          }
+          const f0 = 150 * (1 + 0.03 * Math.sin(2 * Math.PI * 5 * ts) - 0.05 * ts / (total || 1));
+          ph += f0 / sr; let src = 0; if (ph >= 1) { ph -= 1; src = 1; }
+          lp += 0.35 * (src - lp);
+          let v = lp;
+          for (let k = 0; k < 3; k++) { const [A, B, C] = co[k]; const o = A * v + B * s1[k] + C * s2[k]; s2[k] = s1[k]; s1[k] = o; v = o; }
+          rng = (rng * 1664525 + 1013904223) >>> 0; const wn = (rng / 4294967296) * 2 - 1;
+          let nz = wn;
+          if (cur.hp >= 1) nz = wn - pn1;
+          if (cur.hp >= 2) nz = wn - 2 * pn1 + pn2;
+          pn2 = pn1; pn1 = wn;
+          y[i] = v * cur.v * gv + nz * cur.n * gn;
+        }
+        return y;
+      };
+      const cal = render([{ k: 'v', f: V.a, dur: 0.6, amp: 1, t0: 0 }], Math.floor(0.6 * sr), 1, 0);
+      let e = 0, cnt = 0; for (let i = Math.floor(0.3 * sr); i < cal.length; i++) { e += cal[i] * cal[i]; cnt++; }
+      const gv = 0.2 / Math.sqrt(e / cnt);
+      const out = render(segs, N, gv, 0.12);
+      let mx = 0; for (let i = 0; i < N; i++) mx = Math.max(mx, Math.abs(out[i]));
+      if (mx > 0.95) for (let i = 0; i < N; i++) out[i] *= 0.95 / mx;
+      return { samples: out, sr, duration: total, captions: caps };
+    }
+
+    function encodeWav(x, sr) {
+      const n = x.length, buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf);
+      const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+      w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+      dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+      w(36, 'data'); dv.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, x[i])) * 32767), true);
+      return buf;
+    }
+
+    function buildSpeechOnlyClip(skeletonBuffer, { bake, clipName } = {}) {
+      const { json, bin } = readGlb(skeletonBuffer);
+      const nodes = json.nodes, joints = json.skins[0].joints, jointSet = new Set(joints);
+      const parent = new Map();
+      for (const j of joints) for (const c of nodes[j].children ?? []) if (jointSet.has(c)) parent.set(c, j);
+      const rootNode = joints.find(j => !parent.has(j));
+      const order = [];
+      (function walk(n) { order.push(n); for (const c of nodes[n].children ?? []) if (jointSet.has(c)) walk(c); })(rootNode);
+      const rot0 = n => nodes[n].rotation ?? [0, 0, 0, 1];
+      const W0q = new Map();
+      for (const n of order) { const p = parent.get(n); W0q.set(n, p === undefined ? rot0(n).slice() : _qmul(W0q.get(p), rot0(n))); }
+      const times = bakeFrameTimes(bake), N = times.length;
+      const rotArr = new Map(joints.map(n => [n, new Float32Array(N * 4)]));
+      const transArr = new Map(joints.map(n => [n, new Float32Array(N * 3)]));
+      for (let f = 0; f < N; f++) {
+        if (bake.face) bake.face.setFrame(times[f]);
+        for (const n of order) {
+          let q, t = nodes[n].translation ?? [0, 0, 0];
+          if (n === rootNode) { q = [0, 0, 0, 1]; t = [0, 0, 0]; }
+          else if (parent.get(n) === rootNode) q = W0q.get(n);
+          else q = rot0(n);
+          const o = bake.face ? bake.face.pose(nodes[n].name) : null;
+          if (o) { q = o.q; t = o.t; }
+          rotArr.get(n).set(q, f * 4); transArr.get(n).set(t, f * 3);
+        }
+      }
+      return writeClipGlb(json, bin, joints, rotArr, transArr, times, clipName ?? 'speech_idle');
+    }
+
+    // ---- VSplat Lip-Sync Session & UI Helpers ----
+    function getLipSyncSettings() {
+      return {
+        jaw: +(document.getElementById('sJaw')?.value || 1),
+        lips: +(document.getElementById('sLips')?.value || 1),
+        lead: +(document.getElementById('sLead')?.value || 50) / 1000,
+        smooth: +(document.getElementById('sSmooth')?.value || 1)
+      };
+    }
+    function isLoopSpeechChecked() { return document.getElementById('loopSpeech')?.checked !== false; }
+    function getItemSkeletonBytes(item) { return item?.skeletonBytes || vsplatSkeletonBytes; }
+    function getActiveVSplatSpeech(item) { return item?.type === 'VSPLAT' ? (item.vsplatSpeech || null) : null; }
+
+    function disposeVSplatSpeech(item) {
+      const sp = item?.vsplatSpeech;
+      if (!sp) return;
+      if (sp.audio) {
+        try { sp.audio.pause(); } catch (_) {}
+        if (sp.revokeUrl && sp.url) try { URL.revokeObjectURL(sp.url); } catch (_) {}
+      }
+      item.vsplatSpeech = null;
+    }
+
+    async function decodeAudioToMono(ab) {
+      const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
+      try {
+        const buf = await ctx.decodeAudioData(ab.slice(0));
+        const n = buf.length, mono = new Float32Array(n);
+        for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / buf.numberOfChannels; }
+        return { samples: mono, sr: buf.sampleRate };
+      } finally { ctx.close && ctx.close(); }
+    }
+
+    async function applyVSplatSpeech(item, t0 = 0) {
+      const sp = item?.vsplatSpeech, skelBytes = getItemSkeletonBytes(item);
+      if (!sp || !item || item.type !== 'VSPLAT') return;
+      if (!skelBytes) { APP.ui.toast('Load the 441-joint skeleton GLB first (Scene Panel → Load Skeleton GLB).', 4500); return; }
+      if (vsplatBaking) return;
+      vsplatBaking = true;
+      try {
+        APP.ui.setStatus('Baking VSplat lip-sync...', 'busy');
+        await new Promise(r => setTimeout(r, 20));
+        const s = getLipSyncSettings(), dur = sp.duration + 0.3, fps = dur > 40 ? 20 : 30;
+        const track = buildTrack(sp.raw, { smooth: s.smooth });
+        const face = new LipSyncFace(skelBytes, { track, gains: { jaw: s.jaw, lips: s.lips }, lead: s.lead });
+        if (!face.ok) throw new Error('This skeleton has no FACIAL_C_Jaw joint — lip-sync needs the 441-joint MetaHuman GLB.');
+        const bake = { duration: dur, fps, face };
+        let glb;
+        if (item.vsplatBodyAnimBytes && item.vsplatBodyAnimIsFbx) {
+          await getFBXLoader();
+          glb = retargetFbxToGlb(item.vsplatBodyAnimBytes, skelBytes, { clipName: (item.vsplatBodyAnimName || 'anim').replace(/\.fbx$/i, '') + '+speech', bake });
+        } else {
+          glb = buildSpeechOnlyClip(skelBytes, { bake, clipName: 'speech_idle' });
+        }
+        const clip = await new SplatClipLoader().parseAsync(glb);
+        if (!clip) throw new Error('SplatClipLoader returned an empty clip.');
+        sp.face = face; sp.clipDur = Number(clip.duration) || dur; sp.t = t0;
+        item.object.play(clip, { loop: isLoopSpeechChecked() });
+        item.object.time = t0;
+        item.playing = true; if (item.timeScale === 0) item.timeScale = 1.0;
+        item.object.paused = false;
+        if (sp.audio) {
+          sp.audio.currentTime = t0;
+          sp.audio.playbackRate = THREE.MathUtils.clamp(Math.abs(getEffectiveTimeScale(item)), 0.25, 4.0);
+          sp.audio.play().catch(() => {});
+        }
+        if (item === selectedItem) renderInspector();
+        APP.ui.setStatus(`Speaking: ${sp.name}`, 'ok');
+        APP.ui.toast(`🗣 Lip-sync ready (${sp.duration.toFixed(1)}s @ ${fps}fps)`, 3000);
+      } catch (err) {
+        APP.ui.setStatus('Lip-sync error', 'err');
+        APP.ui.toast(err.message, 5000);
+      } finally { vsplatBaking = false; }
+    }
+
+    async function startVSplatSpeech(item, sp) {
+      if (!item || item.type !== 'VSPLAT') return { ok: false };
+      if (!getItemSkeletonBytes(item)) {
+        APP.ui.toast('Load the 441-joint skeleton GLB first (Scene Panel → Load Skeleton GLB).', 4500);
+        return { ok: false, error: 'Missing 441-joint skeleton GLB' };
+      }
+      disposeVSplatSpeech(item);
+      const MAXS = 90;
+      if (sp.samples.length > MAXS * sp.sr) { sp.samples = sp.samples.subarray(0, MAXS * sp.sr); sp.trimmed = true; }
+      sp.duration = sp.samples.length / sp.sr;
+      APP.ui.setStatus('Analysing speech...', 'busy');
+      await new Promise(r => setTimeout(r, 16));
+      sp.raw = analyzeSpeech(sp.samples, sp.sr);
+      sp.audio = new Audio(sp.url); sp.audio.preload = 'auto'; sp.audio.crossOrigin = 'anonymous';
+      item.vsplatSpeech = sp;
+      await applyVSplatSpeech(item, 0);
+      return { ok: true };
+    }
+
+    async function bindVSplatSpeechFromSource(source, labelName, item) {
+      const isFile = source instanceof File;
+      const ab = isFile ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
+      const { samples, sr } = await decodeAudioToMono(ab);
+      const url = isFile ? URL.createObjectURL(source) : source;
+      return await startVSplatSpeech(item, { samples, sr, url, revokeUrl: isFile, name: labelName });
+    }
+
+    async function endVSplatSpeech(item) {
+      if (!item) return;
+      disposeVSplatSpeech(item);
+      if (item === selectedItem && lipDiagEl) lipDiagEl.textContent = '';
+      if (item.vsplatBodyAnimBytes) {
+        const activeEntry = item.clips[item.activeClipIdx];
+        if (activeEntry?.clip) {
+          item.object.play(activeEntry.clip, { loop: true });
+          item.object.time = 0; item.playing = true; item.object.paused = false;
+        }
+      } else {
+        item.playing = false; item.object.paused = true;
+      }
+      if (item === selectedItem) renderInspector();
+    }
+
+    function stepVSplatSpeechTick(item, stepSec) {
+      const sp = item?.vsplatSpeech;
+      if (!sp || !sp.clipDur) return;
+      sp.t += stepSec;
+      if (sp.t >= sp.clipDur) {
+        if (isLoopSpeechChecked()) {
+          sp.t -= sp.clipDur;
+          if (sp.audio) { sp.audio.currentTime = 0; sp.audio.play().catch(() => {}); }
+        } else {
+          endVSplatSpeech(item);
+          return;
+        }
+      } else if (sp.audio && !sp.audio.paused && Math.abs(sp.audio.currentTime - sp.t) > 0.15) {
+        sp.audio.currentTime = sp.t;
+      }
+      const P = sp.face?.paramsAt(sp.t);
+      if (item === selectedItem && P) {
+        if (lipMeterFill) lipMeterFill.style.width = `${Math.round(THREE.MathUtils.clamp(P.jaw * 100, 0, 100))}%`;
+        if (audioTimeEl) audioTimeEl.textContent = `${formatTimeSec(sp.t)}/${formatTimeSec(sp.duration)}`;
+        if (lipDiagEl) lipDiagEl.textContent = `jaw ${P.jaw.toFixed(2)} · round ${P.round.toFixed(2)} · wide ${P.wide.toFixed(2)} · close ${P.close.toFixed(2)}`;
+      }
+      if (item.isAICharacter) {
+        APP.botSpeechEnergy = P ? THREE.MathUtils.clamp(P.jaw, 0, 1) : 0;
+        APP.botSpeaking = !!(sp.audio && !sp.audio.paused);
+      }
+    }
+
+    // Wire Skeleton GLB & Lip-Sync Controls
+    loadSkelBtn.onclick = () => document.getElementById('viggleSkelInput').click();
+    document.getElementById('viggleSkelInput').onchange = async (e) => {
+      const f = e.target.files?.[0]; e.target.value = '';
+      if (!f) return;
+      try {
+        const bytes = await f.arrayBuffer();
+        const { json } = readGlb(bytes);
+        if (!json.skins?.[0]?.joints?.length) throw new Error('This GLB has no skin skeleton.');
+        vsplatSkeletonBytes = bytes; vsplatSkeletonName = f.name;
+        for (const it of sceneItems) if (it.type === 'VSPLAT') { it.skeletonBytes = bytes; it.skeletonName = f.name; }
+        const hasFace = (json.nodes || []).some(n => n.name === 'FACIAL_C_Jaw');
+        if (selectedItem) renderInspector();
+        APP.ui.toast(`🦴 Loaded skeleton "${f.name}" (${json.skins[0].joints.length} joints${hasFace ? ' · Face Lip-Sync Ready' : ''})`, 3800);
+      } catch (err) { APP.ui.toast(`Skeleton load failed: ${err.message}`, 4500); }
+    };
+
+    testSpeechBtn.onclick = async () => {
+      if (!selectedItem || selectedItem.type !== 'VSPLAT') return;
+      try {
+        if (!getItemSkeletonBytes(selectedItem)) { APP.ui.toast('Load the 441-joint skeleton GLB first.', 4000); return; }
+        const t = synthTestSpeech(22050);
+        const url = URL.createObjectURL(new Blob([encodeWav(t.samples, t.sr)], { type: 'audio/wav' }));
+        await startVSplatSpeech(selectedItem, { samples: t.samples, sr: t.sr, url, revokeUrl: true, name: 'Test Speech (AH EH EE OH OO)' });
+      } catch (err) { APP.ui.toast(err.message, 4500); }
+    };
+
+    for (const [id, valId, fmt] of [['sJaw','sJawVal',v=>(+v).toFixed(2)],['sLips','sLipsVal',v=>(+v).toFixed(2)],['sLead','sLeadVal',v=>`${v}ms`],['sSmooth','sSmoothVal',v=>(+v).toFixed(2)]]) {
+      const el = document.getElementById(id), out = document.getElementById(valId);
+      if (!el) continue;
+      el.addEventListener('input', () => { if (out) out.textContent = fmt(el.value); });
+      el.addEventListener('change', () => { if (selectedItem?.type === 'VSPLAT' && selectedItem.vsplatSpeech) applyVSplatSpeech(selectedItem, selectedItem.vsplatSpeech.t || 0); });
     }
 
     function retargetMixamoClipToGLB(targetRoot, fbxRoot, sourceClip) {
@@ -1705,14 +2492,19 @@
     function playItemClip(item, idx) {
       const entry = item.clips[idx]; if (!entry) return;
       item.activeClipIdx = idx; item.playing = true; item.animClock = 0; if (item.timeScale === 0) item.timeScale = 1.0;
-      if (item.type === 'VSPLAT' && entry.kind === 'retarget') {
-        stopVSplatNativePlayback(item);
-        if (item.isAICharacter) setAnimMode(true);
-        APP.ik?.sampleRetargetedClip?.(entry.clip, 0);
-        APP.ik?.flushVSplatItem?.(item);
-      } else if (item.type === 'VSPLAT') {
+      if (item.type === 'VSPLAT') {
         if (item.isAICharacter) assignAIBrainToItem(null);
+        if (entry.rawBytes) {
+          item.vsplatBodyAnimBytes = entry.rawBytes;
+          item.vsplatBodyAnimName = entry.name;
+          item.vsplatBodyAnimIsFbx = !!entry.isFbx;
+        }
+        if (item.vsplatSpeech) {
+          applyVSplatSpeech(item, item.vsplatSpeech.t || 0);
+          return;
+        }
         try { item.object.play(entry.clip, { loop: true }); } catch (_) { item.object.play(entry.clip); }
+        item.object.paused = false;
         if (typeof item.object.time === 'number') item.object.time = 0;
       } else if (item.type === 'GLB') {
         if (item.isAICharacter) setAnimMode(true);
@@ -1727,7 +2519,6 @@
     }
     clipSelect.onchange = () => { if (selectedItem) playItemClip(selectedItem, parseInt(clipSelect.value, 10)); };
 
-    async function getFBXLoader() { if (!fbxLoader) { const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js'); fbxLoader = new FBXLoader(); } return fbxLoader; }
     async function applyMixamoAnimation(source, filename, targetItem) {
       if (!targetItem || (targetItem.type !== 'GLB' && targetItem.type !== 'VSPLAT')) {
         APP.ui.toast('Select a GLB or VSPLAT character first.'); return { ok: false };
@@ -1744,79 +2535,66 @@
         APP.ui.toast(`🎞️ Added animation "${filename}" to ${targetItem.name}`); return { ok: true };
       } finally { if (isFile) URL.revokeObjectURL(url); }
     }
-    const SPEECH_TAG_RE = /talk|speak|speech|convers|explain|gesture|present|argue|discuss|narrat/i;
+
     async function applyViggleAnimation(source, filename, targetItem) {
       if (!targetItem || targetItem.type !== 'VSPLAT') { APP.ui.toast('Select a VSPLAT character first.'); return { ok: false }; }
       const isFile = source instanceof File, ext = filename.split('.').pop().toLowerCase();
-      if (ext === 'fbx') {
-        const url = isFile ? URL.createObjectURL(source) : source;
-        try {
-          const fbx = await (await getFBXLoader()).loadAsync(url);
-          const srcAnims = fbx.animations || [];
-          if (!srcAnims.length) throw new Error('No animation clips found inside Mixamo FBX.');
-          if (!targetItem.ik && !targetItem.isAICharacter) setItemClassification(targetItem, 'character');
-          const newEntries = [];
-          for (const sc of srcAnims) {
-            let retargeted;
-            try {
-              retargeted = APP.ik?.retargetMixamoFbx
-                ? APP.ik.retargetMixamoFbx(targetItem, fbx, sc, filename)
-                : APP.ik.retargetGltfClip(targetItem, fbx, sc, canonicalBoneKey);
-            } catch (err) {
-              if (!targetItem.rigSource && /No joints matched|Missing rig|humanoid/i.test(String(err?.message || err))) {
-                throw new Error('No compatible humanoid skeleton was found on this VSPLAT. Load a rigged GLB first, then add the Mixamo FBX animation.');
-              }
-              throw err;
-            }
-            newEntries.push({ name: srcAnims.length > 1 ? `${filename}: ${sc.name}` : filename, clip: retargeted, audio: null, kind: 'retarget', speech: SPEECH_TAG_RE.test(`${filename} ${sc.name || ''}`) });
-          }
-          targetItem.clips.push(...newEntries);
-          playItemClip(targetItem, targetItem.clips.length - 1);
-          APP.ui.toast(`🎞️ Retargeted Mixamo FBX "${filename}" to ${targetItem.name}`); return { ok: true };
-        } finally { if (isFile) URL.revokeObjectURL(url); }
-      }
       const bytes = isFile ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
-      try {
-        const clip = await new SplatClipLoader().parseAsync(bytes.slice(0));
-        targetItem.clips.push({ name: filename, clip, audio: null });
-        playItemClip(targetItem, targetItem.clips.length - 1);
-        APP.ui.toast(`🎞️ Added Viggle animation "${filename}" to ${targetItem.name}`); return { ok: true };
-      } catch (engineErr) {
-        if (ext === 'glb' || ext === 'gltf') {
-          const url = isFile ? URL.createObjectURL(source) : source;
-          try {
-            const gltf = await gltfLoader.loadAsync(url);
-            if (!gltf.animations?.length) throw new Error('No animation clips found.');
-            // The GLB skeleton becomes the robot rig (real bones for IK/handles/clips). A clone is used so the
-            // source clip and the rig stay separate. The splat body is driven from this rig every frame.
-            if (targetItem.rigSourceFile !== filename || !targetItem.rigSource) {
-              const rigWrap = new THREE.Group(); rigWrap.name = `${targetItem.name}_rig`;
-              rigWrap.add(SkeletonUtils.clone(gltf.scene));
-              const bH = computeRawBounds(targetItem.object, false).getSize(new THREE.Vector3()).y;
-              const rH = computeRawBounds(rigWrap, false).getSize(new THREE.Vector3()).y;
-              const s = (bH > 1e-3 && rH > 1e-3) ? bH / rH : 1;
-              rigWrap.scale.setScalar(s);
-              targetItem.rigSource = rigWrap; targetItem.rigSourceFile = filename;
-              // If this VSPLAT is already the active AI body, rebuild the IK binding now.
-              // Otherwise robot.bones would still point at the old proxy/rest skeleton.
-              if (targetItem.isAICharacter) APP.ik?.initRobot?.(targetItem.object, targetItem);
-            }
-            if (!targetItem.ik && !targetItem.isAICharacter) setItemClassification(targetItem, 'character');
-            const newEntries = [];
-            for (const sc of gltf.animations) {
-              const clip = APP.ik?.retargetMixamoFbx
-                ? APP.ik.retargetMixamoFbx(targetItem, gltf.scene, sc, filename)
-                : APP.ik.retargetGltfClip(targetItem, gltf.scene, sc, canonicalBoneKey);
-              newEntries.push({ name: gltf.animations.length > 1 ? `${filename}: ${sc.name}` : filename, clip, audio: null, kind: 'retarget', speech: SPEECH_TAG_RE.test(`${filename} ${sc.name || ''}`) });
-            }
-            targetItem.clips.push(...newEntries);
-            playItemClip(targetItem, targetItem.clips.length - 1);
-            APP.ui.toast(`🎞️ Retargeted "${filename}" to ${targetItem.name}`); return { ok: true };
-          } finally { if (isFile) URL.revokeObjectURL(url); }
-        }
-        throw engineErr;
+
+      // If user picked a skeleton-only GLB via the anim picker, register it as the 441-joint skeleton
+      if (ext === 'glb') {
+        try {
+          const { json } = readGlb(bytes);
+          if ((!json.animations || !json.animations.length) && json.skins?.[0]?.joints?.length) {
+            vsplatSkeletonBytes = bytes; vsplatSkeletonName = filename;
+            for (const it of sceneItems) if (it.type === 'VSPLAT') { it.skeletonBytes = bytes; it.skeletonName = filename; }
+            if (selectedItem) renderInspector();
+            APP.ui.toast(`🦴 Loaded 441-joint skeleton "${filename}". Now load a Mixamo .fbx!`, 3800);
+            return { ok: true };
+          }
+        } catch (_) {}
       }
+
+      if (ext === 'fbx') {
+        const skelBytes = getItemSkeletonBytes(targetItem);
+        if (!skelBytes) {
+          APP.ui.toast('Load the 441-joint skeleton GLB first (Scene Panel → Load Skeleton GLB).', 5000);
+          return { ok: false, error: 'Missing 441-joint skeleton GLB' };
+        }
+        APP.ui.setStatus(`Retargeting ${filename}...`, 'busy');
+        await getFBXLoader();
+        targetItem.vsplatBodyAnimBytes = bytes;
+        targetItem.vsplatBodyAnimName = filename;
+        targetItem.vsplatBodyAnimIsFbx = true;
+
+        const glb = retargetFbxToGlb(bytes, skelBytes, { clipName: filename.replace(/\.fbx$/i, '') });
+        const clip = await new SplatClipLoader().parseAsync(glb);
+        if (!clip) throw new Error('SplatClipLoader returned an empty clip.');
+        targetItem.clips.push({ name: filename, clip, rawBytes: bytes, isFbx: true, audio: null });
+        targetItem.activeClipIdx = targetItem.clips.length - 1;
+        if (targetItem.vsplatSpeech) {
+          await applyVSplatSpeech(targetItem, targetItem.vsplatSpeech.t || 0);
+        } else {
+          playItemClip(targetItem, targetItem.activeClipIdx);
+          APP.ui.setStatus(`Playing ${filename}`, 'ok');
+          APP.ui.toast(`🎞️ Retargeted "${filename}" onto ${targetItem.name} (${Number(clip.duration || 0).toFixed(2)}s)`, 3500);
+        }
+        return { ok: true };
+      }
+
+      // GLB / Viggle clip path
+      const clip = await new SplatClipLoader().parseAsync(bytes.slice(0));
+      if (!clip) throw new Error('SplatClipLoader returned an empty clip.');
+      targetItem.vsplatBodyAnimBytes = bytes;
+      targetItem.vsplatBodyAnimName = filename;
+      targetItem.vsplatBodyAnimIsFbx = false;
+      targetItem.clips.push({ name: filename, clip, rawBytes: bytes, isFbx: false, audio: null });
+      playItemClip(targetItem, targetItem.clips.length - 1);
+      APP.ui.setStatus(`Playing ${filename}`, 'ok');
+      APP.ui.toast(`🎞️ Playing "${filename}" on ${targetItem.name}`);
+      return { ok: true };
     }
+
     APP.applyAnimationToItem = async (source, filename, targetItem = selectedItem) => {
       const item = targetItem || [...sceneItems].reverse().find(x => x.classification === 'character') || selectedItem;
       if (!item) { APP.ui.toast('Select a character first.'); return { ok: false }; }
@@ -1883,7 +2661,7 @@
 
     async function loadSingleSource(source, filename, isAdding = true, opts = {}) {
       const ext = filename.split('.').pop().toLowerCase();
-      if ((ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') && (source instanceof File || typeof source === 'string')) {
+      if ((ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a' || ext === 'webm') && (source instanceof File || typeof source === 'string')) {
         const targetChar = (selectedItem?.classification === 'character' ? selectedItem : null) || [...sceneItems].reverse().find(x => x.classification === 'character') || selectedItem;
         if (!targetChar) throw new Error('Load a character first, then bind the audio.');
         selectItem(targetChar); await bindAudioSourceToItem(source, filename, targetChar); return { ok: true };
@@ -1895,6 +2673,24 @@
         if (targetChar.type === 'VSPLAT') await applyViggleAnimation(source, filename, targetChar);
         else await applyMixamoAnimation(source, filename, targetChar);
         return { ok: true };
+      }
+
+      // Check if a dropped/opened GLB is a skeleton-only file for VSplat
+      if (ext === 'glb' && !opts.forceSceneModel) {
+        try {
+          const bytes = source instanceof File ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
+          const { json } = readGlb(bytes);
+          if ((!json.meshes || !json.meshes.length) && json.skins?.[0]?.joints?.length) {
+            vsplatSkeletonBytes = bytes; vsplatSkeletonName = filename;
+            for (const it of sceneItems) if (it.type === 'VSPLAT') { it.skeletonBytes = bytes; it.skeletonName = filename; }
+            if (selectedItem) renderInspector();
+            APP.ui.setStatus(`Skeleton: ${filename}`, 'ok');
+            APP.ui.toast(`🦴 Loaded 441-joint skeleton "${filename}"!`, 3500);
+            return { ok: true, isSkeleton: true };
+          }
+          // Not a skeleton-only GLB; reuse bytes via Blob URL so we don't fetch twice
+          if (!(source instanceof File)) source = new File([bytes], filename, { type: 'model/gltf-binary' });
+        } catch (_) {}
       }
 
       const isFile = source instanceof File;
@@ -1985,6 +2781,9 @@
         isCharacter: classification === 'character', isAICharacter: false,
         object: finalObj, mixer, clips: initialClips, activeClipIdx: initialClips.length ? 0 : -1,
         playing: true, timeScale: 1.0, animClock: 0, standaloneAudio: null,
+        skeletonBytes: itemType === 'VSPLAT' ? vsplatSkeletonBytes : null,
+        skeletonName: itemType === 'VSPLAT' ? vsplatSkeletonName : '',
+        vsplatBodyAnimBytes: null, vsplatBodyAnimName: '', vsplatBodyAnimIsFbx: false, vsplatSpeech: null,
         splats, tris, ik: null, entity: null
       };
       sceneItems.push(item);
@@ -1995,7 +2794,7 @@
         clampAndMoveItem(item, finalObj.position, true);
         APP.updateHeadPose();
         finalObj.lookAt(APP.headPos.x, finalObj.position.y, APP.headPos.z);
-        APP.ik?.attachNonAICharacter?.(item);
+        if (itemType !== 'VSPLAT') APP.ik?.attachNonAICharacter?.(item);
       } else if (classification === 'object') {
         const spawnDist = Math.max(1.05, Math.min(3.5, modelHorizRadius + 0.75));
         finalObj.position.copy(opts.position || APP.getSpawnPosition(spawnDist, true, modelHorizRadius));
@@ -2029,7 +2828,7 @@
 
     async function handleFiles(fileList, forceAppend = false) {
       const files = Array.from(fileList || []); if (!files.length) return;
-      const shouldAppend = forceAppend || appendMode, onlyAux = files.every(f => /\.(fbx|mp3|wav|ogg|m4a)$/i.test(f.name));
+      const shouldAppend = forceAppend || appendMode, onlyAux = files.every(f => /\.(fbx|mp3|wav|ogg|m4a|webm)$/i.test(f.name));
       if (!shouldAppend && !onlyAux) clearScene();
       for (const f of files) {
         APP.ui.setStatus(`Loading ${f.name}...`, 'busy');
@@ -2062,7 +2861,7 @@
     document.getElementById('clearBtn').onclick = clearScene;
     document.getElementById('centerObjBtn').onclick = () => { if (selectedItem) { selectedItem.object.position.copy(findSpawnSpotNearUser(0, 1.3)); if (selectedItem.isAICharacter) APP.ik?.syncRobotTransformFromRoot?.(selectedItem); syncInspectorInputs(); } };
     document.getElementById('focusObjBtn').onclick = () => { if (selectedItem) frameObject(selectedItem.object); };
-    dprSelect.onchange = applyDPR;
+    dprSelect.onchange = () => applyDPR(false);
 
     const dropzone = document.getElementById('dropzone'); let dragDepth = 0;
     window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; dropzone.classList.add('dragging'); });
@@ -2076,7 +2875,13 @@
       getActiveTimeScale: () => (timeScope === 'all' ? globalTimeScale : (selectedItem ? getEffectiveTimeScale(selectedItem) : 1.0)),
       setTimeScale, isCollisionsEnabled: () => collisionsEnabled, setCollisionsEnabled: (v) => { collisionsEnabled = !!v; if (collisionsEnabled) reClampAllCharacters(); },
       getSceneItems: () => sceneItems, getSelectedItem: () => selectedItem, selectItem, setItemClassification, assignAIBrainToItem, clampAndMoveItem, getItemWorldBox,
-      getSceneBounds: () => sceneBounds, syncInspectorInputs, stopVSplatNativePlayback,
+      getSceneBounds: () => sceneBounds, syncInspectorInputs,
+      stopVSplatNativePlayback: (item) => {
+        if (!item || item.type !== 'VSPLAT' || !item.object) return;
+        try { item.object.stop?.(); } catch (_) {}
+        try { item.object.pause?.(); } catch (_) {}
+        disposeVSplatSpeech(item);
+      },
       cycleSelectedItem: (dir = 1) => { if (!sceneItems.length) return; const i = Math.max(0, sceneItems.indexOf(selectedItem)); selectItem(sceneItems[(i + dir + sceneItems.length) % sceneItems.length]); },
       cycleSelectedClass: () => { if (!selectedItem) return; const ord = ['character', 'object', 'scene']; setItemClassification(selectedItem, ord[(ord.indexOf(selectedItem.classification) + 1) % ord.length]); }
     };
@@ -2192,8 +2997,6 @@
       return () => { o1(); o2(); o3(); };
     };
 
-
-
     // Training Memory Engine
     const TRAIN_MEM_LS_KEY = 'wxrmr_training_memory_dev_v1';
     const TM_STOP = new Set(['the','a','an','and','or','to','of','in','on','at','is','are','be','when','if','with','for','that','this','it','my','your','user','robot','always','never']);
@@ -2264,7 +3067,7 @@
     }
 
     const ASSET_EXT_GLB = /\.(glb|gltf)$/i, ASSET_EXT_IMG = /\.(png|jpe?g|webp)$/i, ASSET_EXT_VID = /\.(mp4|webm)$/i, ASSET_EXT_SPLAT = /\.(vsplat|spz|ply|splat|ksplat|sog|rad)$/i;
-    const ASSET_EXT_ANIM = /\.(fbx|glb|gltf)$/i, ASSET_EXT_AUDIO = /\.(mp3|wav|ogg|m4a)$/i;
+    const ASSET_EXT_ANIM = /\.(fbx|glb|gltf)$/i, ASSET_EXT_AUDIO = /\.(mp3|wav|ogg|m4a|webm)$/i;
     function registerAssetRecord(name, url, ext, relPath = '') {
       const cleanName = name.replace(/\.[^.]+$/, '').toLowerCase().trim(), key = relPath ? relPath.toLowerCase() : cleanName;
       const rec = { name, cleanName, relPath: relPath || name, url, ext: ext.toLowerCase() };
@@ -2335,7 +3138,7 @@
     APP.spawnAssetByName = APP.spawnAsset;
 
     const ghModal = document.getElementById('ghModal'), ghRepoInput = document.getElementById('ghRepoInput'), ghStatusEl = document.getElementById('ghStatus'), ghListEl = document.getElementById('ghList');
-    const GH_ASSET_EXT = new Set(['spz', 'ply', 'splat', 'ksplat', 'sog', 'rad', 'glb', 'gltf', 'vsplat', 'fbx', 'mp3', 'wav', 'ogg', 'm4a']);
+    const GH_ASSET_EXT = new Set(['spz', 'ply', 'splat', 'ksplat', 'sog', 'rad', 'glb', 'gltf', 'vsplat', 'fbx', 'mp3', 'wav', 'ogg', 'm4a', 'webm']);
     function parseGitHubRepo(raw) {
       const s = (raw || '').trim().replace(/\.git$/i, '');
       let m = s.match(/github\.com\/([^/\s]+)\/([^/\s#?]+)(?:\/tree\/([^/\s?#]+))?/i);
@@ -2353,7 +3156,7 @@
         const name = it.path.split('/').pop(), ext = name.split('.').pop().toLowerCase();
         if (!GH_ASSET_EXT.has(ext)) continue;
         const parts = it.path.split('/'), folder = parts.length > 1 ? parts.slice(0, -1).join('/') : '/';
-        const kind = (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') ? 'audio' : (ext === 'fbx' ? 'anim' : (/character/i.test(folder) || ext === 'vsplat' ? 'character' : (/object|prop/i.test(folder) ? 'object' : 'scene')));
+        const kind = (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a' || ext === 'webm') ? 'audio' : (ext === 'fbx' ? 'anim' : (/character/i.test(folder) || ext === 'vsplat' ? 'character' : (/object|prop/i.test(folder) ? 'object' : 'scene')));
         out.push({ name, path: it.path, folder, url: `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${it.path.split('/').map(encodeURIComponent).join('/')}`, kind });
       }
       return out;
@@ -2374,7 +3177,7 @@
             const row = document.createElement('div'); row.className = 'gh-row';
             const nameEl = document.createElement('span'); nameEl.className = 'gh-row-name'; nameEl.textContent = a.name;
             const tagEl = document.createElement('span'); tagEl.className = 'gh-tag'; tagEl.textContent = a.kind;
-            const spawnBtn = document.createElement('button'); spawnBtn.className = 'btn active'; spawnBtn.textContent = a.kind === 'audio' ? 'Bind MP3' : (a.kind === 'anim' ? 'Apply Anim' : 'Spawn');
+            const spawnBtn = document.createElement('button'); spawnBtn.className = 'btn active'; spawnBtn.textContent = a.kind === 'audio' ? 'Bind Audio' : (a.kind === 'anim' ? 'Apply Anim' : 'Spawn');
             spawnBtn.onclick = async () => {
               ghModal.classList.remove('open'); scenePanel.classList.remove('collapsed');
               if (a.kind === 'audio') await bindAudioSourceToItem(a.url, a.name, selectedItem);
@@ -2849,10 +3652,45 @@
     })();
 
     // =========================================================================
-    // 12. WEBXR SESSION MANAGEMENT (TRUE IMMERSIVE-VR, SINGLE LOOP, REUSE SPZ)
+    // 12. WEBXR SESSION MANAGEMENT (WITH BLACK-SCREEN EXIT RESTORE FIX)
     // =========================================================================
     let xrSupportsAR = null;
     if (navigator.xr) navigator.xr.isSessionSupported('immersive-ar').then((v) => { xrSupportsAR = !!v; }).catch(() => { xrSupportsAR = false; });
+
+    let savedDesktopView = null;
+
+    function restoreDesktopRendererAndCamera() {
+      const bg = (APP.activeEnv && APP.activeEnv !== 'default' && APP.visual?.getEnvironmentBgColor)
+        ? APP.visual.getEnvironmentBgColor()
+        : DEFAULT_STUDIO_BG;
+      scene.background = bg;
+      renderer.setRenderTarget(null);
+      renderer.setScissorTest(false);
+      renderer.setClearColor(bg, 1);
+      renderer.setClearAlpha(1);
+      applyDPR(true);
+
+      xrRig.position.set(0, 0, 0);
+      xrRig.rotation.set(0, 0, 0);
+      xrRig.scale.set(1, 1, 1);
+      xrRig.updateMatrixWorld(true);
+
+      camera.matrixAutoUpdate = true;
+      camera.layers.enableAll();
+      if (savedDesktopView) {
+        camera.fov = savedDesktopView.fov;
+        camera.near = savedDesktopView.near;
+        camera.far = savedDesktopView.far;
+        camera.position.copy(savedDesktopView.camPos);
+        camera.quaternion.copy(savedDesktopView.camQuat);
+        controls.target.copy(savedDesktopView.target);
+      }
+      camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+      controls.enabled = true;
+      controls.update();
+    }
 
     function applyXRVisualMode(mode) {
       const session = renderer.xr.getSession();
@@ -2865,9 +3703,11 @@
         scene.background = null;
         renderer.setClearAlpha(0);
       } else {
-        scene.background = (APP.activeEnv && APP.activeEnv !== 'default' && APP.visual?.getEnvironmentBgColor)
+        const bg = (APP.activeEnv && APP.activeEnv !== 'default' && APP.visual?.getEnvironmentBgColor)
           ? APP.visual.getEnvironmentBgColor()
           : DEFAULT_STUDIO_BG;
+        scene.background = bg;
+        renderer.setClearColor(bg, 1);
         renderer.setClearAlpha(1);
       }
       APP.visual?.onXRModeChange?.(effectiveMode);
@@ -2890,6 +3730,15 @@
         }
         if (!supported) { APP.ui.toast('WebXR is not supported on this device.'); return; }
 
+        savedDesktopView = {
+          camPos: camera.position.clone(),
+          camQuat: camera.quaternion.clone(),
+          target: controls.target.clone(),
+          fov: camera.fov,
+          near: camera.near,
+          far: camera.far
+        };
+
         stopDesktopLoop();
 
         const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
@@ -2903,18 +3752,21 @@
           stopXRLoop();
           APP.xrMode = 'none'; APP.isAR = false; APP.isVR = false;
           document.body.classList.remove('xr-presenting');
-          controls.enabled = true;
-          xrRig.position.set(0, 0, 0); xrRig.rotation.set(0, 0, 0);
-          if (APP.activeEnv === 'default') scene.background = DEFAULT_STUDIO_BG;
-          renderer.setClearAlpha(1);
+          restoreDesktopRendererAndCamera();
           applyDesktopSettings(false);
-          applyDPR();
           if (selectedItem && gizmoMode !== 'off') gizmoHelper.visible = true;
-          APP.visual?.setPostProcessingEnabled?.(true);
           APP.visual?.onXRModeChange?.('none');
+          APP.visual?.setPostProcessingEnabled?.(true);
           APP.emit('xr:end');
           APP.ui.setStatus('Browser 3D Mode', 'ok');
           startDesktopLoop();
+          // Deferred WebGL framebuffer / viewport re-sync after XR compositor teardown
+          setTimeout(() => {
+            if (!renderer.xr.isPresenting) {
+              restoreDesktopRendererAndCamera();
+              renderer.render(scene, camera);
+            }
+          }, 90);
         });
 
         await renderer.xr.setSession(session);
@@ -2935,7 +3787,7 @@
         APP.emit('xr:start', { mode: initialVisualMode, session });
       } catch (err) {
         document.body.classList.remove('xr-presenting');
-        if (!renderer.xr.isPresenting) startDesktopLoop();
+        if (!renderer.xr.isPresenting) { restoreDesktopRendererAndCamera(); startDesktopLoop(); }
         APP.ui.toast(`XR Launch Error: ${err.message}`);
       }
     }
@@ -2955,7 +3807,7 @@
         return;
       }
       try { await session.end(); } catch (_) {}
-      setTimeout(() => startXR(target), 120);
+      setTimeout(() => startXR(target), 140);
     };
 
     document.getElementById('btn-enter-ar').onclick = () => startXR('ar');
@@ -3339,6 +4191,7 @@
         }
       }
       syncStaticEnvColliders();
+      let activePhysCount = 0;
       for (let i = 0; i < APP.entities.length; i++) {
         const ent = APP.entities[i];
         if (typeof ent.onUpdate === 'function') { try { ent.onUpdate(dt, ent); } catch (_) {} }
@@ -3347,6 +4200,7 @@
           ent.physics.enabled = true; ent.physics.gravity = ent.meta?.isStatic ? false : (ent.meta?.defaultGravity ?? true);
         }
         if (!ent.physics.enabled) continue;
+        activePhysCount++;
         if (!ent.physics.body) attachCannonBodyToEntity(ent);
         const body = ent.physics.body; if (!body) continue;
         const isHeldNow = !!(ent.isHeld || ent.heldByBot || ent._attachedToRobot || APP.ik?.isAttachedToRobot?.(ent));
@@ -3374,6 +4228,7 @@
         const wantMask = APP.ik?.isHandGraspingEntity?.(ent) ? ~4 : -1; if (body.collisionFilterMask !== wantMask) body.collisionFilterMask = wantMask;
         if (ent.physics.vel.distanceToSquared(ent.physics._lastSyncedVel) > 1e-4) { body.velocity.set(ent.physics.vel.x, ent.physics.vel.y, ent.physics.vel.z); body.wakeUp(); ent.physics._lastSyncedVel.copy(ent.physics.vel); }
       }
+      if (activePhysCount === 0 && !APP.robotPhysicsBodiesActive) return;
       physicsWorld.step(1 / 60, Math.min(dt, 0.04), 3);
       for (let i = 0; i < APP.entities.length; i++) {
         const ent = APP.entities[i];
@@ -3448,7 +4303,8 @@
     function stepFrame(now, frame, inXR) {
       const rawDtMs = now - lastPerfNow;
       lastPerfNow = now;
-      const dt = Math.min(clock.getDelta(), 0.04);
+      const rdt = clock.getDelta();
+      const dt = Math.min(rdt, 0.04);
 
       updateAutoPerformance(rawDtMs, now);
       APP.updateHeadPose();
@@ -3458,6 +4314,10 @@
       updateXRPlanes(frame, refSpace);
 
       if (!inXR) {
+        if (scene.background === null && APP.xrMode === 'none') {
+          scene.background = DEFAULT_STUDIO_BG;
+          renderer.setClearAlpha(1);
+        }
         if (keys.size > 0) {
           const spd = (keys.has('shift') ? 6 : 2) * dt;
           camera.getWorldDirection(flyFwd); flyRight.crossVectors(flyFwd, camera.up).normalize(); flyMove.set(0, 0, 0);
@@ -3474,37 +4334,46 @@
         const item = sceneItems[i];
         if (!item.object.visible) continue;
         const scale = getEffectiveTimeScale(item);
-        const activeEntry = item.clips[item.activeClipIdx];
-        const isRetarget = activeEntry?.kind === 'retarget';
-        const aiDrivenByClip = !!(item.isAICharacter && animMode && isRetarget && item.playing && scale !== 0);
 
-        if (item.clips.length > 0 && scale !== 0 && (!item.isAICharacter || aiDrivenByClip)) {
+        if (item.type === 'VSPLAT') {
+          if (typeof item.object.update === 'function') {
+            if (item.vsplatSpeech) {
+              const step = scale !== 0 ? Math.min(rdt, 0.1) * scale : 0;
+              item.object.paused = (scale === 0);
+              item.object.update(step);
+              if (step !== 0) stepVSplatSpeechTick(item, step);
+            } else if (item.clips.length > 0) {
+              const activeEntry = item.clips[item.activeClipIdx];
+              const cd = activeEntry?.clip?.duration || 0;
+              item.object.paused = (scale === 0);
+              if (scale < 0) {
+                if (typeof item.object.time === 'number' && cd > 0) {
+                  let t = item.object.time + dt * scale;
+                  while (t < 0) t += cd;
+                  item.object.time = t;
+                  item.object.update(0);
+                } else {
+                  item.object.update(dt * scale);
+                }
+              } else {
+                item.object.update(scale > 0 ? dt * scale : 0);
+                if (scale > 0 && cd > 0 && typeof item.object.time === 'number' && item.object.time >= cd) {
+                  try { item.object.time %= cd; } catch (_) {}
+                }
+              }
+            }
+          }
+          continue;
+        }
+
+        if (item.clips.length > 0 && scale !== 0 && !item.isAICharacter) {
+          const activeEntry = item.clips[item.activeClipIdx];
           item.animClock = (item.animClock || 0) + dt * scale;
           const dur = activeEntry?.clip?.duration || 0;
           if (dur > 0) { while (item.animClock < 0) item.animClock += dur; while (item.animClock >= dur) item.animClock -= dur; }
         }
-        if (item.type === 'VSPLAT' && isRetarget) {
-          // Sample the shared GLB/Viggle rig before frameHooks run, including AI characters.
-          // Previously the AI branch skipped this, leaving the IK skeleton in its rest pose.
-          if (scale !== 0 && (!item.isAICharacter || aiDrivenByClip)) {
-            APP.ik?.sampleRetargetedClip?.(activeEntry.clip, item.animClock);
-          }
-        } else if (item.isAICharacter && !aiDrivenByClip) {
-          // Driven by updateIKFrame() via APP.frameHooks
-        } else if (item.mixer) {
+        if (!item.isAICharacter && item.mixer) {
           item.mixer.timeScale = scale; item.mixer.update(dt);
-        } else if (item.type === 'VSPLAT' && typeof item.object.update === 'function') {
-          if (item.clips.length > 0) {
-            if (scale < 0) {
-              const dur = activeEntry?.clip?.duration || 0;
-              if (typeof item.object.time === 'number' && dur > 0) { let t = item.object.time + dt * scale; while (t < 0) t += dur; item.object.time = t; item.object.update(0); }
-              else item.object.update(dt * scale);
-            } else {
-              item.object.update(scale > 0 ? dt * scale : 0);
-              const cd = activeEntry?.clip?.duration || 0;
-              if (scale > 0 && cd > 0 && typeof item.object.time === 'number' && item.object.time >= cd) try { item.object.time %= cd; } catch (_) {}
-            }
-          }
         }
 
         syncItemAudioPlayback(item, false);
@@ -3516,19 +4385,12 @@
         if (item.isAICharacter && actAudio?.isPlaying) { APP.botSpeechEnergy = speech.energy; APP.botSpeaking = speech.energy > 0.04; }
         if (item.ik && !item.isAICharacter) { item.ik.speech = speech; item.ik.animActive = (scale !== 0 && item.clips.length > 0); }
       }
-      if (!inXR && selectedItem && lipMeterWrap.style.display === 'block') lipMeterFill.style.width = `${Math.round(THREE.MathUtils.clamp(selSpeechEnergy * 100, 0, 100))}%`;
+      if (!inXR && selectedItem && selectedItem.type !== 'VSPLAT' && lipMeterWrap.style.display === 'block') {
+        lipMeterFill.style.width = `${Math.round(THREE.MathUtils.clamp(selSpeechEnergy * 100, 0, 100))}%`;
+      }
 
       for (const hook of APP.frameHooks) { try { hook(dt, now * 0.001); } catch (err) { console.error('[FrameHook Error]', err); } }
       APP.ik?.updateNonAICharacters?.(dt);
-
-      // Post-IK VSplat splat-deformation pass: flush once per frame when native playback is not driving the VSplat.
-      for (let i = 0; i < sceneItems.length; i++) {
-        const item = sceneItems[i];
-        if (item.type !== 'VSPLAT' || !item.object.visible) continue;
-        const activeEntry = item.clips[item.activeClipIdx];
-        const hasNativePlaying = !item.isAICharacter && item.clips.length > 0 && activeEntry?.kind !== 'retarget' && getEffectiveTimeScale(item) !== 0;
-        if (!hasNativePlaying) APP.ik?.flushVSplatItem?.(item);
-      }
 
       stepPhysics(dt);
       APP.xrUI?.update(dt);
@@ -3586,7 +4448,7 @@
 
     window.addEventListener('resize', () => {
       if (renderer.xr.isPresenting) return;
-      camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); applyDPR();
+      camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); applyDPR(false);
     });
 
     try {
@@ -3602,3 +4464,4 @@
   </script>
 </body>
 </html>
+
