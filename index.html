@@ -274,7 +274,10 @@
       <div id="animBox" class="anim-box" style="display:none;">
         <div class="panel-head">
           <span id="animTitle">Animation & Voice</span>
-          <button id="playPauseBtn" class="btn icon-btn">Pause</button>
+          <div style="display:flex;gap:4px;">
+            <button id="vsplatDebugBtn" class="btn icon-btn" style="display:none;" title="Copy VSplat engine info">📋 Info</button>
+            <button id="playPauseBtn" class="btn icon-btn">Pause</button>
+          </div>
         </div>
         <div class="slider-row">
           <span>Speed</span>
@@ -296,20 +299,25 @@
         </div>
         <div id="lipMeterWrap" class="lip-meter-wrap" style="display:none;"><div id="lipMeterFill" class="lip-meter-fill"></div></div>
         <details id="vsplatLipDetails" style="display:none;font-size:10.5px;color:var(--muted);">
-          <summary style="cursor:pointer;color:var(--accent);">Lip-sync settings</summary>
+          <summary style="cursor:pointer;color:var(--accent);">Lip-sync &amp; Blink settings</summary>
           <div class="slider-row" style="margin-top:4px;"><span>Jaw</span><input id="sJaw" type="range" min="0.5" max="1.8" step="0.05" value="1"><span id="sJawVal">1.00</span></div>
           <div class="slider-row"><span>Lips</span><input id="sLips" type="range" min="0" max="2" step="0.05" value="1"><span id="sLipsVal">1.00</span></div>
           <div class="slider-row"><span>Lead</span><input id="sLead" type="range" min="-100" max="250" step="5" value="50"><span id="sLeadVal">50ms</span></div>
           <div class="slider-row"><span>Smooth</span><input id="sSmooth" type="range" min="0.5" max="2.5" step="0.05" value="1"><span id="sSmoothVal">1.00</span></div>
           <label style="display:flex;align-items:center;gap:6px;margin-top:3px;cursor:pointer;"><input id="loopSpeech" type="checkbox" checked /> Loop speech</label>
-          <div id="lipDiagEl" style="font-size:10px;color:#9fe8d0;margin-top:2px;"></div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:5px;">
+            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input id="blinkOn" type="checkbox" checked /> Blink</label>
+            <input id="sBlink" type="range" min="0" max="1.5" step="0.05" value="1" style="flex:1;" />
+            <span id="sBlinkVal">1.00</span>
+          </div>
+          <div id="lipDiagEl" style="font-size:10px;color:#9fe8d0;margin-top:3px;"></div>
         </details>
         <div id="rigHintEl" style="font-size:10px;color:var(--muted);"></div>
       </div>
     </div>
 
     <div class="splat-box">
-      <div class="panel-head"><span>Splat High-Res & Performance</span><button id="resetAiDefaultBtn" class="btn icon-btn" title="Restore Gemini AI Brain to Default Xbot">Reset AI</button></div>
+      <div class="panel-head"><span>Splat High-Res &amp; Performance</span><button id="resetAiDefaultBtn" class="btn icon-btn" title="Restore Gemini AI Brain to Default Xbot">Reset AI</button></div>
       <div class="anim-row">
         <select id="vrPreset" style="flex:1;font-size:11px;padding:4px 6px;">
           <option value="maxfps">XR Render: 1.00x (Locked FPS)</option>
@@ -355,21 +363,21 @@
 
   <div id="modal-ai" class="modal-backdrop">
     <div class="modal-card glass">
-      <div class="modal-header"><h3>AI Models & API Keys</h3><button class="btn" id="btn-close-ai">Close</button></div>
+      <div class="modal-header"><h3>AI Models &amp; API Keys</h3><button class="btn" id="btn-close-ai">Close</button></div>
       <div id="modal-ai-body"></div>
     </div>
   </div>
 
   <div id="modal-editor" class="modal-backdrop">
     <div class="modal-card glass">
-      <div class="modal-header"><h3>GitHub .txt Natural-Language Editor & Sandbox</h3><button class="btn" id="btn-close-editor">Close</button></div>
+      <div class="modal-header"><h3>GitHub .txt Natural-Language Editor &amp; Sandbox</h3><button class="btn" id="btn-close-editor">Close</button></div>
       <div id="modal-editor-body"></div>
     </div>
   </div>
 
   <div id="ghModal" class="modal-backdrop">
     <div class="modal-card glass" style="width:min(94vw,540px);">
-      <div class="modal-header"><h3>GitHub Scenes & Characters Browser</h3><button class="btn" id="ghCloseBtn">Close</button></div>
+      <div class="modal-header"><h3>GitHub Scenes &amp; Characters Browser</h3><button class="btn" id="ghCloseBtn">Close</button></div>
       <div style="display:flex;gap:8px;">
         <input id="ghRepoInput" type="text" placeholder="owner/repo or GitHub URL" style="flex:1;" />
         <button id="ghFetchBtn" class="btn active">Fetch</button>
@@ -801,7 +809,6 @@
 
     applyDesktopSettings(false);
 
-    // Auto-Perf NEVER reduces lodSplatCount or inflates lodRenderScale (preserves full crisp resolution)
     function applyPerfTier(tier, allowShaderChange = false) {
       if (renderer.xr.isPresenting) {
         applyVRSettings(allowShaderChange);
@@ -1221,6 +1228,7 @@
     const lookAtBtn = document.getElementById('lookAtBtn');
     const animBoxEl = document.getElementById('animBox');
     const animTitleEl = document.getElementById('animTitle');
+    const vsplatDebugBtn = document.getElementById('vsplatDebugBtn');
     const loadSkelBtn = document.getElementById('loadSkelBtn');
     const loadAnimBtn = document.getElementById('loadAnimBtn');
     const clipRowEl = document.getElementById('clipRow');
@@ -1336,7 +1344,7 @@
 
     function getEffectiveTimeScale(item) { if (!item.playing) return 0; return timeScope === 'all' ? globalTimeScale : item.timeScale; }
     function syncVSplatPlaybackRate(item) {
-      if (!item || item.type !== 'VSPLAT') return;
+      if (!item || item.type !== 'VSPLAT' || item.isAICharacter) return;
       const scale = getEffectiveTimeScale(item), paused = (scale === 0 || !item.object.visible);
       item.object.paused = paused;
       const sp = item.vsplatSpeech;
@@ -1368,11 +1376,18 @@
       if (!APP.bot?.setActiveAICharacter) { APP.ui.toast('AI Companion module (bot.txt / ik.txt) not ready yet.'); return; }
       if (item && item.classification !== 'character') setItemClassification(item, 'character');
       if (item && animMode) setAnimMode(false);
+      if (item && item.type === 'VSPLAT' && !item.rigSource && vsplatSkeletonBytes) {
+        buildVSplatRigSource(vsplatSkeletonBytes, item).catch(() => {});
+      }
       const res = APP.bot.setActiveAICharacter(item || null);
       if (res?.ok) {
         for (const it of sceneItems) it.isAICharacter = (it === item);
         renderScenePanel(); renderInspector();
-        APP.ui.toast(item ? `🧠 "${item.name}" is now the Active AI Robot Body!` : '🧠 Restored AI Robot Body to Default Xbot.');
+        if (item?.type === 'VSPLAT' && !item.rigSource && !getItemSkeletonBytes(item)) {
+          APP.ui.toast('🦴 Load the 441-joint Skeleton GLB in Scene Panel so AI IK & Handles lock onto the VSplat!', 4800);
+        } else {
+          APP.ui.toast(item ? `🧠 "${item.name}" is now the Active AI Robot Body!` : '🧠 Restored AI Robot Body to Default Xbot.');
+        }
       } else APP.ui.toast(res?.error || 'Could not assign AI brain.', true);
     }
     APP.on('bot:body_changed', (activeItem) => {
@@ -1430,6 +1445,7 @@
       for (const c of item.clips) if (c.audio) disposeAudioEntry(c.audio);
       if (item.standaloneAudio) disposeAudioEntry(item.standaloneAudio);
       disposeVSplatSpeech(item);
+      if (item.rigSource) { scene.remove(item.rigSource); APP.disposeObject3D(item.rigSource); item.rigSource = null; }
       APP.ik?.detachNonAICharacter?.(item);
       if (item.entity && !fromRemoveEntity) { item.entity.sceneItem = null; APP.removeEntity(item.entity, false); }
       else { contentRoot.remove(item.object); APP.disposeObject3D(item.object); }
@@ -1486,6 +1502,7 @@
         animBoxEl.style.display = 'flex';
         const isVSplat = selectedItem.type === 'VSPLAT';
         animTitleEl.textContent = isVSplat ? 'VSplat Mixamo FBX + Lip-Sync' : 'Character Anim & Voice';
+        vsplatDebugBtn.style.display = isVSplat ? 'inline-flex' : 'none';
         loadSkelBtn.style.display = isVSplat ? 'flex' : 'none';
         if (isVSplat) {
           const skName = selectedItem.skeletonName || vsplatSkeletonName;
@@ -1526,13 +1543,37 @@
         } else {
           audioMetaRow.style.display = 'none'; lipMeterWrap.style.display = 'none';
           playAudioBtn.style.display = 'none'; clearAudioBtn.style.display = 'none';
-          if (lipDiagEl) lipDiagEl.textContent = '';
+          if (lipDiagEl && !selectedItem.vsplatBlinkNote) lipDiagEl.textContent = '';
         }
         rigHintEl.textContent = isVSplat
-          ? ((selectedItem.skeletonBytes || vsplatSkeletonBytes) ? '441-joint MetaHuman rig ready' : 'Load 441-joint skeleton GLB to retarget FBX / lip-sync')
+          ? (selectedItem.isAICharacter
+              ? (selectedItem.rigSource ? 'AI Robot Active (441-joint Rig Synced)' : 'AI Robot Active — Load 441-Joint Skeleton GLB!')
+              : ((selectedItem.skeletonBytes || vsplatSkeletonBytes) ? (selectedItem.vsplatBlinkNote || '441-joint MetaHuman rig ready') : 'Load 441-joint skeleton GLB to retarget FBX / lip-sync'))
           : (selectedItem.isAICharacter ? 'Active AI Robot (GLB Skeleton)' : (selectedItem.ik?.rigSummary || ''));
       } else animBoxEl.style.display = 'none';
     }
+
+    // Phone-friendly VSplat runtime diagnostic copier
+    vsplatDebugBtn.onclick = async () => {
+      const it = selectedItem; if (!it || it.type !== 'VSPLAT') return;
+      const o = it.object;
+      const info = {
+        name: it.name,
+        isAICharacter: !!it.isAICharacter,
+        hasRigSource: !!it.rigSource,
+        rigScale: it.rigSource?.userData?.baseScale || null,
+        objPos: o.position.toArray().map(n => Number(n.toFixed(3))),
+        objKeys: Object.keys(o || {}),
+        objProto: Object.getOwnPropertyNames(Object.getPrototypeOf(o || {})),
+        charKeys: o?.character ? Object.keys(o.character) : null,
+        charProto: o?.character ? Object.getOwnPropertyNames(Object.getPrototypeOf(o.character)) : null,
+        clipKeys: o?.clip ? Object.keys(o.clip) : (o?._clip ? Object.keys(o._clip) : null),
+        ikMode: APP.ik?.getVSplatBridgeMode?.() || 'unknown'
+      };
+      const txt = JSON.stringify(info, null, 2);
+      try { await navigator.clipboard.writeText(txt); APP.ui.toast('📋 Copied VSplat Info to clipboard!', 3200); }
+      catch (_) { APP.ui.toast(txt.slice(0, 260), 6000); }
+    };
 
     // =========================================================================
     // 7. WEB AUDIO PLAYER (GLB LIP-SYNC) & AUDIO BINDING
@@ -1694,7 +1735,7 @@
     };
 
     // =========================================================================
-    // 8. VSPLAT MIXAMO FBX RETARGETER + LIP-SYNC + GLB/SPLAT LOADING
+    // 8. VSPLAT MIXAMO FBX RETARGETER + LIP-SYNC + BLINK + RIGSOURCE BRIDGE
     // =========================================================================
     const BONE_ALIASES = {
       pelvis:'hips', hip:'hips', root:'hips', rootmotion:'hips', waist:'hips', cog:'hips',
@@ -1740,7 +1781,6 @@
       return fbxLoader;
     }
 
-    // ---- VSplat Realtime Mixamo FBX -> GLB Retargeter + MetaHuman Lip-Sync Engine ----
     let vsplatSkeletonBytes = null, vsplatSkeletonName = '', vsplatBaking = false;
 
     const VSPLAT_MAP = {
@@ -1840,7 +1880,7 @@
       return writeGlb(json, [base, ...chunks]);
     }
 
-    function retargetFbxToGlb(fbxBuffer, skeletonBuffer, { clipName, bake } = {}) {
+    function retargetFbxToGlb(fbxBuffer, skeletonBuffer, { clipName, bake, blinkFace } = {}) {
       const fbx = new FBXLoaderClass().parse(fbxBuffer, '');
       fbx.updateMatrixWorld(true);
       const clip = fbx.animations[0];
@@ -1871,6 +1911,7 @@
       const frameTimes = bake ? bakeFrameTimes(bake) : times.map(t => t - times[0]);
       const evalTimes = bake ? frameTimes.map(t => srcT0 + (srcDur > 0 ? t % srcDur : 0)) : times;
       const N = frameTimes.length;
+      const face = bake?.face ?? blinkFace ?? null;
       const srcLocals = t => srcBones.map((_, i) => {
         let p = srcRest[i].p, q = srcRest[i].q;
         const pI = interps.get(`${i}.position`), qI = interps.get(`${i}.quaternion`);
@@ -1952,7 +1993,7 @@
       const rotArr = new Map(joints.map(n => [n, new Float32Array(N * 4)]));
       const transArr = new Map(joints.map(n => [n, new Float32Array(N * 3)]));
       for (let f = 0; f < N; f++) {
-        if (bake?.face) bake.face.setFrame(frameTimes[f]);
+        if (face) face.setFrame(frameTimes[f]);
         const Ws = srcWorlds(srcLocals(evalTimes[f]));
         const Dt = new Map();
         for (const n of tgtOrder) {
@@ -1979,7 +2020,7 @@
           const tOut = restT.get(n).clone();
           if (n === tgtByName.get('pelvis')) tOut.y += dy;
           if (n === rootNode) tOut.set(0, 0, 0);
-          const fo = bake?.face ? bake.face.pose(nodes[n].name) : null;
+          const fo = face ? face.pose(nodes[n].name) : null;
           if (fo) { rOut.set(fo.q[0], fo.q[1], fo.q[2], fo.q[3]); tOut.set(fo.t[0], fo.t[1], fo.t[2]); }
           rotArr.get(n).set([rOut.x, rOut.y, rOut.z, rOut.w], f * 4);
           transArr.get(n).set([tOut.x, tOut.y, tOut.z], f * 3);
@@ -1988,7 +2029,7 @@
       return writeClipGlb(json, bin, joints, rotArr, transArr, frameTimes, clipName);
     }
 
-    // ---- Lip-Sync Pure-JS Math, 60Hz LPC Formant Analyzer & MetaHuman Facial Driver ----
+    // ---- Lip-Sync + Blinking Pure-JS Engine ----
     const _qmul = (a, b) => [
       a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
       a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -2102,8 +2143,17 @@
       return res;
     }
 
+    const BLINK_LEN = 0.16;
+    function blinkSchedule(seed = 7, horizon = 120) {
+      let r = seed >>> 0;
+      const rnd = () => (r = (r * 1664525 + 1013904223) >>> 0) / 4294967296;
+      const out = []; let t = 0.6 + rnd() * 1.4;
+      while (t < horizon) { out.push(t); t += 2.2 + rnd() * 3.3; }
+      return out;
+    }
+
     class LipSyncFace {
-      constructor(skeletonBuffer, { track = null, gains = {}, lead = 0.05 } = {}) {
+      constructor(skeletonBuffer, { track = null, gains = {}, lead = 0.05, blink = null } = {}) {
         const { json } = readGlb(skeletonBuffer);
         const nodes = json.nodes, n = nodes.length;
         const par = new Array(n).fill(-1);
@@ -2139,6 +2189,13 @@
         this.lowerSkin = G(['FACIAL_C_12IPV_LipLowerSkin1', ...LR('12IPV_LipLowerSkin'), ...LR('12IPV_LipLowerOuterSkin1')]);
         this.corners = G(LR('LipCorner'));
         this.cheeks = G([...LR('CheekLower'), ...LR('NasolabialBulge')]);
+        const jointSet = new Set(json.skins?.[0]?.joints ?? []);
+        const lidNames = nodes.map(nd => nd.name || '').filter(x => /^FACIAL_[LR]_Eyelid(Upper|Lower)/.test(x) && jointSet.has(byName.get(x)));
+        this.lidUpper = G(lidNames.filter(x => /Upper/.test(x)));
+        this.lidLower = G(lidNames.filter(x => /Lower/.test(x)));
+        this.lidCount = lidNames.length;
+        this.blinkTimes = blink ? blinkSchedule() : [];
+        this.blinkAmp = blink?.amount ?? 1;
         this.jawMax = 0.26;
         this.gains = { jaw: 1, lips: 1, ...gains };
         this.track = track; this.lead = lead;
@@ -2175,6 +2232,19 @@
         for (const s of this.lowerSkin) { const d = lowerD(s); move(s, [d[0] * 0.5, d[1] * 0.5, d[2] * 0.5]); }
         for (const s of this.corners) move(s, [s.side * (-0.011 * p + 0.007 * w), -0.004 * J + 0.002 * w, 0.010 * p - 0.003 * J - 0.002 * w]);
         for (const s of this.cheeks) move(s, [s.side * (-0.004 * p + 0.004 * w), -0.004 * J + 0.002 * w, 0.003 * p]);
+        const b = this.blinkAt(t) * this.blinkAmp;
+        if (b > 0) {
+          for (const s of this.lidUpper) move(s, [0, -0.007 * b, 0]);
+          for (const s of this.lidLower) move(s, [0, 0.002 * b, 0]);
+        }
+      }
+      blinkAt(t) {
+        for (const t0 of this.blinkTimes) {
+          if (t < t0) break;
+          const u = (t - t0) / BLINK_LEN;
+          if (u < 1) return Math.sin(Math.PI * u);
+        }
+        return 0;
       }
       pose(name) { return this.out.get(name) || null; }
     }
@@ -2288,7 +2358,139 @@
       return writeClipGlb(json, bin, joints, rotArr, transArr, times, clipName ?? 'speech_idle');
     }
 
-    // ---- VSplat Lip-Sync Session & UI Helpers ----
+    // ---- Build Aligned Three.js `rigSource` & Live 2-Frame Pose GLB Bridge for AI VSplat ----
+    function computeBoneWorldBounds(root) {
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3(), p = new THREE.Vector3(); let count = 0;
+      root.traverse(o => {
+        if (o.isBone || BONE_NAME_HINT_RE_CORE.test(o.name || '')) {
+          o.getWorldPosition(p);
+          if (Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) { box.expandByPoint(p); count++; }
+        }
+      });
+      return count >= 2 ? box : null;
+    }
+    const BONE_NAME_HINT_RE_CORE = /^(pelvis|hips|spine|neck|head|clavicle|upperarm|lowerarm|hand|thigh|calf|foot|ball)_/i;
+
+    async function buildVSplatRigSource(skelBytes, vsplatItem) {
+      if (!skelBytes || !vsplatItem?.object) return null;
+      const gltf = await new Promise((resolve, reject) => gltfLoader.parse(skelBytes.slice(0), '', resolve, reject));
+      const skelScene = gltf?.scene || gltf?.scenes?.[0];
+      if (!skelScene) return null;
+
+      // Measure raw bone bounds vs VSplat visual bounds so IK handles align 1:1
+      skelScene.position.set(0, 0, 0); skelScene.rotation.set(0, 0, 0); skelScene.scale.set(1, 1, 1);
+      skelScene.updateMatrixWorld(true);
+      const boneBox = computeBoneWorldBounds(skelScene);
+      const vsBox = computeRawBounds(vsplatItem.object, false);
+      const vsHeight = Math.max(0.5, vsBox.getSize(new THREE.Vector3()).y);
+      const rigHeight = boneBox ? Math.max(0.01, boneBox.getSize(new THREE.Vector3()).y) : 1.65;
+      const baseScale = THREE.MathUtils.clamp((vsHeight * 0.94) / rigHeight, 0.004, 250.0);
+
+      // Align skeleton facing to +Z in rigWrap local space
+      const findB = (re) => { let found = null; skelScene.traverse(o => { if (!found && re.test(o.name || '')) found = o; }); return found; };
+      const uL = findB(/^upperarm_l$/i), uR = findB(/^upperarm_r$/i);
+      const fL = findB(/^foot_l$/i), bL = findB(/^ball_l$/i);
+      let yawFix = 0;
+      if (uL && uR) {
+        const pL = uL.getWorldPosition(new THREE.Vector3()), pR = uR.getWorldPosition(new THREE.Vector3());
+        const lat = pL.sub(pR).setY(0);
+        if (lat.lengthSq() > 1e-5) {
+          const fwd = new THREE.Vector3().crossVectors(lat.normalize(), _worldUp).normalize();
+          if (fL && bL) {
+            const pf = fL.getWorldPosition(new THREE.Vector3()), pb = bL.getWorldPosition(new THREE.Vector3());
+            if (pb.sub(pf).setY(0).dot(fwd) < -0.02) fwd.negate();
+          }
+          yawFix = -Math.atan2(fwd.x, fwd.z);
+        }
+      }
+
+      const rigWrap = new THREE.Group();
+      rigWrap.name = `${vsplatItem.name}_rigSource`;
+      rigWrap.visible = false;
+      const inner = new THREE.Group();
+      inner.add(skelScene);
+      inner.scale.setScalar(baseScale);
+      inner.rotation.y = yawFix;
+      rigWrap.add(inner);
+      rigWrap.updateMatrixWorld(true);
+
+      const alignedBox = computeBoneWorldBounds(rigWrap);
+      if (alignedBox) {
+        const ctr = alignedBox.getCenter(new THREE.Vector3());
+        inner.position.x -= ctr.x;
+        inner.position.z -= ctr.z;
+        inner.position.y -= (alignedBox.min.y - 0.04);
+      }
+      rigWrap.updateMatrixWorld(true);
+
+      // Attach metadata for fast 2-frame live pose GLB building
+      const { json, bin } = readGlb(skelBytes);
+      const nodes = json.nodes, joints = json.skins[0].joints, jointSet = new Set(joints);
+      const parent = new Map();
+      for (const j of joints) for (const c of nodes[j].children ?? []) if (jointSet.has(c)) parent.set(c, j);
+      const rootNode = joints.find(j => !parent.has(j));
+      const boneByName = new Map();
+      skelScene.traverse(o => { if (o.name && !boneByName.has(o.name)) boneByName.set(o.name, o); });
+      rigWrap.userData.baseScale = baseScale;
+      rigWrap.userData.yawFix = yawFix;
+      rigWrap.userData.skelMeta = { json, bin, nodes, joints, parent, rootNode, boneByName };
+
+      if (vsplatItem.rigSource) { scene.remove(vsplatItem.rigSource); APP.disposeObject3D(vsplatItem.rigSource); }
+      scene.add(rigWrap);
+      vsplatItem.rigSource = rigWrap;
+      vsplatItem.rigSourceFile = vsplatSkeletonName;
+      return rigWrap;
+    }
+
+    const _liveQ = [0, 0, 0, 1], _liveT = [0, 0, 0];
+    function captureRigPoseMap(rigSource) {
+      const meta = rigSource?.userData?.skelMeta; if (!meta) return null;
+      const { nodes, joints, parent, rootNode, boneByName } = meta;
+      const pose = new Map();
+      for (const n of joints) {
+        const nd = nodes[n], b = boneByName.get(nd.name);
+        if (n === rootNode) {
+          pose.set(n, { q: [0, 0, 0, 1], t: [0, 0, 0] });
+        } else if (b) {
+          let t = nd.translation ?? [0, 0, 0];
+          if (nd.name === 'pelvis' && b.userData?.restPos) {
+            const dy = b.position.y - b.userData.restPos.y;
+            t = [t[0], t[1] + dy, t[2]];
+          } else if (/^FACIAL_/i.test(nd.name) && b.userData?.restPos) {
+            t = [b.position.x, b.position.y, b.position.z];
+          }
+          pose.set(n, { q: [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w], t });
+        } else {
+          pose.set(n, { q: nd.rotation ?? [0, 0, 0, 1], t: nd.translation ?? [0, 0, 0] });
+        }
+      }
+      return pose;
+    }
+
+    function buildVSplatLivePoseGlb(skelBytes, prevPose, currPose, duration = 0.14) {
+      const { json, bin } = readGlb(skelBytes);
+      const joints = json.skins[0].joints;
+      const frameTimes = [0, Math.max(0.03, duration)];
+      const rotArr = new Map(), transArr = new Map();
+      for (const n of joints) {
+        const p0 = prevPose?.get(n) || currPose.get(n);
+        const p1 = currPose.get(n);
+        const r = new Float32Array(8), t = new Float32Array(6);
+        r.set(p0.q, 0); r.set(p1.q, 4);
+        t.set(p0.t, 0); t.set(p1.t, 3);
+        rotArr.set(n, r); transArr.set(n, t);
+      }
+      return writeClipGlb(json, bin, joints, rotArr, transArr, frameTimes, 'live_ik_pose');
+    }
+
+    APP.buildVSplatRigSource = buildVSplatRigSource;
+    APP.captureRigPoseMap = captureRigPoseMap;
+    APP.buildVSplatLivePoseGlb = buildVSplatLivePoseGlb;
+    APP.SplatClipLoader = SplatClipLoader;
+    APP.getVSplatSkeletonBytes = (item) => getItemSkeletonBytes(item);
+
+    // ---- VSplat Lip-Sync & Blink Session Helpers ----
     function getLipSyncSettings() {
       return {
         jaw: +(document.getElementById('sJaw')?.value || 1),
@@ -2296,6 +2498,18 @@
         lead: +(document.getElementById('sLead')?.value || 50) / 1000,
         smooth: +(document.getElementById('sSmooth')?.value || 1)
       };
+    }
+    function getBlinkSettings() {
+      const on = document.getElementById('blinkOn')?.checked !== false;
+      const amt = +(document.getElementById('sBlink')?.value ?? 1);
+      return on ? { amount: amt } : null;
+    }
+    function makeBlinkFace(skelBytes) {
+      const o = getBlinkSettings();
+      return (o && skelBytes) ? new LipSyncFace(skelBytes, { track: null, blink: o }) : null;
+    }
+    function formatBlinkNote(bf) {
+      return bf ? `Blink: ${bf.lidCount ? `on (${bf.lidCount} eyelid joints)` : 'no FACIAL_*_Eyelid joints in skeleton'}` : 'Blink: off';
     }
     function isLoopSpeechChecked() { return document.getElementById('loopSpeech')?.checked !== false; }
     function getItemSkeletonBytes(item) { return item?.skeletonBytes || vsplatSkeletonBytes; }
@@ -2332,7 +2546,7 @@
         await new Promise(r => setTimeout(r, 20));
         const s = getLipSyncSettings(), dur = sp.duration + 0.3, fps = dur > 40 ? 20 : 30;
         const track = buildTrack(sp.raw, { smooth: s.smooth });
-        const face = new LipSyncFace(skelBytes, { track, gains: { jaw: s.jaw, lips: s.lips }, lead: s.lead });
+        const face = new LipSyncFace(skelBytes, { track, gains: { jaw: s.jaw, lips: s.lips }, lead: s.lead, blink: getBlinkSettings() });
         if (!face.ok) throw new Error('This skeleton has no FACIAL_C_Jaw joint — lip-sync needs the 441-joint MetaHuman GLB.');
         const bake = { duration: dur, fps, face };
         let glb;
@@ -2356,7 +2570,7 @@
         }
         if (item === selectedItem) renderInspector();
         APP.ui.setStatus(`Speaking: ${sp.name}`, 'ok');
-        APP.ui.toast(`🗣 Lip-sync ready (${sp.duration.toFixed(1)}s @ ${fps}fps)`, 3000);
+        APP.ui.toast(`🗣 Lip-sync ready (${sp.duration.toFixed(1)}s @ ${fps}fps · ${formatBlinkNote(face)})`, 3200);
       } catch (err) {
         APP.ui.setStatus('Lip-sync error', 'err');
         APP.ui.toast(err.message, 5000);
@@ -2406,6 +2620,30 @@
       if (item === selectedItem) renderInspector();
     }
 
+    async function rebuildVSplatBody(item = selectedItem) {
+      if (!item || item.type !== 'VSPLAT') return;
+      const skelBytes = getItemSkeletonBytes(item);
+      if (!skelBytes) return;
+      if (item.vsplatSpeech) { await applyVSplatSpeech(item, item.vsplatSpeech.t || 0); return; }
+      if (!item.vsplatBodyAnimBytes || !item.vsplatBodyAnimIsFbx) return;
+      try {
+        APP.ui.setStatus('Rebaking body blink...', 'busy');
+        await getFBXLoader();
+        const bf = makeBlinkFace(skelBytes);
+        const t = Number(item.object.time) || 0;
+        const glb = retargetFbxToGlb(item.vsplatBodyAnimBytes, skelBytes, { clipName: (item.vsplatBodyAnimName || 'anim').replace(/\.fbx$/i, ''), blinkFace: bf });
+        const clip = await new SplatClipLoader().parseAsync(glb);
+        if (!clip) return;
+        const entry = item.clips[item.activeClipIdx];
+        if (entry) entry.clip = clip;
+        item.vsplatBlinkNote = formatBlinkNote(bf);
+        item.object.play(clip, { loop: true });
+        item.object.time = t;
+        if (item === selectedItem) renderInspector();
+        APP.ui.setStatus(`Playing ${item.vsplatBodyAnimName}`, 'ok');
+      } catch (err) { APP.ui.toast(err.message, 4500); }
+    }
+
     function stepVSplatSpeechTick(item, stepSec) {
       const sp = item?.vsplatSpeech;
       if (!sp || !sp.clipDur) return;
@@ -2433,21 +2671,29 @@
       }
     }
 
-    // Wire Skeleton GLB & Lip-Sync Controls
+    async function registerSkeletonBytes(bytes, filename) {
+      const { json } = readGlb(bytes);
+      if (!json.skins?.[0]?.joints?.length) throw new Error('This GLB has no skin skeleton.');
+      vsplatSkeletonBytes = bytes; vsplatSkeletonName = filename;
+      for (const it of sceneItems) {
+        if (it.type === 'VSPLAT') {
+          it.skeletonBytes = bytes; it.skeletonName = filename;
+          await buildVSplatRigSource(bytes, it);
+          if (it.isAICharacter && APP.ik?.initRobot) APP.ik.initRobot(it.object, it);
+        }
+      }
+      const hasFace = (json.nodes || []).some(n => n.name === 'FACIAL_C_Jaw');
+      const lidCnt = (json.nodes || []).filter(nd => /^FACIAL_[LR]_Eyelid(Upper|Lower)/.test(nd.name || '')).length;
+      if (selectedItem) renderInspector();
+      APP.ui.toast(`🦴 Loaded "${filename}" (${json.skins[0].joints.length} joints${hasFace ? ` · Lip-Sync + ${lidCnt} Eyelids` : ''})`, 3800);
+    }
+
     loadSkelBtn.onclick = () => document.getElementById('viggleSkelInput').click();
     document.getElementById('viggleSkelInput').onchange = async (e) => {
       const f = e.target.files?.[0]; e.target.value = '';
       if (!f) return;
-      try {
-        const bytes = await f.arrayBuffer();
-        const { json } = readGlb(bytes);
-        if (!json.skins?.[0]?.joints?.length) throw new Error('This GLB has no skin skeleton.');
-        vsplatSkeletonBytes = bytes; vsplatSkeletonName = f.name;
-        for (const it of sceneItems) if (it.type === 'VSPLAT') { it.skeletonBytes = bytes; it.skeletonName = f.name; }
-        const hasFace = (json.nodes || []).some(n => n.name === 'FACIAL_C_Jaw');
-        if (selectedItem) renderInspector();
-        APP.ui.toast(`🦴 Loaded skeleton "${f.name}" (${json.skins[0].joints.length} joints${hasFace ? ' · Face Lip-Sync Ready' : ''})`, 3800);
-      } catch (err) { APP.ui.toast(`Skeleton load failed: ${err.message}`, 4500); }
+      try { await registerSkeletonBytes(await f.arrayBuffer(), f.name); }
+      catch (err) { APP.ui.toast(`Skeleton load failed: ${err.message}`, 4500); }
     };
 
     testSpeechBtn.onclick = async () => {
@@ -2466,6 +2712,10 @@
       el.addEventListener('input', () => { if (out) out.textContent = fmt(el.value); });
       el.addEventListener('change', () => { if (selectedItem?.type === 'VSPLAT' && selectedItem.vsplatSpeech) applyVSplatSpeech(selectedItem, selectedItem.vsplatSpeech.t || 0); });
     }
+    document.getElementById('blinkOn')?.addEventListener('change', () => rebuildVSplatBody(selectedItem));
+    const sBlinkEl = document.getElementById('sBlink'), sBlinkValEl = document.getElementById('sBlinkVal');
+    sBlinkEl?.addEventListener('input', () => { if (sBlinkValEl) sBlinkValEl.textContent = (+sBlinkEl.value).toFixed(2); });
+    sBlinkEl?.addEventListener('change', () => rebuildVSplatBody(selectedItem));
 
     function retargetMixamoClipToGLB(targetRoot, fbxRoot, sourceClip) {
       const sourceByKey = new Map(); fbxRoot.traverse(o => { if (o.isBone) { const k = canonicalBoneKey(o.name); if (!sourceByKey.has(k)) sourceByKey.set(k, o.name); } });
@@ -2541,15 +2791,11 @@
       const isFile = source instanceof File, ext = filename.split('.').pop().toLowerCase();
       const bytes = isFile ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
 
-      // If user picked a skeleton-only GLB via the anim picker, register it as the 441-joint skeleton
       if (ext === 'glb') {
         try {
           const { json } = readGlb(bytes);
           if ((!json.animations || !json.animations.length) && json.skins?.[0]?.joints?.length) {
-            vsplatSkeletonBytes = bytes; vsplatSkeletonName = filename;
-            for (const it of sceneItems) if (it.type === 'VSPLAT') { it.skeletonBytes = bytes; it.skeletonName = filename; }
-            if (selectedItem) renderInspector();
-            APP.ui.toast(`🦴 Loaded 441-joint skeleton "${filename}". Now load a Mixamo .fbx!`, 3800);
+            await registerSkeletonBytes(bytes, filename);
             return { ok: true };
           }
         } catch (_) {}
@@ -2567,9 +2813,11 @@
         targetItem.vsplatBodyAnimName = filename;
         targetItem.vsplatBodyAnimIsFbx = true;
 
-        const glb = retargetFbxToGlb(bytes, skelBytes, { clipName: filename.replace(/\.fbx$/i, '') });
+        const bf = makeBlinkFace(skelBytes);
+        const glb = retargetFbxToGlb(bytes, skelBytes, { clipName: filename.replace(/\.fbx$/i, ''), blinkFace: bf });
         const clip = await new SplatClipLoader().parseAsync(glb);
         if (!clip) throw new Error('SplatClipLoader returned an empty clip.');
+        targetItem.vsplatBlinkNote = formatBlinkNote(bf);
         targetItem.clips.push({ name: filename, clip, rawBytes: bytes, isFbx: true, audio: null });
         targetItem.activeClipIdx = targetItem.clips.length - 1;
         if (targetItem.vsplatSpeech) {
@@ -2577,12 +2825,11 @@
         } else {
           playItemClip(targetItem, targetItem.activeClipIdx);
           APP.ui.setStatus(`Playing ${filename}`, 'ok');
-          APP.ui.toast(`🎞️ Retargeted "${filename}" onto ${targetItem.name} (${Number(clip.duration || 0).toFixed(2)}s)`, 3500);
+          APP.ui.toast(`🎞️ Retargeted "${filename}" (${Number(clip.duration || 0).toFixed(2)}s · ${targetItem.vsplatBlinkNote})`, 3600);
         }
         return { ok: true };
       }
 
-      // GLB / Viggle clip path
       const clip = await new SplatClipLoader().parseAsync(bytes.slice(0));
       if (!clip) throw new Error('SplatClipLoader returned an empty clip.');
       targetItem.vsplatBodyAnimBytes = bytes;
@@ -2675,20 +2922,14 @@
         return { ok: true };
       }
 
-      // Check if a dropped/opened GLB is a skeleton-only file for VSplat
       if (ext === 'glb' && !opts.forceSceneModel) {
         try {
           const bytes = source instanceof File ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
           const { json } = readGlb(bytes);
           if ((!json.meshes || !json.meshes.length) && json.skins?.[0]?.joints?.length) {
-            vsplatSkeletonBytes = bytes; vsplatSkeletonName = filename;
-            for (const it of sceneItems) if (it.type === 'VSPLAT') { it.skeletonBytes = bytes; it.skeletonName = filename; }
-            if (selectedItem) renderInspector();
-            APP.ui.setStatus(`Skeleton: ${filename}`, 'ok');
-            APP.ui.toast(`🦴 Loaded 441-joint skeleton "${filename}"!`, 3500);
+            await registerSkeletonBytes(bytes, filename);
             return { ok: true, isSkeleton: true };
           }
-          // Not a skeleton-only GLB; reuse bytes via Blob URL so we don't fetch twice
           if (!(source instanceof File)) source = new File([bytes], filename, { type: 'model/gltf-binary' });
         } catch (_) {}
       }
@@ -2783,7 +3024,8 @@
         playing: true, timeScale: 1.0, animClock: 0, standaloneAudio: null,
         skeletonBytes: itemType === 'VSPLAT' ? vsplatSkeletonBytes : null,
         skeletonName: itemType === 'VSPLAT' ? vsplatSkeletonName : '',
-        vsplatBodyAnimBytes: null, vsplatBodyAnimName: '', vsplatBodyAnimIsFbx: false, vsplatSpeech: null,
+        rigSource: null, rigSourceFile: '',
+        vsplatBodyAnimBytes: null, vsplatBodyAnimName: '', vsplatBodyAnimIsFbx: false, vsplatSpeech: null, vsplatBlinkNote: '',
         splats, tris, ik: null, entity: null
       };
       sceneItems.push(item);
@@ -2794,7 +3036,11 @@
         clampAndMoveItem(item, finalObj.position, true);
         APP.updateHeadPose();
         finalObj.lookAt(APP.headPos.x, finalObj.position.y, APP.headPos.z);
-        if (itemType !== 'VSPLAT') APP.ik?.attachNonAICharacter?.(item);
+        if (itemType === 'VSPLAT' && vsplatSkeletonBytes) {
+          await buildVSplatRigSource(vsplatSkeletonBytes, item);
+        } else if (itemType !== 'VSPLAT') {
+          APP.ik?.attachNonAICharacter?.(item);
+        }
       } else if (classification === 'object') {
         const spawnDist = Math.max(1.05, Math.min(3.5, modelHorizRadius + 0.75));
         finalObj.position.copy(opts.position || APP.getSpawnPosition(spawnDist, true, modelHorizRadius));
@@ -2880,6 +3126,7 @@
         if (!item || item.type !== 'VSPLAT' || !item.object) return;
         try { item.object.stop?.(); } catch (_) {}
         try { item.object.pause?.(); } catch (_) {}
+        item.object.paused = true;
         disposeVSplatSpeech(item);
       },
       cycleSelectedItem: (dir = 1) => { if (!sceneItems.length) return; const i = Math.max(0, sceneItems.indexOf(selectedItem)); selectItem(sceneItems[(i + dir + sceneItems.length) % sceneItems.length]); },
@@ -3760,7 +4007,6 @@
           APP.emit('xr:end');
           APP.ui.setStatus('Browser 3D Mode', 'ok');
           startDesktopLoop();
-          // Deferred WebGL framebuffer / viewport re-sync after XR compositor teardown
           setTimeout(() => {
             if (!renderer.xr.isPresenting) {
               restoreDesktopRendererAndCamera();
@@ -4336,7 +4582,7 @@
         const scale = getEffectiveTimeScale(item);
 
         if (item.type === 'VSPLAT') {
-          if (typeof item.object.update === 'function') {
+          if (!item.isAICharacter && typeof item.object.update === 'function') {
             if (item.vsplatSpeech) {
               const step = scale !== 0 ? Math.min(rdt, 0.1) * scale : 0;
               item.object.paused = (scale === 0);
@@ -4391,6 +4637,14 @@
 
       for (const hook of APP.frameHooks) { try { hook(dt, now * 0.001); } catch (err) { console.error('[FrameHook Error]', err); } }
       APP.ik?.updateNonAICharacters?.(dt);
+
+      // Post-IK VSplat flush for AI-controlled VSplat characters
+      for (let i = 0; i < sceneItems.length; i++) {
+        const item = sceneItems[i];
+        if (item.type === 'VSPLAT' && item.isAICharacter && item.object.visible) {
+          APP.ik?.flushVSplatItem?.(item, dt);
+        }
+      }
 
       stepPhysics(dt);
       APP.xrUI?.update(dt);
@@ -4464,4 +4718,5 @@
   </script>
 </body>
 </html>
+
 
