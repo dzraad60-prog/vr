@@ -347,7 +347,7 @@
       </div>
       <div class="slider-row">
         <span>Splats</span>
-        <input id="splatResSlider" type="range" min="300000" max="690000" step="10000" value="400000" />
+        \g<1>450000\2 />
         <span id="splatResVal">400K</span>
       </div>
       <div class="slider-row">
@@ -514,24 +514,24 @@
 
     const spark = new SparkRenderer({
       renderer,
-      preUpdate: false,
+      preUpdate: true,
       sortRadial: true,
-      minSortIntervalMs: 36,
-      maxStdDev: Math.sqrt(3.25),
-      maxPixelRadius: 128,
-      minAlpha: 2.5 / 255,
-      clipXY: 1.26,
-      lodSplatCount: 400_000,
+      minSortIntervalMs: 16,
+      maxStdDev: Math.sqrt(3.3),
+      maxPixelRadius: 160,
+      minAlpha: 2.0 / 255,
+      clipXY: 1.45,
+      lodSplatCount: 450_000,
       lodSplatScale: 1.0,
       lodRenderScale: 1.0,
-      coneFov0: 82,
-      coneFov: 118,
-      coneFoveate: 1.0,
-      outsideFoveate: 0.36,
-      behindFoveate: 0.0,
+      coneFov0: 88,
+      coneFov: 128,
+      coneFoveate: 0.88,
+      outsideFoveate: 0.45,
+      behindFoveate: 0.22,
       focalAdjustment: 1.0,
       preBlurAmount: 0.0,
-      blurAmount: 0.20,
+      blurAmount: 0.18,
       pagedExtSplats: true
     });
     scene.add(spark);
@@ -755,12 +755,12 @@
     // =========================================================================
     // 4. HIGH-RES SPLAT SETTINGS (SMOOTH HEAD ROTATION, ZERO DETAIL LOSS)
     // =========================================================================
-    const SPLAT_MIN = 300_000, SPLAT_MAX = 690_000, SPLAT_DEFAULT = 400_000;
+    const SPLAT_MIN = 300_000, SPLAT_MAX = 690_000, SPLAT_DEFAULT = 450_000;
     const VR_PRESETS = {
-      maxfps:     { scale: 0.96, foveation: 0.45, maxSh: 1, minAlpha: 3.5 / 255, lodScale: 1.00 },
-      smooth:     { scale: 1.00, foveation: 0.38, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
-      ultrasharp: { scale: 1.10, foveation: 0.24, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00 },
-      nograin:    { scale: 1.20, foveation: 0.14, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 1.00 }
+      maxfps:     { scale: 0.96, foveation: 0.38, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00 },
+      smooth:     { scale: 1.00, foveation: 0.30, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00 },
+      ultrasharp: { scale: 1.10, foveation: 0.20, maxSh: 2, minAlpha: 1.8 / 255, lodScale: 1.00 },
+      nograin:    { scale: 1.20, foveation: 0.12, maxSh: 3, minAlpha: 1.5 / 255, lodScale: 1.00 }
     };
     const vrPreset = document.getElementById('vrPreset');
     const splatResSlider = document.getElementById('splatResSlider');
@@ -787,47 +787,47 @@
 
     function applyVRSettings(updateShaders = false) {
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
-      spark.preUpdate = false;
+      spark.preUpdate = true;
       spark.sortRadial = true;
-      spark.minSortIntervalMs = 42;
+      spark.minSortIntervalMs = 14;
       spark.lodSplatCount = splatBudget;
       spark.lodSplatScale = 1.0;
       spark.lodRenderScale = p.lodScale;
-      spark.maxStdDev = Math.sqrt(3.2);
-      spark.maxPixelRadius = 96;
+      spark.maxStdDev = Math.sqrt(3.25);
+      spark.maxPixelRadius = 140;
       spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.24;
+      spark.clipXY = 1.45;
       spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
-      spark.blurAmount = 0.20;
-      spark.coneFov0 = 76;
-      spark.coneFov = 112;
-      spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.28;
-      spark.behindFoveate = 0.0;
+      spark.blurAmount = 0.18;
+      spark.coneFov0 = 86;
+      spark.coneFov = 126;
+      spark.coneFoveate = 0.88;
+      spark.outsideFoveate = 0.38;
+      spark.behindFoveate = 0.20;
       if (updateShaders) setSplatsMaxSh(p.maxSh);
       try { renderer.xr.setFoveation(p.foveation); } catch (_) {}
     }
 
     function applyDesktopSettings(updateShaders = false) {
-      spark.preUpdate = false;
+      spark.preUpdate = true;
       spark.sortRadial = true;
-      spark.minSortIntervalMs = 34;
+      spark.minSortIntervalMs = 16;
       spark.lodSplatCount = splatBudget;
       spark.lodSplatScale = 1.0;
       spark.lodRenderScale = 1.0;
       spark.maxStdDev = Math.sqrt(3.3);
-      spark.maxPixelRadius = 128;
-      spark.minAlpha = 2.5 / 255;
-      spark.clipXY = 1.28;
+      spark.maxPixelRadius = 160;
+      spark.minAlpha = 2.0 / 255;
+      spark.clipXY = 1.45;
       spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
-      spark.blurAmount = 0.20;
-      spark.coneFov0 = 84;
-      spark.coneFov = 120;
-      spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.36;
-      spark.behindFoveate = 0.0;
+      spark.blurAmount = 0.18;
+      spark.coneFov0 = 88;
+      spark.coneFov = 128;
+      spark.coneFoveate = 0.88;
+      spark.outsideFoveate = 0.45;
+      spark.behindFoveate = 0.22;
       if (updateShaders) setSplatsMaxSh(null);
     }
 
@@ -838,20 +838,20 @@
         applyVRSettings(allowShaderChange);
         const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
         if (tier === 1) {
-          spark.minSortIntervalMs = 48; spark.maxPixelRadius = 86; spark.outsideFoveate = 0.22;
-          try { renderer.xr.setFoveation(Math.min(0.55, p.foveation + 0.10)); } catch (_) {}
+          spark.minSortIntervalMs = 18; spark.maxPixelRadius = 128; spark.outsideFoveate = 0.32; spark.behindFoveate = 0.18;
+          try { renderer.xr.setFoveation(Math.min(0.45, p.foveation + 0.08)); } catch (_) {}
         } else if (tier === 2) {
-          spark.minSortIntervalMs = 56; spark.maxPixelRadius = 76; spark.maxStdDev = Math.sqrt(3.0); spark.outsideFoveate = 0.18;
-          try { renderer.xr.setFoveation(Math.min(0.65, p.foveation + 0.18)); } catch (_) {}
+          spark.minSortIntervalMs = 22; spark.maxPixelRadius = 116; spark.maxStdDev = Math.sqrt(3.15); spark.outsideFoveate = 0.28; spark.behindFoveate = 0.18;
+          try { renderer.xr.setFoveation(Math.min(0.55, p.foveation + 0.15)); } catch (_) {}
         } else if (tier >= 3) {
-          spark.minSortIntervalMs = 68; spark.maxPixelRadius = 68; spark.maxStdDev = Math.sqrt(2.85); spark.outsideFoveate = 0.14;
-          try { renderer.xr.setFoveation(Math.min(0.75, p.foveation + 0.26)); } catch (_) {}
+          spark.minSortIntervalMs = 28; spark.maxPixelRadius = 112; spark.maxStdDev = Math.sqrt(3.15); spark.outsideFoveate = 0.25; spark.behindFoveate = 0.16;
+          try { renderer.xr.setFoveation(Math.min(0.62, p.foveation + 0.22)); } catch (_) {}
         }
       } else {
         applyDesktopSettings(allowShaderChange);
-        if (tier === 1) { spark.minSortIntervalMs = 42; spark.maxPixelRadius = 110; spark.outsideFoveate = 0.28; }
-        else if (tier === 2) { spark.minSortIntervalMs = 52; spark.maxPixelRadius = 92; spark.maxStdDev = Math.sqrt(3.05); spark.outsideFoveate = 0.22; }
-        else if (tier >= 3) { spark.minSortIntervalMs = 64; spark.maxPixelRadius = 78; spark.maxStdDev = Math.sqrt(2.9); spark.outsideFoveate = 0.16; }
+        if (tier === 1) { spark.minSortIntervalMs = 20; spark.maxPixelRadius = 140; spark.outsideFoveate = 0.38; }
+        else if (tier === 2) { spark.minSortIntervalMs = 24; spark.maxPixelRadius = 124; spark.maxStdDev = Math.sqrt(3.15); spark.outsideFoveate = 0.32; }
+        else if (tier >= 3) { spark.minSortIntervalMs = 30; spark.maxPixelRadius = 112; spark.maxStdDev = Math.sqrt(3.15); spark.outsideFoveate = 0.26; }
       }
     }
 
@@ -3027,6 +3027,7 @@
       const opts = isFile ? { fileBytes: await source.arrayBuffer(), fileName: filename, lod: useLod && !isRad } : { url: source, lod: useLod && !isRad, paged: isRad };
       const splat = new SplatMesh(opts);
       try { await splat.initialized; } catch (err) { splat.dispose(); if (useLod) return await loadSparkSplat(source, filename, false); throw err; }
+      splat.frustumCulled = false;
       const ext = filename.split('.').pop().toLowerCase();
       if (ext === 'ply' || ext === 'splat' || ext === 'ksplat' || ext === 'spz') { splat.rotation.x = Math.PI; splat.updateMatrixWorld(true); }
       splat.userData.origMaxSh = splat.maxSh ?? 3;
@@ -4652,11 +4653,12 @@
     }
 
     const _planePool = [], _planeQuat = new THREE.Quaternion();
-    let _lastPlaneScanMs = -Infinity;
+    let _lastPlaneScanMs = -Infinity, planesVersion = 0, lastSyncedPlanesVersion = -1;
     function updateXRPlanes(frame, refSpace, nowMs = performance.now()) {
       if (!frame?.detectedPlanes || !refSpace) return;
-      if (nowMs - _lastPlaneScanMs < 150) return;
+      if (nowMs - _lastPlaneScanMs < 180) return;
       _lastPlaneScanMs = nowMs;
+      planesVersion++;
       APP.planes.length = 0;
       let pIdx = 0;
       for (const xrPlane of frame.detectedPlanes) {
@@ -4686,6 +4688,8 @@
         if (T) { const w = Math.max(0.1, T.maxX - T.minX), d = Math.max(0.1, T.maxZ - T.minZ), h = Math.max(0.04, T.topY - (T.bottomY ?? T.topY - 0.06)); tableBody = new CANNON.Body({ mass: 0, material: physDefaultMat }); tableBody.addShape(new CANNON.Box(new CANNON.Vec3(w * 0.5, h * 0.5, d * 0.5))); tableBody.position.set((T.minX + T.maxX) * 0.5, T.topY - h * 0.5, (T.minZ + T.maxZ) * 0.5); physicsWorld.addBody(tableBody); }
       }
       if (APP.xrMode !== 'none') {
+        if (lastSyncedPlanesVersion === planesVersion) return;
+        lastSyncedPlanesVersion = planesVersion;
         let hCount = 0;
         for (let i = 0; i < APP.planes.length; i++) {
           const p = APP.planes[i]; if (p.orientation !== 'horizontal' || p.pos.y <= 0.12) continue;
@@ -4779,7 +4783,7 @@
       }
     }
 
-    const VIS_W = 224, VIS_H = 168;
+    const VIS_W = 192, VIS_H = 144;
     const _visRT = new THREE.WebGLRenderTarget(VIS_W, VIS_H, { depthBuffer: true, type: THREE.UnsignedByteType });
     const _visCam = new THREE.PerspectiveCamera(84, VIS_W / VIS_H, 0.04, 80);
     const _visPixels = new Uint8Array(VIS_W * VIS_H * 4), _visCanvas = document.createElement('canvas'); _visCanvas.width = VIS_W; _visCanvas.height = VIS_H;

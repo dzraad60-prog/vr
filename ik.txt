@@ -628,132 +628,566 @@
     }
 
     const STANDARD_JOINT_NAMES = [
-      'pelvis', 'hips', 'Pelvis', 'Hips', 'mixamorigHips',
-      'spine_01', 'spine_02', 'spine_03', 'spine_04', 'spine_05', 'spine', 'spine1', 'spine2',
-      'neck_01', 'neck_02', 'neck', 'head', 'Neck_01', 'Neck', 'Head',
-      'clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l', 'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r',
-      'upperarm_twist_01_l', 'lowerarm_twist_01_l', 'upperarm_twist_01_r', 'lowerarm_twist_01_r',
-      'thumb_01_l', 'thumb_02_l', 'thumb_03_l', 'index_01_l', 'index_02_l', 'index_03_l',
-      'middle_01_l', 'middle_02_l', 'middle_03_l', 'ring_01_l', 'ring_02_l', 'ring_03_l', 'pinky_01_l', 'pinky_02_l', 'pinky_03_l',
-      'thumb_01_r', 'thumb_02_r', 'thumb_03_r', 'index_01_r', 'index_02_r', 'index_03_r',
-      'middle_01_r', 'middle_02_r', 'middle_03_r', 'ring_01_r', 'ring_02_r', 'ring_03_r', 'pinky_01_r', 'pinky_02_r', 'pinky_03_r',
-      'thigh_l', 'calf_l', 'foot_l', 'ball_l', 'thigh_r', 'calf_r', 'foot_r', 'ball_r',
-      'thigh_twist_01_l', 'calf_twist_01_l', 'thigh_twist_01_r', 'calf_twist_01_r',
-      'FACIAL_C_Jaw', 'FACIAL_C_LowerLipRotation', 'FACIAL_C_UpperLipRaise', 'FACIAL_L_LipCorner', 'FACIAL_R_LipCorner'
-    ];
-    const BONE_NAME_HINT_RE = /(pelvis|hip|spine|chest|neck|head|clavicle|shoulder|upperarm|lowerarm|forearm|arm|hand|wrist|thumb|index|middle|ring|pinky|thigh|calf|shin|leg|knee|foot|ankle|toe|ball_[lr]|facial|jaw|lip|eyelid)/i;
-    const dirtyBones = new Set();
-
-    function saveRestPoseForBones(bones) {
-      for (let i = 0; i < bones.length; i++) {
-        const b = bones[i];
-        if (!b) continue;
-        if (!b.userData) b.userData = {};
-        if (!b.userData.restQuat && b.quaternion) b.userData.restQuat = b.quaternion.clone();
-        if (!b.userData.restPos && b.position) b.userData.restPos = b.position.clone();
-      }
-    }
-    function restoreModelRestPose(root) {
-      if (!root) return;
-      root.traverse((o) => {
-        if (o.userData?.restQuat && o.quaternion) { o.quaternion.copy(o.userData.restQuat); dirtyBones.add(o); }
-        if (o.userData?.restPos && o.position) { o.position.copy(o.userData.restPos); dirtyBones.add(o); }
-      });
-      root.updateMatrixWorld(true);
-    }
-
-    function collectAllBonesAndSkeletons(root) {
-      const bones = [], seenBones = new Set(), skeletons = new Set(), boneTextures = new Set(), skinTargets = new Set(), engineBoneLinks = new Map(), visited = new Set();
-      const addNode = (b, forceName = null) => {
-        if (!b || typeof b !== 'object' || seenBones.has(b)) return null;
-        if (b.quaternion && b.position && (b.isObject3D || b.rotation)) { seenBones.add(b); if (forceName && !b.name) b.name = forceName; bones.push(b); return b; }
-        return null;
-      };
-      const linkEngine = (name, rec) => {
-        if (!name || !rec || typeof rec !== 'object') return;
-        for (const k of new Set([String(name).toLowerCase(), canonKey(name)])) {
-          if (!engineBoneLinks.has(k)) engineBoneLinks.set(k, []);
-          const arr = engineBoneLinks.get(k); if (!arr.includes(rec)) arr.push(rec);
-        }
-      };
-      const addCol = (col) => {
-        if (!col) return;
-        if (Array.isArray(col)) col.forEach(b => { const a = addNode(b); if (!a && b && (b.name || b.id)) linkEngine(b.name || b.id, b); else if (a?.name) linkEngine(a.name, a); });
-        else if (col instanceof Set) col.forEach(b => addNode(b));
-        else if (col instanceof Map) col.forEach((b, k) => { addNode(b, String(k)); if (b && typeof b === 'object') linkEngine(String(k), b); });
-        else if (typeof col === 'object') for (const [k, b] of Object.entries(col)) { addNode(b, k); if (b && typeof b === 'object') linkEngine(k, b); }
-      };
-      const inspect = (obj, depth = 0) => {
-        if (!obj || typeof obj !== 'object' || visited.has(obj) || depth > 4) return; visited.add(obj);
-        if (obj.isSkeleton || (Array.isArray(obj.bones) && typeof obj.update === 'function')) { skeletons.add(obj); if (obj.boneTexture) boneTextures.add(obj.boneTexture); }
-        if (obj.isDataTexture || obj.isTexture) { boneTextures.add(obj); return; }
-        if (obj.skin || obj.updateSkinning || obj.updateMatrices || obj.computeWorldMatrices || obj.updateWorldMatrices || obj.applyPose || obj.updatePose || obj.syncPose || obj.updateJoints || obj.upload || obj.computeSkinning) skinTargets.add(obj);
-        [obj.bones, obj._bones, obj.joints, obj._joints, obj.jointMap, obj._jointMap, obj.boneMap, obj._boneMap, obj.byName, obj.nodes, obj._nodes].forEach(addCol);
-        if (obj.rootBone) addNode(obj.rootBone);
-        if (obj.skeleton) inspect(obj.skeleton, depth + 1); if (obj._skeleton) inspect(obj._skeleton, depth + 1);
-        if (obj.armature) inspect(obj.armature, depth + 1); if (obj._armature) inspect(obj._armature, depth + 1);
-        if (obj.boneTexture) boneTextures.add(obj.boneTexture);
-        for (const fn of ['joint', 'getJoint', 'getBone', 'bone']) if (typeof obj[fn] === 'function') for (const jn of STANDARD_JOINT_NAMES) try { const j = obj[fn](jn); if (j) { addNode(j, jn); linkEngine(jn, j); } } catch (_) {}
-        for (const k of ['character', '_character', 'rig', '_rig', 'armature', '_armature', 'pose', '_pose', 'mesh', '_mesh', 'splat', '_splat', 'splatMesh', '_splatMesh', 'skin', '_skin', 'state', '_state']) {
-          if (obj[k] && typeof obj[k] === 'object') inspect(obj[k], depth + 1);
-        }
-      };
-      inspect(root, 0);
-      root.traverse((o) => {
-        if (o.skeleton) inspect(o.skeleton, 1); if (o._skeleton) inspect(o._skeleton, 1);
-        if (o.material?.uniforms) for (const [uN, u] of Object.entries(o.material.uniforms)) if (u?.value && (u.value.isDataTexture || u.value.isTexture) && /bone|skin|pose|joint|mat/i.test(uN)) boneTextures.add(u.value);
-        if (o.isBone || (o.name && BONE_NAME_HINT_RE.test(o.name) && o !== root)) addNode(o);
-        if (o.skin || o.updateSkinning || o.updateMatrices || o.computeWorldMatrices || o.applyPose) skinTargets.add(o);
-      });
-      saveRestPoseForBones(bones);
-      return { bones, skeletons: Array.from(skeletons), boneTextures: Array.from(boneTextures), skinTargets: Array.from(skinTargets), engineBoneLinks };
-    }
-
-    function flushVSplatRig(rootObj, rigMeta, bonesList) {
-      if (!rootObj || !rigMeta || rigMeta.isProxy) return false;
-      const toPush = (bonesList || rigMeta.bones || []).filter(b => dirtyBones.has(b));
-      if (!toPush.length) return false;
-      for (let i = 0; i < toPush.length; i++) {
-        const b = toPush[i];
-        if (b.matrixAutoUpdate === false && typeof b.updateMatrix === 'function') b.updateMatrix();
-        b.matrixWorldNeedsUpdate = true;
-      }
-      rootObj.updateMatrixWorld(true);
-      let wroteDirect = false;
-      if (rigMeta.engineBoneLinks && rigMeta.engineBoneLinks.size) {
-        for (let i = 0; i < toPush.length; i++) {
-          const b = toPush[i], links = rigMeta.engineBoneLinks.get(String(b.name || '').toLowerCase()) || rigMeta.engineBoneLinks.get(canonKey(b.name));
-          if (!links) continue;
-          for (let j = 0; j < links.length; j++) {
-            const rec = links[j]; if (!rec || rec === b) continue;
-            wroteDirect = true;
-            try {
-              if (rec.quaternion?.copy) rec.quaternion.copy(b.quaternion);
-              else if (Array.isArray(rec.quaternion) || ArrayBuffer.isView(rec.quaternion)) { rec.quaternion[0] = b.quaternion.x; rec.quaternion[1] = b.quaternion.y; rec.quaternion[2] = b.quaternion.z; rec.quaternion[3] = b.quaternion.w; }
-              else if (rec.rotation?.set) rec.rotation.set(b.rotation.x, b.rotation.y, b.rotation.z);
-              if (rec.localRotation?.set) rec.localRotation.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
-              rec.position?.copy?.(b.position); rec.matrix?.copy?.(b.matrix); rec.matrixWorld?.copy?.(b.matrixWorld);
-              rec.updateMatrix?.();
-            } catch (_) {}
+          'pelvis', 'hips', 'Pelvis', 'Hips', 'mixamorigHips',
+          'spine_01', 'spine_02', 'spine_03', 'spine_04', 'spine_05', 'spine', 'spine1', 'spine2',
+          'neck_01', 'neck_02', 'neck', 'head', 'Neck_01', 'Neck', 'Head',
+          'clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l', 'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r',
+          'upperarm_twist_01_l', 'lowerarm_twist_01_l', 'upperarm_twist_01_r', 'lowerarm_twist_01_r',
+          'thumb_01_l', 'thumb_02_l', 'thumb_03_l', 'index_01_l', 'index_02_l', 'index_03_l',
+          'middle_01_l', 'middle_02_l', 'middle_03_l', 'ring_01_l', 'ring_02_l', 'ring_03_l', 'pinky_01_l', 'pinky_02_l', 'pinky_03_l',
+          'thumb_01_r', 'thumb_02_r', 'thumb_03_r', 'index_01_r', 'index_02_r', 'index_03_r',
+          'middle_01_r', 'middle_02_r', 'middle_03_r', 'ring_01_r', 'ring_02_r', 'ring_03_r', 'pinky_01_r', 'pinky_02_r', 'pinky_03_r',
+          'thigh_l', 'calf_l', 'foot_l', 'ball_l', 'thigh_r', 'calf_r', 'foot_r', 'ball_r',
+          'thigh_twist_01_l', 'calf_twist_01_l', 'thigh_twist_01_r', 'calf_twist_01_r',
+          'FACIAL_C_Jaw', 'FACIAL_C_LowerLipRotation', 'FACIAL_C_UpperLipRaise', 'FACIAL_L_LipCorner', 'FACIAL_R_LipCorner'
+        ];
+        const BONE_NAME_HINT_RE = /(pelvis|hip|spine|chest|neck|head|clavicle|shoulder|upperarm|lowerarm|forearm|arm|hand|wrist|thumb|index|middle|ring|pinky|thigh|calf|shin|leg|knee|foot|ankle|toe|ball_[lr]|facial|jaw|lip|eyelid)/i;
+        const dirtyBones = new Set();
+    
+        // Debug option: rotate one chosen bone by a fixed angle to inspect which splats move
+        // Usage in console: APP.ik.debugBone('upperarm_l', 45, 'z') / APP.ik.clearDebugBone()
+        const ikDebugState = {
+          active: false,
+          boneName: '',
+          canonTarget: '',
+          angleRad: 0,
+          axis: new THREE.Vector3(0, 0, 1)
+        };
+        const _dbgQ = new THREE.Quaternion();
+    
+        function applyDebugBoneRotationIfMatch(bone, nameHint = '') {
+          if (!ikDebugState.active || !bone) return;
+          const bName = String(bone.name || nameHint || '');
+          const bLow = bName.toLowerCase();
+          const tLow = ikDebugState.boneName.toLowerCase();
+          const mappedMh = VSPLAT_MAP[bName] ? VSPLAT_MAP[bName].toLowerCase() : '';
+          if (bLow === tLow || mappedMh === tLow || (ikDebugState.canonTarget && canonKey(bName) === ikDebugState.canonTarget)) {
+            _dbgQ.setFromAxisAngle(ikDebugState.axis, ikDebugState.angleRad);
+            bone.quaternion.multiply(_dbgQ).normalize();
+            dirtyBones.add(bone);
           }
         }
-      }
-      const arm = rootObj.character?.armature || rootObj.armature;
-      if (arm) {
-        if (typeof arm.setJointRotation === 'function' || typeof arm.setLocalRotation === 'function') {
-          wroteDirect = true;
-          for (let i = 0; i < toPush.length; i++) { const b = toPush[i]; try { arm.setJointRotation?.(b.name, b.quaternion); } catch (_) {} try { arm.setLocalRotation?.(b.name, b.quaternion); } catch (_) {} }
+    
+        function markAllRobotBonesDirty() {
+          const b = robot.bones || {};
+          const keys = Object.keys(b);
+          for (let i = 0; i < keys.length; i++) {
+            const bn = b[keys[i]];
+            if (bn && bn.quaternion) {
+              applyDebugBoneRotationIfMatch(bn, keys[i]);
+              dirtyBones.add(bn);
+              bn.matrixWorldNeedsUpdate = true;
+            }
+          }
+          if (robot.twistBones) {
+            for (const tw of Object.values(robot.twistBones)) {
+              if (tw && tw.quaternion) {
+                applyDebugBoneRotationIfMatch(tw, tw.name);
+                dirtyBones.add(tw);
+                tw.matrixWorldNeedsUpdate = true;
+              }
+            }
+          }
+          for (const side of ['left', 'right']) {
+            const fMap = robot.fingerBones?.[side];
+            if (!fMap) continue;
+            for (const fName of FINGER_NAMES) {
+              const list = fMap[fName];
+              if (!list) continue;
+              for (let j = 0; j < list.length; j++) {
+                const fb = list[j]?.bone;
+                if (fb) { dirtyBones.add(fb); fb.matrixWorldNeedsUpdate = true; }
+              }
+            }
+          }
+          if (robot._rigBonesList) {
+            for (let i = 0; i < robot._rigBonesList.length; i++) {
+              const bn = robot._rigBonesList[i];
+              if (bn) { dirtyBones.add(bn); bn.matrixWorldNeedsUpdate = true; }
+            }
+          }
+          if (robot._rigRoot) robot._rigRoot.updateMatrixWorld(true);
         }
-        ['update', 'updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices'].forEach(fn => { if (typeof arm[fn] === 'function') try { arm[fn](); } catch (_) {} });
-      }
-      for (const sk of (rigMeta.skeletons || [])) try { sk.update(); if (sk.boneTexture) sk.boneTexture.needsUpdate = true; wroteDirect = true; } catch (_) {}
-      for (const tex of (rigMeta.boneTextures || [])) try { tex.needsUpdate = true; wroteDirect = true; } catch (_) {}
-      for (const tgt of (rigMeta.skinTargets || [])) for (const fn of ['updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices', 'updateBoneMatrices', 'skin', 'computeSkinning', 'updateSkinning', 'updateSkin', 'applyPose', 'updatePose', 'syncPose', 'uploadBones', 'upload', 'updateJoints']) {
-        if (typeof tgt[fn] === 'function') try { tgt[fn](); wroteDirect = true; } catch (_) {}
-      }
-      for (let i = 0; i < toPush.length; i++) dirtyBones.delete(toPush[i]);
-      return wroteDirect;
-    }
+    
+        function saveRestPoseForBones(bones) {
+          for (let i = 0; i < bones.length; i++) {
+            const b = bones[i];
+            if (!b) continue;
+            if (!b.userData) b.userData = {};
+            if (!b.userData.restQuat && b.quaternion) b.userData.restQuat = b.quaternion.clone();
+            if (!b.userData.restPos && b.position) b.userData.restPos = b.position.clone();
+            if (!b.userData.restScale && b.scale) b.userData.restScale = b.scale.clone();
+          }
+        }
+        function restoreModelRestPose(root) {
+          if (!root) return;
+          root.traverse((o) => {
+            if (o.userData?.restQuat && o.quaternion) { o.quaternion.copy(o.userData.restQuat); dirtyBones.add(o); }
+            if (o.userData?.restPos && o.position) { o.position.copy(o.userData.restPos); dirtyBones.add(o); }
+          });
+          root.updateMatrixWorld(true);
+        }
+    
+        const _vsMat4Tmp = new THREE.Matrix4(), _vsInvMesh = new THREE.Matrix4(), _vsLocalMat = new THREE.Matrix4();
+        const _vsPosTmp = new THREE.Vector3(), _vsQuatTmp = new THREE.Quaternion(), _vsScaleTmp = new THREE.Vector3(1, 1, 1);
+        const _vsDeltaQ = new THREE.Quaternion(), _vsRestInvQ = new THREE.Quaternion();
+    
+        function mat4FromJointRecord(rec, outMat) {
+          if (!rec) return outMat.identity();
+          if (rec.isMatrix4) return outMat.copy(rec);
+          if (Array.isArray(rec) || ArrayBuffer.isView(rec)) {
+            if (rec.length >= 16) return outMat.fromArray(rec);
+          }
+          const m = rec.restMatrix || rec.bindMatrix || rec.localMatrix || rec.matrix;
+          if (m?.isMatrix4) return outMat.copy(m);
+          if (Array.isArray(m) || ArrayBuffer.isView(m)) return outMat.fromArray(m);
+          const p = rec.restPosition || rec.restTranslation || rec.translation || rec.position || [0, 0, 0];
+          const q = rec.restRotation || rec.restQuaternion || rec.rotation || rec.quaternion || [0, 0, 0, 1];
+          const s = rec.restScale || rec.scale || [1, 1, 1];
+          _vsPosTmp.set(p.x ?? p[0] ?? 0, p.y ?? p[1] ?? 0, p.z ?? p[2] ?? 0);
+          _vsQuatTmp.set(q.x ?? q[0] ?? 0, q.y ?? q[1] ?? 0, q.z ?? q[2] ?? 0, q.w ?? q[3] ?? 1).normalize();
+          _vsScaleTmp.set(s.x ?? s[0] ?? 1, s.y ?? s[1] ?? 1, s.z ?? s[2] ?? 1);
+          return outMat.compose(_vsPosTmp, _vsQuatTmp, _vsScaleTmp);
+        }
+    
+        function collectAllBonesAndSkeletons(root) {
+          const bones = [], seenBones = new Set(), skeletons = new Set(), boneTextures = new Set();
+          const skinTargets = new Set(), skinUniforms = [], seenUniformMat = new Set(), engineBoneLinks = new Map(), visited = new Set();
+          let vsplatJoints = null, vsplatRestArray = null, vsplatInvBindArray = null, vsplatMeshNode = null;
+    
+          const addNode = (b, forceName = null) => {
+            if (!b || typeof b !== 'object' || seenBones.has(b)) return null;
+            if (b.quaternion && b.position && (b.isObject3D || b.rotation)) {
+              seenBones.add(b);
+              if (forceName && !b.name) b.name = forceName;
+              bones.push(b);
+              return b;
+            }
+            return null;
+          };
+          const linkEngine = (name, rec) => {
+            if (!name || !rec || typeof rec !== 'object') return;
+            for (const k of new Set([String(name).toLowerCase(), canonKey(name)])) {
+              if (!engineBoneLinks.has(k)) engineBoneLinks.set(k, []);
+              const arr = engineBoneLinks.get(k);
+              if (!arr.includes(rec)) arr.push(rec);
+            }
+          };
+          const addCol = (col) => {
+            if (!col) return;
+            if (Array.isArray(col)) {
+              if (!vsplatJoints && col.length >= 60) vsplatJoints = col;
+              col.forEach((b, idx) => {
+                const a = addNode(b);
+                const nm = b?.name || b?.jointName || (typeof b === 'string' ? b : null);
+                if (!a && b && typeof b === 'object' && nm) linkEngine(nm, b);
+                else if (a?.name) linkEngine(a.name, a);
+                if (b && typeof b === 'object' && !b._vsIndex) b._vsIndex = idx;
+              });
+            } else if (col instanceof Set) col.forEach(b => addNode(b));
+            else if (col instanceof Map) col.forEach((b, k) => { addNode(b, String(k)); if (b && typeof b === 'object') linkEngine(String(k), b); });
+            else if (typeof col === 'object') for (const [k, b] of Object.entries(col)) { addNode(b, k); if (b && typeof b === 'object') linkEngine(k, b); }
+          };
+          const checkTex = (tex) => { if (tex && (tex.isDataTexture || tex.isTexture)) boneTextures.add(tex); };
+          const checkMatUniforms = (mat) => {
+            if (!mat?.uniforms) return;
+            for (const [uN, u] of Object.entries(mat.uniforms)) {
+              if (!u) continue;
+              if (/bone|skin|pose|joint|mat/i.test(uN)) {
+                if (u.value && (u.value.isDataTexture || u.value.isTexture)) checkTex(u.value);
+                else if (u.value && (Array.isArray(u.value) || ArrayBuffer.isView(u.value)) && u.value.length >= 64) {
+                  if (!seenUniformMat.has(mat)) { seenUniformMat.add(mat); skinUniforms.push({ mat, name: uN, uniform: u }); }
+                }
+              }
+            }
+          };
+    
+          const inspect = (obj, depth = 0) => {
+            if (!obj || typeof obj !== 'object' || visited.has(obj) || depth > 8) return;
+            visited.add(obj);
+            if (obj.isSkinnedMesh || (obj.isMesh && (obj.skeleton || obj.material?.uniforms))) {
+              if (!vsplatMeshNode) vsplatMeshNode = obj;
+            }
+            if (obj.isSkeleton || (Array.isArray(obj.bones) && typeof obj.update === 'function')) {
+              skeletons.add(obj);
+              checkTex(obj.boneTexture);
+              if (!vsplatJoints && obj.bones?.length) vsplatJoints = obj.bones;
+              if (!vsplatInvBindArray && obj.boneInverses?.length) vsplatInvBindArray = obj.boneInverses;
+            }
+            if (obj.isDataTexture || obj.isTexture) { checkTex(obj); return; }
+            if (obj.material) {
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              mats.forEach(checkMatUniforms);
+            }
+            if (!vsplatRestArray) {
+              for (const rk of ['restPose', 'restPoses', 'bindPose', 'bindPoses', 'restMatrices', 'bindMatrices', 'restTransforms']) {
+                if (obj[rk] && (Array.isArray(obj[rk]) || ArrayBuffer.isView(obj[rk])) && obj[rk].length > 0) {
+                  vsplatRestArray = obj[rk]; break;
+                }
+              }
+            }
+            if (!vsplatInvBindArray) {
+              for (const ik of ['inverseBindMatrices', 'invBindMatrices', 'boneInverses']) {
+                if (obj[ik] && (Array.isArray(obj[ik]) || ArrayBuffer.isView(obj[ik])) && obj[ik].length > 0) {
+                  vsplatInvBindArray = obj[ik]; break;
+                }
+              }
+            }
+            if (obj.skin || obj.updateSkinning || obj.updateMatrices || obj.computeWorldMatrices || obj.updateWorldMatrices || obj.applyPose || obj.updatePose || obj.syncPose || obj.updateJoints || obj.upload || obj.computeSkinning) skinTargets.add(obj);
+            [obj.joints, obj._joints, obj.bones, obj._bones, obj.jointMap, obj._jointMap, obj.boneMap, obj._boneMap, obj.byName, obj.nodes, obj._nodes].forEach(addCol);
+            if (obj.rootBone) addNode(obj.rootBone);
+            checkTex(obj.boneTexture); checkTex(obj._boneTexture); checkTex(obj.skinTexture);
+            for (const fn of ['joint', 'getJoint', 'getBone', 'bone']) {
+              if (typeof obj[fn] === 'function') {
+                for (const jn of STANDARD_JOINT_NAMES) try { const j = obj[fn](jn); if (j) { addNode(j, jn); linkEngine(jn, j); } } catch (_) {}
+              }
+            }
+            for (const k of ['character', '_character', 'rig', '_rig', 'armature', '_armature', 'skeleton', '_skeleton', 'pose', '_pose', 'mesh', '_mesh', 'splat', '_splat', 'splatMesh', '_splatMesh', 'skin', '_skin', 'state', '_state', 'rendererData']) {
+              if (obj[k] && typeof obj[k] === 'object') inspect(obj[k], depth + 1);
+            }
+          };
+    
+          inspect(root, 0);
+          root.traverse((o) => {
+            inspect(o, 1);
+            if (o.isBone || (o.name && BONE_NAME_HINT_RE.test(o.name) && o !== root)) addNode(o);
+          });
+    
+          saveRestPoseForBones(bones);
+    
+          // Build VSplat's own bind & inverse-bind matrices from its own joints / rest-pose array
+          const jointCount = vsplatJoints ? vsplatJoints.length : bones.length;
+          const vsplatBindWorld = [], vsplatInvBind = [], vsplatRestLocal = [];
+          if (jointCount > 0) {
+            const list = vsplatJoints || bones;
+            const idxByObj = new Map(list.map((j, idx) => [j, idx]));
+            const parentIdx = new Int32Array(jointCount).fill(-1);
+            for (let i = 0; i < jointCount; i++) {
+              const j = list[i];
+              if (typeof j?.parent === 'number') parentIdx[i] = j.parent;
+              else if (typeof j?.parentIndex === 'number') parentIdx[i] = j.parentIndex;
+              else if (j?.parent && idxByObj.has(j.parent)) parentIdx[i] = idxByObj.get(j.parent);
+            }
+            const computed = new Uint8Array(jointCount);
+            const computeBindWorld = (i) => {
+              if (computed[i]) return vsplatBindWorld[i];
+              computed[i] = 1;
+              const j = list[i];
+              const localM = new THREE.Matrix4();
+              if (vsplatRestArray) {
+                if (ArrayBuffer.isView(vsplatRestArray) && vsplatRestArray.length >= jointCount * 16) {
+                  localM.fromArray(vsplatRestArray, i * 16);
+                } else if (Array.isArray(vsplatRestArray) && vsplatRestArray[i]) {
+                  mat4FromJointRecord(vsplatRestArray[i], localM);
+                } else {
+                  mat4FromJointRecord(j, localM);
+                }
+              } else {
+                mat4FromJointRecord(j, localM);
+              }
+              vsplatRestLocal[i] = localM;
+              const p = parentIdx[i];
+              const worldM = (p >= 0 && p !== i) ? computeBindWorld(p).clone().multiply(localM) : localM.clone();
+              vsplatBindWorld[i] = worldM;
+              return worldM;
+            };
+            for (let i = 0; i < jointCount; i++) {
+              computeBindWorld(i);
+              const invB = new THREE.Matrix4();
+              if (vsplatInvBindArray) {
+                if (ArrayBuffer.isView(vsplatInvBindArray) && vsplatInvBindArray.length >= jointCount * 16) {
+                  invB.fromArray(vsplatInvBindArray, i * 16);
+                } else if (Array.isArray(vsplatInvBindArray) && vsplatInvBindArray[i]?.isMatrix4) {
+                  invB.copy(vsplatInvBindArray[i]);
+                } else {
+                  invB.copy(vsplatBindWorld[i]).invert();
+                }
+              } else {
+                invB.copy(vsplatBindWorld[i]).invert();
+              }
+              vsplatInvBind[i] = invB;
+            }
+          }
+    
+          const boneMatrixBuf = jointCount > 0 ? new Float32Array(jointCount * 16) : null;
+          return {
+            bones,
+            vsplatJoints: vsplatJoints || bones,
+            vsplatRestArray,
+            vsplatInvBind,
+            vsplatBindWorld,
+            vsplatRestLocal,
+            boneMatrixBuf,
+            vsplatMeshNode,
+            skeletons: Array.from(skeletons),
+            boneTextures: Array.from(boneTextures),
+            skinTargets: Array.from(skinTargets),
+            skinUniforms,
+            engineBoneLinks,
+            jointLinks: null,
+            hasWritableSkinTarget: !!(boneTextures.size || skinUniforms.length || skeletons.size || engineBoneLinks.size || root.character?.armature?.setJointRotation)
+          };
+        }
+    
+        function buildVSplatJointLinks(vsplatMeta, rigRoot, glbBonesMap) {
+          if (!vsplatMeta) return [];
+          const joints = vsplatMeta.vsplatJoints || vsplatMeta.bones || [];
+          const rigByName = rigRoot?.userData?.skelMeta?.boneByName || new Map();
+          const reverseMap = {};
+          for (const [mx, mh] of Object.entries(VSPLAT_MAP)) reverseMap[mh] = mx;
+    
+          const links = [];
+          const matchedGlbSet = new Set();
+          const unmappedVsplat = [];
+    
+          for (let i = 0; i < joints.length; i++) {
+            const vj = joints[i];
+            const rawName = (typeof vj === 'string') ? vj : (vj?.name || vj?.jointName || `joint_${i}`);
+            const ck = canonKey(rawName);
+            const mxName = reverseMap[rawName];
+            const ikBone = rigByName.get(rawName)
+              || (mxName ? (rigByName.get(mxName) || glbBonesMap?.[canonKey(mxName)]) : null)
+              || glbBonesMap?.[ck]
+              || glbBonesMap?.[rawName.toLowerCase()]
+              || null;
+    
+            if (ikBone) matchedGlbSet.add(ikBone);
+            else if (BONE_NAME_HINT_RE.test(rawName) && !/ik_|root|vb_/i.test(rawName)) unmappedVsplat.push(rawName);
+    
+            links.push({ index: i, name: rawName, canon: ck, vsJoint: vj, ikBone });
+          }
+    
+          // Check VSPLAT_MAP completeness against GLB bones & VSplat joints
+          const linkNames = new Set(links.map(l => l.name));
+          const missingFromVSplat = [];
+          for (const [sName, tName] of Object.entries(VSPLAT_MAP)) {
+            const hasGlb = !!(rigByName.get(tName) || glbBonesMap?.[canonKey(sName)] || glbBonesMap?.[canonKey(tName)]);
+            const hasVs = linkNames.has(tName) || links.some(l => l.canon === canonKey(sName));
+            if (!hasGlb || (joints.length > 0 && !hasVs)) {
+              missingFromVSplat.push(`${sName} -> ${tName} (glb:${hasGlb}, vsplat:${hasVs})`);
+            }
+          }
+          if (missingFromVSplat.length) {
+            console.warn(`[VSPLAT_MAP] Unmapped joints (${missingFromVSplat.length}):`, missingFromVSplat);
+          }
+          if (unmappedVsplat.length) {
+            console.warn(`[VSPLAT Rig] ${unmappedVsplat.length} VSplat body joints have no GLB IK bone link:`, unmappedVsplat);
+          }
+    
+          vsplatMeta.jointLinks = links;
+          vsplatMeta.mappingReport = {
+            totalVSplatJoints: joints.length,
+            linkedCount: links.filter(l => !!l.ikBone).length,
+            missingFromVSplat,
+            unmappedVsplat
+          };
+          return links;
+        }
+    
+        function uploadVSplatBoneMatrices(rootObj, rigMeta) {
+          const buf = rigMeta?.boneMatrixBuf;
+          if (!buf) return false;
+          let uploaded = false;
+    
+          for (const sk of (rigMeta.skeletons || [])) {
+            try {
+              if (sk.boneMatrices && sk.boneMatrices.length === buf.length) sk.boneMatrices.set(buf);
+              if (sk.boneTexture) {
+                if (sk.boneTexture.image?.data && sk.boneTexture.image.data.length >= buf.length) {
+                  sk.boneTexture.image.data.set(buf);
+                }
+                sk.boneTexture.needsUpdate = true;
+                uploaded = true;
+              }
+            } catch (_) {}
+          }
+    
+          for (const tex of (rigMeta.boneTextures || [])) {
+            try {
+              if (tex.image?.data && tex.image.data.length >= buf.length) {
+                tex.image.data.set(buf);
+              }
+              tex.needsUpdate = true;
+              uploaded = true;
+            } catch (_) {}
+          }
+    
+          for (const su of (rigMeta.skinUniforms || [])) {
+            try {
+              const val = su.uniform?.value;
+              if (ArrayBuffer.isView(val) && val.length >= buf.length) {
+                val.set(buf);
+              } else if (Array.isArray(val)) {
+                const count = Math.min(val.length, buf.length >> 4);
+                for (let i = 0; i < count; i++) {
+                  if (val[i]?.fromArray) val[i].fromArray(buf, i * 16);
+                }
+              }
+              su.mat.uniformsNeedUpdate = true;
+              uploaded = true;
+            } catch (_) {}
+          }
+    
+          for (const tgt of (rigMeta.skinTargets || [])) {
+            for (const fn of ['uploadBones', 'uploadBoneMatrices', 'upload', 'updateBoneMatrices', 'updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices', 'applyPose', 'updatePose', 'syncPose', 'updateSkinning', 'updateSkin']) {
+              if (typeof tgt[fn] === 'function') {
+                try { tgt[fn](buf); uploaded = true; } catch (_) {}
+              }
+            }
+          }
+          return uploaded;
+        }
+    
+        function flushVSplatRig(rootObj, rigMeta, bonesList) {
+          if (!rootObj || !rigMeta || rigMeta.isProxy) return false;
+          markAllRobotBonesDirty();
+    
+          const links = rigMeta.jointLinks;
+          const buf = rigMeta.boneMatrixBuf;
+          let wroteDirect = false;
+    
+          // 1. Direct joint-by-joint copy & worldMatrix * VSplat inverseBindMatrix calculation
+          if (links && links.length > 0 && buf) {
+            const meshNode = rigMeta.vsplatMeshNode || rootObj;
+            meshNode.updateMatrixWorld(true);
+            _vsInvMesh.copy(meshNode.matrixWorld).invert();
+    
+            const joints = rigMeta.vsplatJoints || [];
+            const idxByObj = new Map(joints.map((j, idx) => [j, idx]));
+            const worldArr = rigMeta._tmpWorldMats || (rigMeta._tmpWorldMats = Array.from({ length: links.length }, () => new THREE.Matrix4()));
+    
+            for (let i = 0; i < links.length; i++) {
+              const lnk = links[i];
+              const vj = lnk.vsJoint;
+              const ikB = lnk.ikBone;
+    
+              if (vj && typeof vj === 'object' && vj.isObject3D) {
+                if (ikB && ikB !== vj) {
+                  // Transfer local pose delta from IK bone to VSplat bone
+                  if (ikB.userData?.restQuat && vj.userData?.restQuat) {
+                    _vsRestInvQ.copy(ikB.userData.restQuat).invert();
+                    _vsDeltaQ.copy(_vsRestInvQ).multiply(ikB.quaternion).normalize();
+                    vj.quaternion.copy(vj.userData.restQuat).multiply(_vsDeltaQ).normalize();
+                  } else {
+                    vj.quaternion.copy(ikB.quaternion);
+                  }
+                  if ((lnk.canon === 'hips' || /^FACIAL_/i.test(lnk.name)) && ikB.userData?.restPos && vj.userData?.restPos) {
+                    _vsPosTmp.subVectors(ikB.position, ikB.userData.restPos);
+                    vj.position.copy(vj.userData.restPos).add(_vsPosTmp);
+                  }
+                }
+                applyDebugBoneRotationIfMatch(vj, lnk.name);
+                vj.matrixWorldNeedsUpdate = true;
+                if (vj.matrixAutoUpdate === false && typeof vj.updateMatrix === 'function') vj.updateMatrix();
+              } else if (vj && typeof vj === 'object' && ikB) {
+                if (vj.quaternion?.copy) vj.quaternion.copy(ikB.quaternion);
+                else if (Array.isArray(vj.quaternion) || ArrayBuffer.isView(vj.quaternion)) {
+                  vj.quaternion[0] = ikB.quaternion.x; vj.quaternion[1] = ikB.quaternion.y;
+                  vj.quaternion[2] = ikB.quaternion.z; vj.quaternion[3] = ikB.quaternion.w;
+                }
+                if (vj.rotation?.set) vj.rotation.set(ikB.rotation.x, ikB.rotation.y, ikB.rotation.z);
+              }
+            }
+    
+            rootObj.updateMatrixWorld(true);
+    
+            for (let i = 0; i < links.length; i++) {
+              const lnk = links[i];
+              const vj = lnk.vsJoint;
+              const ikB = lnk.ikBone;
+              const invBind = rigMeta.vsplatInvBind?.[i];
+    
+              if (vj?.isObject3D && vj.matrixWorld) {
+                worldArr[i].copy(_vsInvMesh).multiply(vj.matrixWorld);
+              } else {
+                // Compute local matrix from VSplat rest pose + IK delta, then parent * local
+                if (rigMeta.vsplatRestLocal?.[i]) _vsLocalMat.copy(rigMeta.vsplatRestLocal[i]);
+                else mat4FromJointRecord(vj, _vsLocalMat);
+    
+                if (ikB) {
+                  _vsLocalMat.decompose(_vsPosTmp, _vsQuatTmp, _vsScaleTmp);
+                  if (ikB.userData?.restQuat) {
+                    _vsRestInvQ.copy(ikB.userData.restQuat).invert();
+                    _vsDeltaQ.copy(_vsRestInvQ).multiply(ikB.quaternion).normalize();
+                    _vsQuatTmp.multiply(_vsDeltaQ).normalize();
+                  } else {
+                    _vsQuatTmp.copy(ikB.quaternion);
+                  }
+                  if (ikDebugState.active) {
+                    const bLow = lnk.name.toLowerCase();
+                    if (bLow === ikDebugState.boneName.toLowerCase() || (ikDebugState.canonTarget && lnk.canon === ikDebugState.canonTarget)) {
+                      _dbgQ.setFromAxisAngle(ikDebugState.axis, ikDebugState.angleRad);
+                      _vsQuatTmp.multiply(_dbgQ).normalize();
+                    }
+                  }
+                  _vsLocalMat.compose(_vsPosTmp, _vsQuatTmp, _vsScaleTmp);
+                }
+    
+                let pIdx = -1;
+                if (typeof vj?.parent === 'number') pIdx = vj.parent;
+                else if (typeof vj?.parentIndex === 'number') pIdx = vj.parentIndex;
+                else if (vj?.parent && idxByObj.has(vj.parent)) pIdx = idxByObj.get(vj.parent);
+    
+                if (pIdx >= 0 && pIdx < i) worldArr[i].copy(worldArr[pIdx]).multiply(_vsLocalMat);
+                else worldArr[i].copy(_vsLocalMat);
+              }
+    
+              if (invBind) _vsMat4Tmp.copy(worldArr[i]).multiply(invBind);
+              else _vsMat4Tmp.copy(worldArr[i]);
+              _vsMat4Tmp.toArray(buf, i * 16);
+            }
+            wroteDirect = uploadVSplatBoneMatrices(rootObj, rigMeta);
+          }
+    
+          // 2. Also push via engineBoneLinks / armature API if present (covering EVERY dirty bone without skipping)
+          const toPush = (bonesList || rigMeta.bones || []).filter(b => dirtyBones.has(b));
+          if (toPush.length && rigMeta.engineBoneLinks?.size) {
+            for (let i = 0; i < toPush.length; i++) {
+              const b = toPush[i];
+              const mhName = VSPLAT_MAP[b.name];
+              const linksArr = rigMeta.engineBoneLinks.get(String(b.name || '').toLowerCase())
+                || (mhName ? rigMeta.engineBoneLinks.get(mhName.toLowerCase()) : null)
+                || rigMeta.engineBoneLinks.get(canonKey(b.name));
+              if (!linksArr) continue;
+              wroteDirect = true;
+              for (let j = 0; j < linksArr.length; j++) {
+                const rec = linksArr[j];
+                if (!rec || rec === b) continue;
+                try {
+                  if (rec.quaternion?.copy) rec.quaternion.copy(b.quaternion);
+                  else if (Array.isArray(rec.quaternion) || ArrayBuffer.isView(rec.quaternion)) {
+                    rec.quaternion[0] = b.quaternion.x; rec.quaternion[1] = b.quaternion.y;
+                    rec.quaternion[2] = b.quaternion.z; rec.quaternion[3] = b.quaternion.w;
+                  } else if (rec.rotation?.set) rec.rotation.set(b.rotation.x, b.rotation.y, b.rotation.z);
+                  if (rec.localRotation?.set) rec.localRotation.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+                  rec.position?.copy?.(b.position);
+                  rec.matrix?.copy?.(b.matrix);
+                  rec.matrixWorld?.copy?.(b.matrixWorld);
+                  rec.updateMatrix?.();
+                } catch (_) {}
+              }
+            }
+          }
+    
+          const arm = rootObj.character?.armature || rootObj.armature;
+          if (arm) {
+            if (typeof arm.setJointRotation === 'function' || typeof arm.setLocalRotation === 'function') {
+              wroteDirect = true;
+              for (let i = 0; i < toPush.length; i++) {
+                const b = toPush[i];
+                const jName = VSPLAT_MAP[b.name] || b.name;
+                try { arm.setJointRotation?.(jName, b.quaternion); } catch (_) {}
+                try { arm.setLocalRotation?.(jName, b.quaternion); } catch (_) {}
+              }
+            }
+            ['update', 'updateMatrices', 'computeWorldMatrices', 'updateWorldMatrices'].forEach(fn => {
+              if (typeof arm[fn] === 'function') try { arm[fn](); } catch (_) {}
+            });
+          }
+    
+          for (let i = 0; i < toPush.length; i++) dirtyBones.delete(toPush[i]);
+          return wroteDirect;
+        }
 
     const _vspQ1 = new THREE.Quaternion(), _vspQ2 = new THREE.Quaternion(), _vspQRest = new THREE.Quaternion();
     const _vspQInnerInv = new THREE.Quaternion(), _vspQParentInInner = new THREE.Quaternion(), _vspV1 = new THREE.Vector3();
@@ -1366,6 +1800,10 @@
       robot._rigBonesList = rigMeta ? rigMeta.bones : null;
       robot._vsplatMeta = bodyMeta;
 
+      if (item?.type === 'VSPLAT' && bodyMeta) {
+        buildVSplatJointLinks(bodyMeta, rigRoot || model, robot.bones);
+      }
+
       if (rigRoot && item) {
         const skelBytes = APP.getVSplatSkeletonBytes?.(item);
         if (skelBytes && rigRoot.userData?.skelMeta?.boneByName && robot._faceRig) {
@@ -1694,65 +2132,86 @@
       }
     }
 
-    const _fbxClampAxis = new THREE.Vector3(0, 1, 0), _fbxQuatSafe = new THREE.Quaternion(), _fbxBotYawQ = new THREE.Quaternion(), _fbxParentInvQ = new THREE.Quaternion(), _fbxWorldQ = new THREE.Quaternion();
-    function blendFbxBoneKey(boneKey, dArr, alpha, maxSwingRad = 1.25, maxTwistRad = 0.72, space = 'local') {
-      const bn = robot.bones[boneKey], rq = bn?.userData?.restQuat;
-      if (!bn || !dArr || !rq || alpha <= 0.02) return;
-      _qDeltaTmp.set(dArr[0], dArr[1], dArr[2], dArr[3]).normalize();
-      if (math?.clampSwingTwist) math.clampSwingTwist(_qDeltaTmp, _fbxClampAxis, maxSwingRad, maxTwistRad, _fbxQuatSafe);
-      else _fbxQuatSafe.copy(_qDeltaTmp);
-
-      if (space === 'anatomical' && bn.userData?.restWorldInBotQuat && bn.parent) {
-        // Exact anatomical-space conversion: independent of target skeleton's local bone rest axes!
-        _fbxBotYawQ.setFromAxisAngle(_up, robot.bodyYaw);
-        _fbxWorldQ.copy(_fbxBotYawQ).multiply(_fbxQuatSafe).multiply(bn.userData.restWorldInBotQuat).normalize();
-        bn.parent.updateMatrixWorld(true);
-        bn.parent.getWorldQuaternion(_fbxParentInvQ).invert();
-        _q1.copy(_fbxParentInvQ).multiply(_fbxWorldQ).normalize();
-      } else {
-        _q1.copy(rq).multiply(_fbxQuatSafe).normalize();
-      }
-
-      if (math?.safeQuatSlerp) math.safeQuatSlerp(bn.quaternion, _q1, alpha, _q2);
-      else { _q2.copy(bn.quaternion); if (_q2.dot(_q1) < 0) _q2.set(-_q2.x, -_q2.y, -_q2.z, -_q2.w); _q2.slerp(_q1, alpha).normalize(); }
-      bn.quaternion.copy(_q2);
-      bn.updateMatrixWorld(true);
-      dirtyBones.add(bn);
-    }
-
-    function applyHybridFbxBoneDeltas(boneDeltas, weights, flags = {}) {
-      if (!boneDeltas || !robot.ready) return;
-      const sp = flags.space || boneDeltas._space || 'local';
-      const wSpine = THREE.MathUtils.clamp(weights?.spine ?? 0.5, 0, 0.78);
-      if (wSpine > 0.04) {
-        blendFbxBoneKey('spine', boneDeltas.spine, wSpine * 0.72, 0.85, 0.50, sp);
-        blendFbxBoneKey('spine1', boneDeltas.spine1, wSpine * 0.82, 0.85, 0.50, sp);
-        blendFbxBoneKey('spine2', boneDeltas.spine2, wSpine * 0.88, 0.85, 0.55, sp);
-        blendFbxBoneKey('neck', boneDeltas.neck, wSpine * (flags.lookPriority ? 0.30 : 0.70), 0.65, 0.60, sp);
-        if (!flags.lookPriority) blendFbxBoneKey('head', boneDeltas.head, wSpine * 0.50, 0.60, 0.65, sp);
-      }
-      const wL = THREE.MathUtils.clamp(weights?.leftArm ?? 0, 0, 0.85);
-      if (wL > 0.05 && flags.lFree) {
-        blendFbxBoneKey('leftshoulder', boneDeltas.leftshoulder, wL * 0.65, 0.50, 0.35, sp);
-        blendFbxBoneKey('leftarm', boneDeltas.leftarm, wL * 0.65, 1.75, 0.90, sp);
-        blendFbxBoneKey('leftforearm', boneDeltas.leftforearm, wL * 0.72, 2.15, 0.85, sp);
-        blendFbxBoneKey('lefthand', boneDeltas.lefthand, wL * 0.70, 0.95, 0.55, sp);
-      }
-      const wR = THREE.MathUtils.clamp(weights?.rightArm ?? 0, 0, 0.85);
-      if (wR > 0.05 && flags.rFree) {
-        blendFbxBoneKey('rightshoulder', boneDeltas.rightshoulder, wR * 0.65, 0.50, 0.35, sp);
-        blendFbxBoneKey('rightarm', boneDeltas.rightarm, wR * 0.65, 1.75, 0.90, sp);
-        blendFbxBoneKey('rightforearm', boneDeltas.rightforearm, wR * 0.72, 2.15, 0.85, sp);
-        blendFbxBoneKey('righthand', boneDeltas.righthand, wR * 0.70, 0.95, 0.55, sp);
-      }
-      const wLegs = THREE.MathUtils.clamp(weights?.legs ?? 0, 0, 0.75);
-      if (wLegs > 0.08 && flags.legsFree) {
-        blendFbxBoneKey('leftupleg', boneDeltas.leftupleg, wLegs * 0.60, 1.55, 0.60, sp);
-        blendFbxBoneKey('leftleg', boneDeltas.leftleg, wLegs * 0.65, 2.10, 0.30, sp);
-        blendFbxBoneKey('rightupleg', boneDeltas.rightupleg, wLegs * 0.60, 1.55, 0.60, sp);
-        blendFbxBoneKey('rightleg', boneDeltas.rightleg, wLegs * 0.65, 2.10, 0.30, sp);
-      }
-    }
+    const _fbxBotYawQ = new THREE.Quaternion(), _fbxParentInvQ = new THREE.Quaternion(), _fbxWorldQ = new THREE.Quaternion();
+        const _fbxIdentQ = new THREE.Quaternion(), _fbxTwistQ = new THREE.Quaternion();
+    
+        function blendFbxBoneKey(boneKey, dArr, alpha, maxAngleRad = 1.25, space = 'local') {
+          const bn = robot.bones[boneKey], rq = bn?.userData?.restQuat;
+          if (!bn || !dArr || !rq || alpha <= 0.02) return;
+          _qDeltaTmp.set(dArr[0], dArr[1], dArr[2], dArr[3]).normalize();
+          if (_qDeltaTmp.w < 0) _qDeltaTmp.set(-_qDeltaTmp.x, -_qDeltaTmp.y, -_qDeltaTmp.z, -_qDeltaTmp.w);
+    
+          // Axis-agnostic geodesic angle clamping so horizontal arm bones never twist around global Y
+          const ang = _qDeltaTmp.angleTo(_fbxIdentQ);
+          if (ang > maxAngleRad && ang > 1e-4) {
+            _qDeltaTmp.slerp(_fbxIdentQ, 1 - (maxAngleRad / ang)).normalize();
+          }
+    
+          if (space === 'anatomical' && bn.userData?.restWorldInBotQuat && bn.parent) {
+            _fbxBotYawQ.setFromAxisAngle(_up, robot.bodyYaw);
+            _fbxWorldQ.copy(_fbxBotYawQ).multiply(_qDeltaTmp).multiply(bn.userData.restWorldInBotQuat).normalize();
+            bn.parent.updateMatrixWorld(true);
+            bn.parent.getWorldQuaternion(_fbxParentInvQ).invert();
+            _q1.copy(_fbxParentInvQ).multiply(_fbxWorldQ).normalize();
+          } else {
+            _q1.copy(rq).multiply(_qDeltaTmp).normalize();
+          }
+    
+          if (math?.safeQuatSlerp) math.safeQuatSlerp(bn.quaternion, _q1, alpha, _q2);
+          else { _q2.copy(bn.quaternion); if (_q2.dot(_q1) < 0) _q2.set(-_q2.x, -_q2.y, -_q2.z, -_q2.w); _q2.slerp(_q1, alpha).normalize(); }
+          bn.quaternion.copy(_q2);
+          bn.updateMatrixWorld(true);
+          dirtyBones.add(bn);
+        }
+    
+        function applyHybridFbxBoneDeltas(boneDeltas, weights, flags = {}) {
+          if (!boneDeltas || !robot.ready) return;
+          const sp = flags.space || boneDeltas._space || 'local';
+          const wSpine = THREE.MathUtils.clamp(weights?.spine ?? 0.5, 0, 0.72);
+          if (wSpine > 0.04) {
+            blendFbxBoneKey('spine', boneDeltas.spine, wSpine * 0.65, 0.68, sp);
+            blendFbxBoneKey('spine1', boneDeltas.spine1, wSpine * 0.74, 0.72, sp);
+            blendFbxBoneKey('spine2', boneDeltas.spine2, wSpine * 0.80, 0.76, sp);
+            blendFbxBoneKey('neck', boneDeltas.neck, wSpine * (flags.lookPriority ? 0.25 : 0.60), 0.55, sp);
+            if (!flags.lookPriority) blendFbxBoneKey('head', boneDeltas.head, wSpine * 0.45, 0.55, sp);
+          }
+          const syncArmTwist = (side) => {
+            if (!robot.twistBones) return;
+            const lowTw = side === 'left' ? robot.twistBones.lowerarmL : robot.twistBones.lowerarmR;
+            const upTw = side === 'left' ? robot.twistBones.upperarmL : robot.twistBones.upperarmR;
+            const foreB = robot.bones[`${side}forearm`];
+            if (lowTw?.userData?.restQuat && lowTw.userData?.twistAxisLocal && foreB?.userData?.restQuat) {
+              const rAng = THREE.MathUtils.clamp(foreB.quaternion.angleTo(foreB.userData.restQuat) * 0.28, -0.45, 0.45);
+              _fbxTwistQ.setFromAxisAngle(lowTw.userData.twistAxisLocal, rAng);
+              lowTw.quaternion.copy(lowTw.userData.restQuat).multiply(_fbxTwistQ);
+              dirtyBones.add(lowTw);
+            }
+            if (upTw?.userData?.restQuat) dirtyBones.add(upTw);
+          };
+          const wL = THREE.MathUtils.clamp(weights?.leftArm ?? 0, 0, 0.78);
+          if (wL > 0.05 && flags.lFree) {
+            blendFbxBoneKey('leftshoulder', boneDeltas.leftshoulder, wL * 0.55, 0.45, sp);
+            blendFbxBoneKey('leftarm', boneDeltas.leftarm, wL * 0.58, 1.35, sp);
+            blendFbxBoneKey('leftforearm', boneDeltas.leftforearm, wL * 0.65, 1.85, sp);
+            blendFbxBoneKey('lefthand', boneDeltas.lefthand, wL * 0.55, 0.75, sp);
+            syncArmTwist('left');
+          }
+          const wR = THREE.MathUtils.clamp(weights?.rightArm ?? 0, 0, 0.78);
+          if (wR > 0.05 && flags.rFree) {
+            blendFbxBoneKey('rightshoulder', boneDeltas.rightshoulder, wR * 0.55, 0.45, sp);
+            blendFbxBoneKey('rightarm', boneDeltas.rightarm, wR * 0.58, 1.35, sp);
+            blendFbxBoneKey('rightforearm', boneDeltas.rightforearm, wR * 0.65, 1.85, sp);
+            blendFbxBoneKey('righthand', boneDeltas.righthand, wR * 0.55, 0.75, sp);
+            syncArmTwist('right');
+          }
+          const wLegs = THREE.MathUtils.clamp(weights?.legs ?? 0, 0, 0.65);
+          if (wLegs > 0.08 && flags.legsFree) {
+            blendFbxBoneKey('leftupleg', boneDeltas.leftupleg, wLegs * 0.55, 1.25, sp);
+            blendFbxBoneKey('leftleg', boneDeltas.leftleg, wLegs * 0.60, 1.85, sp);
+            blendFbxBoneKey('rightupleg', boneDeltas.rightupleg, wLegs * 0.55, 1.25, sp);
+            blendFbxBoneKey('rightleg', boneDeltas.rightleg, wLegs * 0.60, 1.85, sp);
+          }
+        }
 
     function solveWholeBodyCoherence(tgtState, armL, armR, isTwoHandCarry, moveSpeed, lFree, rFree, customLFoot, customRFoot) {
       if (robot.mountTask || robot.hangTask || robot.wallLeanTask || robot.jumpTask?.active || robot.fallTask?.active || robot.mode === 'improvise' || robot.mode === 'play_clip' || Math.abs(tgtState.bodyPitch || 0) > 0.35) return;
@@ -2217,8 +2676,9 @@
     let _lastStaticBodyColMs = -Infinity;
     function collideArticulatedBodyWithWorld(dt, nowMs, allEnts, moveSpeed = 0) {
       if (!APP.bvh || robot.hangTask || !allEnts.length) return;
-      const isStationary = moveSpeed < 0.02 && Math.abs(robot.phys.velX) < 0.02 && Math.abs(robot.phys.velZ) < 0.02 && robot.mode === 'idle';
-      if (isStationary && nowMs - _lastStaticBodyColMs < 50) return;
+      const isMovingFast = moveSpeed > 0.35 || Math.abs(robot.phys.velX) > 0.25 || Math.abs(robot.phys.velZ) > 0.25;
+      const minInterval = isMovingFast ? 18 : 65;
+      if (nowMs - _lastStaticBodyColMs < minInterval) return;
       _lastStaticBodyColMs = nowMs;
       const heldL = robot.held.left.obj, heldR = robot.held.right.obj, mountEnt = robot.mountTask?.ent || null;
       const bodyVel = _armV3.set(robot.phys.velX, 0, robot.phys.velZ), bodyDelta = _armV4.copy(bodyVel).multiplyScalar(dt);
@@ -2849,16 +3309,17 @@
         } else if (robot.animLayer?.overlay?.tracks?.frames?.length && robot.animLayer.overlay.weight > 0.05) {
           const ov = robot.animLayer.overlay, msk = C.fn.computePhysicalBoneMask ? C.fn.computePhysicalBoneMask({ mask: ov.mask }) : ov.mask;
           const sOv = C.fn.sampleTrackFrame(ov.tracks, Math.min(ov.time, ov.duration), ov.mirror, ov.amp);
-          if (sOv.boneDeltas) {
+          const blendedDeltas = robot.animLayer.blendedBoneDeltas || sOv.boneDeltas;
+          if (blendedDeltas) {
             const wBase = math ? math.minJerk(ov.weight) : ov.weight;
             fbxDirectBoneFrame = {
-              deltas: sOv.boneDeltas,
+              deltas: blendedDeltas,
               space: sOv.boneDeltasSpace || 'local',
               weights: {
-                spine: wBase * (msk.spine ?? 0.8) * 0.74,
-                leftArm: wBase * (msk.leftArm ?? msk.arms ?? 0.8) * 0.78,
-                rightArm: wBase * (msk.rightArm ?? msk.arms ?? 0.8) * 0.78,
-                legs: wBase * (msk.legs ?? 0) * 0.50
+                spine: wBase * (msk.spine ?? 0.8) * 0.72,
+                leftArm: wBase * (msk.leftArm ?? msk.arms ?? 0.8) * 0.74,
+                rightArm: wBase * (msk.rightArm ?? msk.arms ?? 0.8) * 0.74,
+                legs: wBase * (msk.legs ?? 0) * 0.45
               }
             };
           }
@@ -2880,10 +3341,9 @@
 
       if (robot.generatingActive) robot.lookTargetPos.lerp(robot.generatingPos, dt * 5.0);
       else {
-        if (robot.mode === 'idle' && !robot.lookUserForced && !isSpeakingNow && !robot.walkTarget.active && !robot.copyTeacherActive && !robot.sparring?.active) {
-          robot.gaze.exploreTimer -= dt;
-          if (robot.gaze.exploreTimer <= 0) { robot.gaze.exploreTimer = 3.2 + Math.random() * 3.8; const rigids = C.getSceneRigidEntities(); if (rigids.length && Math.random() < 0.55) { robot.lookTargetName = rigids[Math.floor(Math.random() * rigids.length)].id; } else robot.lookTargetName = 'teacher'; }
-        } else if ((isSpeakingNow || robot.copyTeacherActive || robot.sparring?.active) && !robot.lookUserForced && robot.mode !== 'improvise') robot.lookTargetName = 'teacher';
+        if ((isSpeakingNow || robot.copyTeacherActive || robot.sparring?.active) && !robot.lookUserForced && robot.mode !== 'improvise') {
+          robot.lookTargetName = 'teacher';
+        }
         C.fn.resolveLookTarget?.();
       }
 
@@ -2918,26 +3378,26 @@
       }
 
       const applyPalmPreset = C.fn.applyPalmPresetLocal || ((p, side, outF, outP) => { outF.set(0, 0, 1); outP.set(side === 'left' ? -1 : 1, 0, 0); });
-      if (isSpeakingNow && !robot.activePostureHold && !robot.copyTeacherActive && !busyFullBody && !robot.animLayer.overlay && !robot.sparring?.active && speechAmp > 0.14) {
-        if (nowMs - _organic.lastSpeechPhaseSwitchMs > 2100 + Math.random() * 1400) {
-          _organic.lastSpeechPhaseSwitchMs = nowMs;
-          _organic.speechDomSide = Math.random() < 0.65 ? (_organic.speechDomSide === 'right' ? 'left' : 'right') : 'both';
-        }
-        const w1 = organicWave(elapsedSec, _organic.speechSeed, 0.78), w2 = organicWave(elapsedSec, _organic.speechSeed + 17.3, 0.62), amp = 0.22 + speechAmp * 0.44;
-        const domL = _organic.speechDomSide === 'left' || _organic.speechDomSide === 'both';
-        const domR = _organic.speechDomSide === 'right' || _organic.speechDomSide === 'both';
-        if (lFree && domL) {
-          _tgtArmL.set(0.24 + w2 * 0.06 * amp, 1.04 + speechAmp * 0.11 + w1 * 0.07 * amp, 0.28 + speechAmp * 0.07 + w2 * 0.04);
-          applyPalmPreset(w1 > 0.15 ? 'up' : 'inward', 'left', _hLFwd, _hLPalm);
-          setFingerTargetsFromUniform('left', w1 > 0.1 ? FINGER_SHAPES.open : FINGER_SHAPES.relaxed);
-        }
-        if (rFree && domR) {
-          _tgtArmR.set(-0.24 - w1 * 0.06 * amp, 1.04 + speechAmp * 0.11 + w2 * 0.07 * amp, 0.28 + speechAmp * 0.07 + w1 * 0.04);
-          applyPalmPreset(w2 > 0.15 ? 'up' : 'inward', 'right', _hRFwd, _hRPalm);
-          setFingerTargetsFromUniform('right', w2 > 0.1 ? FINGER_SHAPES.open : FINGER_SHAPES.relaxed);
-        }
-        tgtState.leanYaw += (domL && !domR ? 0.06 : (domR && !domL ? -0.06 : 0)) + w1 * 0.035;
-      }
+      if (isSpeakingNow && !robot.activePostureHold && !robot.copyTeacherActive && !busyFullBody && !robot.animLayer.overlay && !robot.sparring?.active && speechAmp > 0.16) {
+              if (nowMs - _organic.lastSpeechPhaseSwitchMs > 2600 + Math.random() * 1400) {
+                _organic.lastSpeechPhaseSwitchMs = nowMs;
+                _organic.speechDomSide = _organic.speechDomSide === 'right' ? 'left' : 'right';
+              }
+              const w1 = organicWave(elapsedSec, _organic.speechSeed, 0.72), w2 = organicWave(elapsedSec, _organic.speechSeed + 17.3, 0.58), amp = 0.20 + speechAmp * 0.36;
+              const domL = _organic.speechDomSide === 'left';
+              const domR = _organic.speechDomSide === 'right';
+              if (lFree && domL) {
+                _tgtArmL.set(0.24 + w2 * 0.05 * amp, 1.02 + speechAmp * 0.09 + w1 * 0.06 * amp, 0.26 + speechAmp * 0.06);
+                applyPalmPreset(w1 > 0.15 ? 'up' : 'inward', 'left', _hLFwd, _hLPalm);
+                setFingerTargetsFromUniform('left', w1 > 0.1 ? FINGER_SHAPES.open : FINGER_SHAPES.relaxed);
+              }
+              if (rFree && domR) {
+                _tgtArmR.set(-0.24 - w1 * 0.05 * amp, 1.02 + speechAmp * 0.09 + w2 * 0.06 * amp, 0.26 + speechAmp * 0.06);
+                applyPalmPreset(w2 > 0.15 ? 'up' : 'inward', 'right', _hRFwd, _hRPalm);
+                setFingerTargetsFromUniform('right', w2 > 0.1 ? FINGER_SHAPES.open : FINGER_SHAPES.relaxed);
+              }
+              tgtState.leanYaw += (domL ? 0.045 : -0.045) + w1 * 0.025;
+            }
 
       let isTwoHandCarry = false, twoHandTargetObjPosW = null, twoHandTargetObjQuatW = null;
       ['left', 'right'].forEach((side) => {
@@ -2984,7 +3444,7 @@
 
       if (robot.mode === 'use_prop' && robot.propTask) {
         const pr = robot.propTask; pr.timer += dt; const slot = robot.held[pr.side];
-        if (!slot.obj) { robot.propTask = null; robot.activePostureHold = false; setRobotMode('idle', 0.24); }
+        if (!slot.obj || pr.timer > (pr.duration || 10.0)) { robot.propTask = null; robot.activePostureHold = false; setRobotMode('idle', 0.24); }
         else {
           const isL = pr.side === 'left', act = pr.action;
           if (act.includes('guitar') || act.includes('instrument')) { _tgtArmL.set(0.18, 1.04, 0.34); applyPalmPreset('up', 'left', _hLFwd, _hLPalm); _tgtArmR.set(-0.08, 0.96 + Math.sin(pr.timer * 7.5) * 0.08, 0.32); applyPalmPreset('inward', 'right', _hRFwd, _hRPalm); tgtState.leanZ = Math.sin(pr.timer * 2.2) * 0.05; tgtRoll = Math.sin(pr.timer * 2.2) * 0.08; }
@@ -3419,6 +3879,7 @@
         applyFacialLipSyncToRig(robot._faceRig, { open: spLevel * 0.88, wide: wideLvl, pucker: puckerLvl, close: closeLvl, energy: spLevel }, blinkAmt);
       }
 
+      markAllRobotBonesDirty();
       stepHeldObjectsPhysics(dt, nowMs, twoHandTargetObjPosW, twoHandTargetObjQuatW);
       stepRobotAttachments(dt, nowMs);
       syncHandlesToBones();
@@ -3929,143 +4390,144 @@
       }).catch(() => {}).finally(() => { vsplatNativeBakingKeys.delete(key); });
     }
 
-    function flushRobotBody(dt = 0.016) {
-      const item = robot.activeAIItem;
-      if (!robot.root || !item) return;
-
-      if (robot._vsplatMeta && robot._vsplatMeta.bones.length > 0 && !robot._rigRoot) {
-        if (flushVSplatRig(robot.root, robot._vsplatMeta, robot._vsplatMeta.bones)) {
-          vsplatBridge.mode = 'direct_bones';
-          try { robot.root.update?.(0); } catch (_) {}
-          return;
-        }
-      }
-
-      const skelBytes = APP.getVSplatSkeletonBytes?.(item);
-      if (!skelBytes || !APP.SplatClipLoader) return;
-
-      if (vsplatBridge.item !== item) {
-        resetVSplatBridge();
-        vsplatBridge.item = item;
-      }
-
-      const nowMs = performance.now();
-
-      const nativeSpec = getDesiredNativeVSplatSpec(nowMs);
-      if (nativeSpec) {
-        const cachedClip = vsplatNativeClipCache.get(nativeSpec.key);
-        if (cachedClip) {
-          if (vsplatBridge.activeNativeKey !== nativeSpec.key || (vsplatBridge.mode !== 'native_fbx' && vsplatBridge.mode !== 'native_speech')) {
-            vsplatBridge.mode = nativeSpec.isSpeech ? 'native_speech' : 'native_fbx';
-            vsplatBridge.activeNativeKey = nativeSpec.key;
-            vsplatBridge.nativeClipDur = Number(cachedClip.duration) || 1.0;
-            vsplatBridge.nativeClipElapsed = 0;
+    let vsplatBakeStartMs = 0;
+    
+        function flushRobotBody(dt = 0.016) {
+          const item = robot.activeAIItem;
+          if (!robot.root || !item) return;
+    
+          // 1. Direct 441-joint skinning path (works WITH robot._rigRoot so every limb/spine/clavicle bends!)
+          if (robot._vsplatMeta && robot._vsplatMeta.hasWritableSkinTarget) {
+            if (!robot._vsplatMeta.jointLinks) {
+              buildVSplatJointLinks(robot._vsplatMeta, robot._rigRoot || robot.root, robot.bones);
+            }
+            if (flushVSplatRig(robot.root, robot._vsplatMeta, robot._vsplatMeta.bones)) {
+              vsplatBridge.mode = 'direct_bones';
+              robot.root.paused = true;
+              uploadVSplatBoneMatrices(robot.root, robot._vsplatMeta);
+              return;
+            }
+          }
+    
+          const skelBytes = APP.getVSplatSkeletonBytes?.(item);
+          if (!skelBytes || !APP.SplatClipLoader) return;
+    
+          if (vsplatBridge.item !== item) {
+            resetVSplatBridge();
+            vsplatBridge.item = item;
+          }
+    
+          const nowMs = performance.now();
+          if (vsplatBridge.baking && (nowMs - vsplatBakeStartMs > 600)) {
+            vsplatBridge.baking = false;
+          }
+    
+          const nativeSpec = getDesiredNativeVSplatSpec(nowMs);
+          if (nativeSpec) {
+            const cachedClip = vsplatNativeClipCache.get(nativeSpec.key);
+            if (cachedClip) {
+              if (vsplatBridge.activeNativeKey !== nativeSpec.key || (vsplatBridge.mode !== 'native_fbx' && vsplatBridge.mode !== 'native_speech')) {
+                vsplatBridge.mode = nativeSpec.isSpeech ? 'native_speech' : 'native_fbx';
+                vsplatBridge.activeNativeKey = nativeSpec.key;
+                vsplatBridge.nativeClipDur = Number(cachedClip.duration) || 1.0;
+                vsplatBridge.nativeClipElapsed = 0;
+                vsplatBridge.liveClip = null;
+                vsplatBridge.clipP0 = null;
+                vsplatBridge.clipP1 = null;
+                robot.root.play(cachedClip, { loop: !!nativeSpec.loop });
+                robot.root.time = 0;
+                robot.root.paused = false;
+                robot.root.update?.(0);
+              } else {
+                const step = dt * (nativeSpec.speed || 1.0);
+                if (nativeSpec.loop || vsplatBridge.nativeClipElapsed < vsplatBridge.nativeClipDur) {
+                  vsplatBridge.nativeClipElapsed += step;
+                  robot.root.paused = false;
+                  robot.root.update?.(step);
+                } else {
+                  robot.root.paused = true;
+                }
+              }
+              return;
+            }
+            ensureNativeVSplatClipBaked(nativeSpec, skelBytes, item);
+            if (vsplatBridge.mode === 'native_fbx' || vsplatBridge.mode === 'native_speech') {
+              robot.root.paused = false;
+              robot.root.update?.(dt * (nativeSpec.speed || 1.0));
+              return;
+            }
+          }
+    
+          if (!robot._rigRoot || !APP.buildVSplatLivePoseGlb) return;
+          if (vsplatBridge.mode === 'native_fbx' || vsplatBridge.mode === 'native_speech') {
+            vsplatBridge.activeNativeKey = '';
             vsplatBridge.liveClip = null;
+            vsplatBridge.prevPose = null;
             vsplatBridge.clipP0 = null;
             vsplatBridge.clipP1 = null;
-            robot.root.play(cachedClip, { loop: !!nativeSpec.loop });
-            robot.root.time = 0;
-            robot.root.paused = false;
-            robot.root.update?.(0);
-          } else {
-            const step = dt * (nativeSpec.speed || 1.0);
-            if (nativeSpec.loop || vsplatBridge.nativeClipElapsed < vsplatBridge.nativeClipDur) {
-              vsplatBridge.nativeClipElapsed += step;
+            vsplatBridge.mode = 'micro_clip';
+          }
+    
+          if (vsplatBridge.mode === 'micro_clip' && vsplatBridge.liveClip && typeof robot.root.update === 'function') {
+            if (vsplatBridge.clipElapsed < vsplatBridge.clipDur) {
               robot.root.paused = false;
-              robot.root.update?.(step);
+              const nextT = Math.min(vsplatBridge.clipDur, vsplatBridge.clipElapsed + dt);
+              const step = Math.max(0, nextT - vsplatBridge.clipElapsed);
+              vsplatBridge.clipElapsed = nextT;
+              if (step > 0) robot.root.update(step);
             } else {
               robot.root.paused = true;
             }
           }
-          return;
+    
+          const currPose = captureRigPoseMapFixed(robot._rigRoot);
+          if (!currPose) return;
+    
+          const isActiveMotion = !!(
+            robot.walkTarget.active || robot.mode !== 'idle' || robot.animLayer?.overlay ||
+            robot.handTasks.left || robot.handTasks.right || robot.bimanual.active ||
+            robot.isSpeaking || APP.botSpeaking || robot.bodyGrabs.left || robot.bodyGrabs.right ||
+            robot.jumpTask?.active || robot.fallTask?.active || robot.sparring?.active || ikMode || ikDebugState.active
+          );
+          const minIntervalMs = isActiveMotion ? 34 : 85;
+          if (vsplatBridge.baking || (vsplatBridge.liveClip && nowMs - vsplatBridge.lastFlushMs < minIntervalMs)) return;
+          if (vsplatBridge.liveClip && !poseChangedEnough(vsplatBridge.prevPose, currPose)) return;
+    
+          vsplatBridge.baking = true;
+          vsplatBakeStartMs = nowMs;
+          vsplatBridge.lastFlushMs = nowMs;
+          const bakeStartMs = nowMs;
+    
+          const startPose = (vsplatBridge.clipP0 && vsplatBridge.clipP1 && vsplatBridge.clipDur > 0)
+            ? sampleInterpolatedPoseMap(
+                vsplatBridge.clipP0,
+                vsplatBridge.clipP1,
+                THREE.MathUtils.clamp(vsplatBridge.clipElapsed / vsplatBridge.clipDur, 0, 1)
+              )
+            : (vsplatBridge.prevPose || currPose);
+    
+          const dur = vsplatBridge.liveClip ? (isActiveMotion ? 0.060 : 0.10) : 0.032;
+          const glb = APP.buildVSplatLivePoseGlb(skelBytes, startPose, currPose, dur);
+          vsplatBridge.prevPose = currPose;
+    
+          new APP.SplatClipLoader().parseAsync(glb).then((clip) => {
+            vsplatBridge.baking = false;
+            const specNow = getDesiredNativeVSplatSpec(performance.now());
+            if (!clip || robot.activeAIItem !== item || (specNow && vsplatNativeClipCache.has(specNow.key))) return;
+            vsplatBridge.mode = 'micro_clip';
+            vsplatBridge.clipP0 = startPose;
+            vsplatBridge.clipP1 = currPose;
+            vsplatBridge.liveClip = clip;
+            const cDur = Number(clip.duration) || dur;
+            vsplatBridge.clipDur = cDur;
+            const elapsedInBake = Math.min(cDur * 0.45, Math.max(0, (performance.now() - bakeStartMs) * 0.001));
+            vsplatBridge.clipElapsed = elapsedInBake;
+            robot.root.play(clip, { loop: false });
+            robot.root.time = elapsedInBake;
+            robot.root.paused = false;
+            robot.root.update?.(0);
+          }).catch(() => { vsplatBridge.baking = false; });
         }
-        ensureNativeVSplatClipBaked(nativeSpec, skelBytes, item);
-        if (vsplatBridge.mode === 'native_fbx' || vsplatBridge.mode === 'native_speech') {
-          robot.root.paused = false;
-          robot.root.update?.(dt * (nativeSpec.speed || 1.0));
-          return;
-        }
-      }
-
-      if (!robot._rigRoot || !APP.buildVSplatLivePoseGlb) return;
-      if (vsplatBridge.mode === 'native_fbx' || vsplatBridge.mode === 'native_speech') {
-        vsplatBridge.activeNativeKey = '';
-        vsplatBridge.liveClip = null;
-        vsplatBridge.prevPose = null;
-        vsplatBridge.clipP0 = null;
-        vsplatBridge.clipP1 = null;
-        vsplatBridge.mode = 'micro_clip';
-      }
-
-      if (vsplatBridge.mode === 'micro_clip' && vsplatBridge.liveClip && typeof robot.root.update === 'function') {
-        if (vsplatBridge.clipElapsed < vsplatBridge.clipDur) {
-          robot.root.paused = false;
-          const nextT = Math.min(vsplatBridge.clipDur, vsplatBridge.clipElapsed + dt);
-          const step = Math.max(0, nextT - vsplatBridge.clipElapsed);
-          vsplatBridge.clipElapsed = nextT;
-          if (step > 0) robot.root.update(step);
-        } else {
-          robot.root.paused = true;
-        }
-      }
-
-      const currPose = captureRigPoseMapFixed(robot._rigRoot);
-      if (!currPose) return;
-
-      const isActiveMotion = !!(
-        robot.walkTarget.active ||
-        robot.mode !== 'idle' ||
-        robot.animLayer?.overlay ||
-        robot.handTasks.left ||
-        robot.handTasks.right ||
-        robot.bimanual.active ||
-        robot.isSpeaking ||
-        APP.botSpeaking ||
-        robot.bodyGrabs.left ||
-        robot.bodyGrabs.right ||
-        robot.jumpTask?.active ||
-        robot.fallTask?.active ||
-        robot.sparring?.active ||
-        ikMode
-      );
-      const minIntervalMs = isActiveMotion ? 42 : 90;
-      if (vsplatBridge.baking || (vsplatBridge.liveClip && nowMs - vsplatBridge.lastFlushMs < minIntervalMs)) return;
-      if (vsplatBridge.liveClip && !poseChangedEnough(vsplatBridge.prevPose, currPose)) return;
-
-      vsplatBridge.baking = true;
-      vsplatBridge.lastFlushMs = nowMs;
-      const bakeStartMs = nowMs;
-
-      const startPose = (vsplatBridge.clipP0 && vsplatBridge.clipP1 && vsplatBridge.clipDur > 0)
-        ? sampleInterpolatedPoseMap(
-            vsplatBridge.clipP0,
-            vsplatBridge.clipP1,
-            THREE.MathUtils.clamp(vsplatBridge.clipElapsed / vsplatBridge.clipDur, 0, 1)
-          )
-        : (vsplatBridge.prevPose || currPose);
-
-      const dur = vsplatBridge.liveClip ? (isActiveMotion ? 0.068 : 0.11) : 0.035;
-      const glb = APP.buildVSplatLivePoseGlb(skelBytes, startPose, currPose, dur);
-      vsplatBridge.prevPose = currPose;
-
-      new APP.SplatClipLoader().parseAsync(glb).then((clip) => {
-        vsplatBridge.baking = false;
-        const specNow = getDesiredNativeVSplatSpec(performance.now());
-        if (!clip || robot.activeAIItem !== item || (specNow && vsplatNativeClipCache.has(specNow.key))) return;
-        vsplatBridge.mode = 'micro_clip';
-        vsplatBridge.clipP0 = startPose;
-        vsplatBridge.clipP1 = currPose;
-        vsplatBridge.liveClip = clip;
-        const cDur = Number(clip.duration) || dur;
-        vsplatBridge.clipDur = cDur;
-        const elapsedInBake = Math.min(cDur * 0.45, Math.max(0, (performance.now() - bakeStartMs) * 0.001));
-        vsplatBridge.clipElapsed = elapsedInBake;
-        robot.root.play(clip, { loop: false });
-        robot.root.time = elapsedInBake;
-        robot.root.paused = false;
-        robot.root.update?.(0);
-      }).catch(() => { vsplatBridge.baking = false; });
-    }
 
     APP.vsplatMotion = {
       retargetFbxToGlb,
@@ -4119,6 +4581,26 @@
         flushVSplatItem, setActiveAICharacter, getActiveAICharacter: () => robot.activeAIItem || null,
         syncRobotTransformFromRoot, setAICharacterAnimOverride: (v) => { robot.aiClipOverride = !!v; },
         getVSplatBridgeMode: () => vsplatBridge.mode,
+        debugBone: (boneName, angleDeg = 45, axis = 'z') => {
+                  ikDebugState.active = true;
+                  ikDebugState.boneName = String(boneName || 'upperarm_l').trim();
+                  ikDebugState.canonTarget = canonKey(ikDebugState.boneName);
+                  ikDebugState.angleRad = THREE.MathUtils.degToRad(Number(angleDeg) || 45);
+                  if (axis === 'x') ikDebugState.axis.set(1, 0, 0);
+                  else if (axis === 'y') ikDebugState.axis.set(0, 1, 0);
+                  else ikDebugState.axis.set(0, 0, 1);
+                  return { active: true, bone: ikDebugState.boneName, angleDeg: Number(angleDeg) || 45, axis: ikDebugState.axis.toArray() };
+                },
+                clearDebugBone: () => { ikDebugState.active = false; ikDebugState.boneName = ''; return { active: false }; },
+                getVSplatRigDebugInfo: () => ({
+                  bridgeMode: vsplatBridge.mode,
+                  hasWritableSkinTarget: !!robot._vsplatMeta?.hasWritableSkinTarget,
+                  boneTextures: robot._vsplatMeta?.boneTextures?.length || 0,
+                  skinUniforms: robot._vsplatMeta?.skinUniforms?.length || 0,
+                  skeletons: robot._vsplatMeta?.skeletons?.length || 0,
+                  mappingReport: robot._vsplatMeta?.mappingReport || null,
+                  debugBone: ikDebugState.active ? { bone: ikDebugState.boneName, angleDeg: Math.round(THREE.MathUtils.radToDeg(ikDebugState.angleRad)) } : null
+                }),
         getSkeletonMappingStats: () => ({ cachedSkeletons: skeletonBoneMapCache.size, vsplatBridge: vsplatBridge.mode, nativeClipsCached: vsplatNativeClipCache.size })
       });
     }
