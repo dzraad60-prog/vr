@@ -1088,7 +1088,7 @@
               outDeltas = {};
               for (const bk of Object.keys(s.boneDeltas)) {
                 const qa = sP.boneDeltas[bk], qb = s.boneDeltas[bk];
-                if (!qa) { outDeltas[bk] = qb; continue; }
+                if (!qa || !qb) { if (qb) outDeltas[bk] = qb; continue; }
                 _qSlerpA.set(qa[0], qa[1], qa[2], qa[3]);
                 _qSlerpB.set(qb[0], qb[1], qb[2], qb[3]);
                 if (math?.safeQuatSlerp) math.safeQuatSlerp(_qSlerpA, _qSlerpB, bp, _qSlerpOut);

@@ -855,19 +855,50 @@
     
           saveRestPoseForBones(bones);
     
-          // Build VSplat's own bind & inverse-bind matrices from its own joints / rest-pose array
+          let vsplatParentsArr = null;
+          const scanParents = (o) => {
+            if (!o || typeof o !== 'object' || vsplatParentsArr) return;
+            for (const pk of ['parents', '_parents', 'parentIndices', 'jointParents']) {
+              if (o[pk] && (Array.isArray(o[pk]) || ArrayBuffer.isView(o[pk])) && o[pk].length >= (vsplatJoints?.length || 60)) {
+                vsplatParentsArr = o[pk]; break;
+              }
+            }
+          };
+          scanParents(root); scanParents(root.character); scanParents(root._character);
+
+          // Build VSplat's own bind & inverse-bind matrices from its own joints / rest-pose array.
+          // Keep an explicit parent map and parent-before-child traversal for unordered/plain-record rigs.
           const jointCount = vsplatJoints ? vsplatJoints.length : bones.length;
           const vsplatBindWorld = [], vsplatInvBind = [], vsplatRestLocal = [];
+          const parentIdx = new Int32Array(jointCount).fill(-1);
+          const topoOrder = [];
           if (jointCount > 0) {
             const list = vsplatJoints || bones;
             const idxByObj = new Map(list.map((j, idx) => [j, idx]));
-            const parentIdx = new Int32Array(jointCount).fill(-1);
             for (let i = 0; i < jointCount; i++) {
               const j = list[i];
-              if (typeof j?.parent === 'number') parentIdx[i] = j.parent;
+              if (vsplatParentsArr && typeof vsplatParentsArr[i] === 'number') parentIdx[i] = vsplatParentsArr[i];
+              else if (typeof j?.parent === 'number') parentIdx[i] = j.parent;
               else if (typeof j?.parentIndex === 'number') parentIdx[i] = j.parentIndex;
               else if (j?.parent && idxByObj.has(j.parent)) parentIdx[i] = idxByObj.get(j.parent);
             }
+            for (let i = 0; i < jointCount; i++) {
+              const ch = list[i]?.children;
+              if (Array.isArray(ch)) for (const c of ch) {
+                const ci = typeof c === 'number' ? c : idxByObj.get(c);
+                if (ci !== undefined && ci >= 0 && ci < jointCount && parentIdx[ci] < 0) parentIdx[ci] = i;
+              }
+            }
+            const seenTopo = new Uint8Array(jointCount);
+            const pushTopo = (i) => {
+              if (seenTopo[i]) return;
+              seenTopo[i] = 1;
+              const pIdx = parentIdx[i];
+              if (pIdx >= 0 && pIdx < jointCount && pIdx !== i) pushTopo(pIdx);
+              topoOrder.push(i);
+            };
+            for (let i = 0; i < jointCount; i++) pushTopo(i);
+
             const computed = new Uint8Array(jointCount);
             const computeBindWorld = (i) => {
               if (computed[i]) return vsplatBindWorld[i];
@@ -917,6 +948,8 @@
             vsplatInvBind,
             vsplatBindWorld,
             vsplatRestLocal,
+            parentIdx,
+            topoOrder,
             boneMatrixBuf,
             vsplatMeshNode,
             skeletons: Array.from(skeletons),
@@ -1056,14 +1089,15 @@
             const idxByObj = new Map(joints.map((j, idx) => [j, idx]));
             const worldArr = rigMeta._tmpWorldMats || (rigMeta._tmpWorldMats = Array.from({ length: links.length }, () => new THREE.Matrix4()));
     
-            for (let i = 0; i < links.length; i++) {
-              const lnk = links[i];
-              const vj = lnk.vsJoint;
-              const ikB = lnk.ikBone;
-    
+            const order = (rigMeta.topoOrder && rigMeta.topoOrder.length === links.length)
+              ? rigMeta.topoOrder
+              : links.map((_, idx) => idx);
+            const pIdxArr = rigMeta.parentIdx;
+
+            for (let oi = 0; oi < order.length; oi++) {
+              const i = order[oi], lnk = links[i], vj = lnk.vsJoint, ikB = lnk.ikBone;
               if (vj && typeof vj === 'object' && vj.isObject3D) {
                 if (ikB && ikB !== vj) {
-                  // Transfer local pose delta from IK bone to VSplat bone
                   if (ikB.userData?.restQuat && vj.userData?.restQuat) {
                     _vsRestInvQ.copy(ikB.userData.restQuat).invert();
                     _vsDeltaQ.copy(_vsRestInvQ).multiply(ikB.quaternion).normalize();
@@ -1075,8 +1109,10 @@
                     _vsPosTmp.subVectors(ikB.position, ikB.userData.restPos);
                     vj.position.copy(vj.userData.restPos).add(_vsPosTmp);
                   }
+                } else if (!ikB) {
+                  // IK bones already received the debug delta in markAllRobotBonesDirty().
+                  applyDebugBoneRotationIfMatch(vj, lnk.name);
                 }
-                applyDebugBoneRotationIfMatch(vj, lnk.name);
                 vj.matrixWorldNeedsUpdate = true;
                 if (vj.matrixAutoUpdate === false && typeof vj.updateMatrix === 'function') vj.updateMatrix();
               } else if (vj && typeof vj === 'object' && ikB) {
@@ -1088,22 +1124,19 @@
                 if (vj.rotation?.set) vj.rotation.set(ikB.rotation.x, ikB.rotation.y, ikB.rotation.z);
               }
             }
-    
+
             rootObj.updateMatrixWorld(true);
-    
-            for (let i = 0; i < links.length; i++) {
-              const lnk = links[i];
-              const vj = lnk.vsJoint;
-              const ikB = lnk.ikBone;
+
+            for (let oi = 0; oi < order.length; oi++) {
+              const i = order[oi], lnk = links[i], vj = lnk.vsJoint, ikB = lnk.ikBone;
               const invBind = rigMeta.vsplatInvBind?.[i];
-    
+
               if (vj?.isObject3D && vj.matrixWorld) {
                 worldArr[i].copy(_vsInvMesh).multiply(vj.matrixWorld);
               } else {
-                // Compute local matrix from VSplat rest pose + IK delta, then parent * local
                 if (rigMeta.vsplatRestLocal?.[i]) _vsLocalMat.copy(rigMeta.vsplatRestLocal[i]);
                 else mat4FromJointRecord(vj, _vsLocalMat);
-    
+
                 if (ikB) {
                   _vsLocalMat.decompose(_vsPosTmp, _vsQuatTmp, _vsScaleTmp);
                   if (ikB.userData?.restQuat) {
@@ -1113,25 +1146,22 @@
                   } else {
                     _vsQuatTmp.copy(ikB.quaternion);
                   }
-                  if (ikDebugState.active) {
-                    const bLow = lnk.name.toLowerCase();
-                    if (bLow === ikDebugState.boneName.toLowerCase() || (ikDebugState.canonTarget && lnk.canon === ikDebugState.canonTarget)) {
-                      _dbgQ.setFromAxisAngle(ikDebugState.axis, ikDebugState.angleRad);
-                      _vsQuatTmp.multiply(_dbgQ).normalize();
-                    }
-                  }
                   _vsLocalMat.compose(_vsPosTmp, _vsQuatTmp, _vsScaleTmp);
+                } else if (ikDebugState.active) {
+                  const bLow = lnk.name.toLowerCase();
+                  if (bLow === ikDebugState.boneName.toLowerCase() || (ikDebugState.canonTarget && lnk.canon === ikDebugState.canonTarget)) {
+                    _vsLocalMat.decompose(_vsPosTmp, _vsQuatTmp, _vsScaleTmp);
+                    _dbgQ.setFromAxisAngle(ikDebugState.axis, ikDebugState.angleRad);
+                    _vsQuatTmp.multiply(_dbgQ).normalize();
+                    _vsLocalMat.compose(_vsPosTmp, _vsQuatTmp, _vsScaleTmp);
+                  }
                 }
-    
-                let pIdx = -1;
-                if (typeof vj?.parent === 'number') pIdx = vj.parent;
-                else if (typeof vj?.parentIndex === 'number') pIdx = vj.parentIndex;
-                else if (vj?.parent && idxByObj.has(vj.parent)) pIdx = idxByObj.get(vj.parent);
-    
-                if (pIdx >= 0 && pIdx < i) worldArr[i].copy(worldArr[pIdx]).multiply(_vsLocalMat);
+
+                const pIdx = pIdxArr ? pIdxArr[i] : -1;
+                if (pIdx >= 0 && pIdx < links.length && pIdx !== i) worldArr[i].copy(worldArr[pIdx]).multiply(_vsLocalMat);
                 else worldArr[i].copy(_vsLocalMat);
               }
-    
+
               if (invBind) _vsMat4Tmp.copy(worldArr[i]).multiply(invBind);
               else _vsMat4Tmp.copy(worldArr[i]);
               _vsMat4Tmp.toArray(buf, i * 16);
@@ -4404,7 +4434,6 @@
             if (flushVSplatRig(robot.root, robot._vsplatMeta, robot._vsplatMeta.bones)) {
               vsplatBridge.mode = 'direct_bones';
               robot.root.paused = true;
-              uploadVSplatBoneMatrices(robot.root, robot._vsplatMeta);
               return;
             }
           }
