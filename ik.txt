@@ -2,7 +2,7 @@
 
 # ======================================================================
 # ik.txt — Unified Biomechanical IK, VSPLAT/GLB Universal Rig,
-#          Full-Body FBX Merging & Realistic Balance/Surface Physics (v7.0)
+#          Full-Body FBX Merging & Realistic Balance/Surface Physics (v7.1)
 # ======================================================================
 
 @ability: robot_ik_physics
@@ -271,56 +271,155 @@
       return wroteDirect;
     }
 
-    // ---- Self-Adapting Live Pose Bridge for @viggle/splat-engine-three ----
+    // ---- Aligned Pose Capture & Smooth Micro-Clip Bridge for @viggle/splat-engine-three ----
+    const _vspQ1 = new THREE.Quaternion(), _vspQ2 = new THREE.Quaternion(), _vspQRest = new THREE.Quaternion();
+    const _vspQInnerInv = new THREE.Quaternion(), _vspQParentInInner = new THREE.Quaternion(), _vspV1 = new THREE.Vector3();
+    const _vspSlerpQ0 = new THREE.Quaternion(), _vspSlerpQ1 = new THREE.Quaternion();
+
+    function captureRigPoseMapFixed(rigSource) {
+      const meta = rigSource?.userData?.skelMeta;
+      if (!meta) return null;
+      const { nodes, joints, parent, rootNode, boneByName } = meta;
+      const inner = rigSource.children?.[0] || rigSource;
+      inner.updateMatrixWorld(true);
+      inner.getWorldQuaternion(_vspQInnerInv).invert();
+
+      const rootNd = nodes[rootNode];
+      const qRootDef = rootNd?.rotation
+        ? _vspQ1.set(rootNd.rotation[0], rootNd.rotation[1], rootNd.rotation[2], rootNd.rotation[3]).normalize()
+        : _vspQ1.identity();
+
+      const pose = new Map();
+      for (let i = 0; i < joints.length; i++) {
+        const n = joints[i], nd = nodes[n], b = boneByName.get(nd.name);
+        if (n === rootNode) {
+          pose.set(n, { q: [0, 0, 0, 1], t: [0, 0, 0] });
+          continue;
+        }
+        if (!b) {
+          pose.set(n, {
+            q: nd.rotation ? nd.rotation.slice() : [0, 0, 0, 1],
+            t: nd.translation ? nd.translation.slice() : [0, 0, 0]
+          });
+          continue;
+        }
+        let t = nd.translation ? nd.translation.slice() : [0, 0, 0];
+        if (parent.get(n) === rootNode) {
+          // Fold rootNode & Armature transform into pelvis to match retargetFbxToGlb W0rot(pelvis)
+          b.getWorldQuaternion(_vspQ2);
+          const wCurrInner = _vspQInnerInv.clone().multiply(_vspQ2).normalize();
+          const rNd = nd.rotation
+            ? _vspQRest.set(nd.rotation[0], nd.rotation[1], nd.rotation[2], nd.rotation[3]).normalize()
+            : _vspQRest.identity();
+          const w0RotPelvis = qRootDef.clone().multiply(rNd).normalize();
+
+          let qOut;
+          if (b.userData?.restWorldInnerQuatInv) {
+            const dInner = wCurrInner.multiply(b.userData.restWorldInnerQuatInv).normalize();
+            qOut = dInner.multiply(w0RotPelvis).normalize();
+          } else {
+            qOut = qRootDef.clone().multiply(b.quaternion).normalize();
+          }
+
+          if ((nd.name === 'pelvis' || nd.name === 'hips' || nd.name === 'Hips') && b.userData?.restPos) {
+            _vspV1.subVectors(b.position, b.userData.restPos);
+            if (b.parent) {
+              b.parent.getWorldQuaternion(_vspQ2);
+              _vspQParentInInner.copy(_vspQInnerInv).multiply(_vspQ2).normalize();
+              _vspV1.applyQuaternion(_vspQParentInInner);
+            } else {
+              _vspV1.applyQuaternion(qRootDef);
+            }
+            t = [t[0] + _vspV1.x, t[1] + _vspV1.y, t[2] + _vspV1.z];
+          }
+          pose.set(n, { q: [qOut.x, qOut.y, qOut.z, qOut.w], t });
+        } else {
+          if (/^FACIAL_/i.test(nd.name) && b.userData?.restPos) {
+            t = [b.position.x, b.position.y, b.position.z];
+          }
+          pose.set(n, { q: [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w], t });
+        }
+      }
+      return pose;
+    }
+
+    function sampleInterpolatedPoseMap(p0, p1, u) {
+      if (!p0 || !p1) return p1 || p0 || null;
+      const t = THREE.MathUtils.clamp(u, 0, 1);
+      if (t <= 0.001) return p0;
+      if (t >= 0.999) return p1;
+      const out = new Map();
+      for (const [n, b1] of p1.entries()) {
+        const b0 = p0.get(n);
+        if (!b0) { out.set(n, b1); continue; }
+        _vspSlerpQ0.set(b0.q[0], b0.q[1], b0.q[2], b0.q[3]);
+        _vspSlerpQ1.set(b1.q[0], b1.q[1], b1.q[2], b1.q[3]);
+        if (_vspSlerpQ0.dot(_vspSlerpQ1) < 0) _vspSlerpQ1.set(-_vspSlerpQ1.x, -_vspSlerpQ1.y, -_vspSlerpQ1.z, -_vspSlerpQ1.w);
+        _vspSlerpQ0.slerp(_vspSlerpQ1, t).normalize();
+        out.set(n, {
+          q: [_vspSlerpQ0.x, _vspSlerpQ0.y, _vspSlerpQ0.z, _vspSlerpQ0.w],
+          t: [
+            b0.t[0] + (b1.t[0] - b0.t[0]) * t,
+            b0.t[1] + (b1.t[1] - b0.t[1]) * t,
+            b0.t[2] + (b1.t[2] - b0.t[2]) * t
+          ]
+        });
+      }
+      return out;
+    }
+
+    function detectVSplatLocalBounds(model) {
+      if (!model) return null;
+      const savedPos = model.position.clone(), savedQuat = model.quaternion.clone(), savedScale = model.scale.clone();
+      model.position.set(0, 0, 0); model.quaternion.identity(); model.scale.set(1, 1, 1);
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3(), tmpBox = new THREE.Box3(), pt = new THREE.Vector3();
+      let foundPts = 0;
+      model.traverse((node) => {
+        if (node.geometry?.attributes) {
+          const attrs = node.geometry.attributes;
+          const attr = attrs.position || attrs.center || attrs.aCenter || attrs.splatCenter || attrs.centers || attrs.instancePosition || attrs.a_pos;
+          if (attr && attr.count > 10 && attr.itemSize >= 3) {
+            const step = Math.max(1, Math.floor(attr.count / 1200));
+            for (let i = 0; i < attr.count; i += step) {
+              pt.set(attr.getX(i), attr.getY(i), attr.getZ(i)).applyMatrix4(node.matrixWorld);
+              if (Number.isFinite(pt.x) && Number.isFinite(pt.y) && Number.isFinite(pt.z)) { box.expandByPoint(pt); foundPts++; }
+            }
+          }
+          if (!foundPts && node.geometry.boundingBox && !node.geometry.boundingBox.isEmpty()) {
+            tmpBox.copy(node.geometry.boundingBox).applyMatrix4(node.matrixWorld);
+            box.union(tmpBox); foundPts++;
+          }
+        }
+        if (typeof node.getBoundingBox === 'function') {
+          try {
+            const b = node.getBoundingBox(true);
+            if (b && !b.isEmpty()) { tmpBox.copy(b).applyMatrix4(node.matrixWorld); box.union(tmpBox); foundPts++; }
+          } catch (_) {}
+        }
+        if (node.boundingBox && node.boundingBox.isBox3 && !node.boundingBox.isEmpty()) {
+          tmpBox.copy(node.boundingBox).applyMatrix4(node.matrixWorld);
+          box.union(tmpBox); foundPts++;
+        }
+      });
+      model.position.copy(savedPos); model.quaternion.copy(savedQuat); model.scale.copy(savedScale);
+      model.updateMatrixWorld(true);
+      if (!foundPts || box.isEmpty()) return null;
+      return box.getSize(new THREE.Vector3());
+    }
+
     const vsplatBridge = {
       mode: 'none',
       item: null,
       liveClip: null,
-      directMutator: null,
+      clipP0: null,
+      clipP1: null,
       prevPose: null,
       lastFlushMs: 0,
       baking: false,
-      clipDur: 0.11,
+      clipDur: 0.095,
       clipElapsed: 0
     };
-
-    function detectMutableClipMutator(clip, rigMeta) {
-      if (!clip || typeof clip !== 'object' || !rigMeta?.boneByName) return null;
-      const trackSources = [clip.tracks, clip.channels, clip.samplers, clip._tracks, clip.poseTracks, clip.jointTracks].find(Array.isArray);
-      if (trackSources && trackSources.length > 0) {
-        const mapped = [];
-        for (const tr of trackSources) {
-          if (!tr) continue;
-          const rawN = tr.name || tr.nodeName || tr.jointName || tr.targetName || '';
-          const dot = rawN.lastIndexOf('.');
-          const bName = dot >= 0 ? rawN.slice(0, dot) : rawN;
-          const prop = tr.path || tr.property || (dot >= 0 ? rawN.slice(dot + 1) : '');
-          const b = rigMeta.boneByName.get(bName);
-          if (!b) continue;
-          const vals = tr.values || tr.data || tr.output;
-          if (vals && (Array.isArray(vals) || ArrayBuffer.isView(vals))) {
-            mapped.push({ b, bName, prop, vals, isPelvis: bName === 'pelvis', isRoot: bName === rigMeta.nodes?.[rigMeta.rootNode]?.name });
-          }
-        }
-        if (mapped.length >= 10) {
-          return (poseMap) => {
-            for (let i = 0; i < mapped.length; i++) {
-              const m = mapped[i], b = m.b, vals = m.vals;
-              if (m.prop === 'rotation' || m.prop === 'quaternion' || vals.length === 8 || vals.length === 4) {
-                const qx = m.isRoot ? 0 : b.quaternion.x, qy = m.isRoot ? 0 : b.quaternion.y, qz = m.isRoot ? 0 : b.quaternion.z, qw = m.isRoot ? 1 : b.quaternion.w;
-                for (let k = 0; k + 3 < vals.length; k += 4) { vals[k] = qx; vals[k + 1] = qy; vals[k + 2] = qz; vals[k + 3] = qw; }
-              } else if (m.prop === 'translation' || m.prop === 'position' || vals.length === 6 || vals.length === 3) {
-                const p = poseMap?.get(rigMeta.nodes.findIndex(nd => nd.name === m.bName));
-                if (p?.t) {
-                  for (let k = 0; k + 2 < vals.length; k += 3) { vals[k] = p.t[0]; vals[k + 1] = p.t[1]; vals[k + 2] = p.t[2]; }
-                }
-              }
-            }
-          };
-        }
-      }
-      return null;
-    }
 
     function poseChangedEnough(prevPose, currPose) {
       if (!prevPose) return true;
@@ -328,9 +427,9 @@
         const p0 = prevPose.get(n);
         if (!p0) return true;
         const dot = Math.abs(p0.q[0] * p1.q[0] + p0.q[1] * p1.q[1] + p0.q[2] * p1.q[2] + p0.q[3] * p1.q[3]);
-        if (dot < 0.9994) return true;
+        if (dot < 0.99996) return true;
         const dtSq = (p0.t[0] - p1.t[0]) ** 2 + (p0.t[1] - p1.t[1]) ** 2 + (p0.t[2] - p1.t[2]) ** 2;
-        if (dtSq > 2e-5) return true;
+        if (dtSq > 2e-6) return true;
       }
       return false;
     }
@@ -339,7 +438,8 @@
       vsplatBridge.mode = 'none';
       vsplatBridge.item = null;
       vsplatBridge.liveClip = null;
-      vsplatBridge.directMutator = null;
+      vsplatBridge.clipP0 = null;
+      vsplatBridge.clipP1 = null;
       vsplatBridge.prevPose = null;
       vsplatBridge.lastFlushMs = 0;
       vsplatBridge.baking = false;
@@ -512,17 +612,6 @@
     function isAncestor(anc, desc) { let cur = desc?.parent; while (cur) { if (cur === anc) return true; cur = cur.parent; } return false; }
 
     const skeletonBoneMapCache = new Map();
-    const retargetMappingCache = new Map();
-    const retargetClipCache = new Map();
-    const retargetObjectIds = new WeakMap();
-    let nextRetargetObjectId = 1;
-    function getRetargetObjectId(obj) {
-      if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) return 'none';
-      let id = retargetObjectIds.get(obj);
-      if (!id) { id = nextRetargetObjectId++; retargetObjectIds.set(obj, id); }
-      return id;
-    }
-
     function getSkeletonSignature(bones) {
       const names = [];
       for (let i = 0; i < bones.length; i++) if (bones[i]?.name) names.push(bones[i].name);
@@ -755,15 +844,20 @@
         }
       }
 
+      model.updateMatrixWorld(true);
+      model.getWorldDirection(_v1);
+      _v1.y = 0;
+      const rawModelWorldYaw = _v1.lengthSq() > 1e-5 ? Math.atan2(_v1.x, _v1.z) : normalizeAngle(model.rotation.y);
+      if (item) {
+        model.rotation.set(0, rawModelWorldYaw, 0);
+        model.updateMatrixWorld(true);
+      }
+
       const rigRoot = item?.rigSource || null;
       const bodyMeta = collectAllBonesAndSkeletons(model);
       if (rigRoot) {
         rigRoot.matrixAutoUpdate = true;
         restoreModelRestPose(rigRoot);
-        rigRoot.position.copy(model.position);
-        rigRoot.rotation.set(0, model.rotation.y, 0);
-        rigRoot.scale.copy(model.scale);
-        rigRoot.updateMatrixWorld(true);
       }
       const rigMeta = rigRoot ? collectAllBonesAndSkeletons(rigRoot) : null;
       robot.bones = resolveHumanoidBones(rigRoot || model);
@@ -773,15 +867,43 @@
 
       const b = robot.bones;
       if (rigRoot) {
-        robot.modelFacingOffsetYaw = 0;
+        const rigYawFix = rigRoot.userData?.yawFix || 0;
+        const vsBounds = detectVSplatLocalBounds(model);
+        if (vsBounds && vsBounds.x > 0.05 && vsBounds.z > 0.05) {
+          if (vsBounds.z > vsBounds.x * 1.22) {
+            robot.modelFacingOffsetYaw = Math.abs(rigYawFix) > 0.35 ? -rigYawFix : (Math.PI * 0.5);
+          } else if (vsBounds.x > vsBounds.z * 1.22) {
+            robot.modelFacingOffsetYaw = 0;
+          } else {
+            robot.modelFacingOffsetYaw = Math.abs(rigYawFix) > 0.35 ? -rigYawFix : 0;
+          }
+        } else {
+          robot.modelFacingOffsetYaw = Math.abs(rigYawFix) > 0.35 ? -rigYawFix : 0;
+        }
       } else {
         const skelFwdLocal = detectModelLocalForward(model, b);
         robot.modelFacingOffsetYaw = item ? Math.atan2(skelFwdLocal.x, skelFwdLocal.z) : 0;
       }
 
+      const worldYaw = item ? normalizeAngle(rawModelWorldYaw + robot.modelFacingOffsetYaw) : 0;
+      if (rigRoot) {
+        rigRoot.position.copy(model.position);
+        rigRoot.rotation.set(0, worldYaw, 0);
+        rigRoot.scale.copy(model.scale);
+        rigRoot.updateMatrixWorld(true);
+        if (b.hips && !b.hips.userData.restWorldInnerQuatInv) {
+          const inner = rigRoot.children?.[0] || rigRoot;
+          inner.updateMatrixWorld(true);
+          inner.getWorldQuaternion(_q1).invert();
+          b.hips.getWorldQuaternion(_q2);
+          const rwInner = _q1.multiply(_q2).normalize();
+          b.hips.userData.restWorldInnerQuat = rwInner.clone();
+          b.hips.userData.restWorldInnerQuatInv = rwInner.clone().invert();
+        }
+      }
+
       model.updateMatrixWorld(true);
       const rootY = model.position.y || 0;
-      const worldYaw = item ? normalizeAngle(model.rotation.y + robot.modelFacingOffsetYaw) : 0;
       const fwdZ = new THREE.Vector3(Math.sin(worldYaw), 0, Math.cos(worldYaw)).normalize();
       const leftX = new THREE.Vector3(Math.cos(worldYaw), 0, -Math.sin(worldYaw)).normalize();
       const rightX = leftX.clone().negate();
@@ -872,7 +994,7 @@
           const list = [];
           for (let j = 1; j <= 3; j++) {
             const fBone = b[`${side}hand${fName}${j}`]; if (!fBone) continue;
-            const childBone = b[`${side}hand${fName}${j + 1}`] || fBone.children?.[0]; if (!childBone) continue;
+            const childBone = b[`${side}hand${fName}${j + 1}`] || (fBone.children || []).find(c => c.isBone || c.type === 'Bone'); if (!childBone) continue;
             fBone.getWorldPosition(_v1); childBone.getWorldPosition(_v2);
             const boneDir = _v2.clone().sub(_v1);
             if (boneDir.lengthSq() < 1e-6) continue; boneDir.normalize();
@@ -1296,7 +1418,6 @@
       if (slot?.heldEntity) return { kind: 'place_item', pose, toolShape: 'item', semanticMeaning: 'wear_item' };
       if (robot.sparring?.active && pose === 'fist' && (normalSpeed > 0.22 || penetration > 0.018)) return { kind: 'punch', pose, toolShape: 'fist', semanticMeaning: 'combat_punch' };
       if (pose === 'point' || (hs?.isPoking && tangentSpeed < 0.28)) return { kind: 'poke', pose, toolShape: 'finger', semanticMeaning: 'finger_poke' };
-      // Realistic shove detection: fast push OR deep sustained push into torso/hips/shoulders
       if ((normalSpeed > 0.72 || penetration > 0.032) && (part === 'chest' || part === 'hips' || part === 'head' || part.includes('shoulder'))) {
         return { kind: 'shove', pose, toolShape: 'palm', semanticMeaning: 'heavy_shove' };
       }
@@ -1351,7 +1472,6 @@
         return;
       }
 
-      // Realistic Shove / Push -> Physical lean, momentum transfer, arm brace & balance recovery step
       const spd = THREE.MathUtils.clamp(Math.max(normalSpeed, penetration * 11.0), 0.65, 2.6), massRatio = 68.0 / Math.max(40, embodiedSelf.body.estimatedBodyMassKg || 68.0);
       if (part === 'head') {
         robot.spring.headVel.x += rightDot * spd * 1.15; robot.spring.headVel.y += fwdDot * spd * 1.05;
@@ -1674,7 +1794,7 @@
       const geo = APP.bvh?.analyzeEntityGeometry?.(targetEnt), b = geo?.bounds || getEntityBoundsWorld(targetEnt), sx = b ? b.size[0] : 0.12, sy = b ? b.size[1] : 0.12, sz = b ? b.size[2] : 0.12, minD = Math.min(sx, sy, sz), maxD = Math.max(sx, sy, sz), shape = geo?.shape || 'box_or_block';
       if (shape === 'wheel_ring') return [[0.58,0.68,0.72],[0.88,0.98,0.78],[0.88,0.98,0.78],[0.82,0.92,0.72],[0.75,0.85,0.68]];
       if (shape === 'flat_board_or_tray' || shape === 'soft_cloth') { const ec = THREE.MathUtils.clamp(0.45 + (0.08 - Math.min(0.08, minD)) * 3.5, 0.35, 0.78); return [[0.22,0.28,0.30],[ec,ec*0.9,0.45],[ec,ec*0.9,0.45],[ec*0.95,ec*0.85,0.42],[ec*0.9,ec*0.8,0.40]]; }
-      if (shape === 'sphere') { const c = THREE.MathUtils.clamp(0.92 - maxD * 1.2, 0.28, 0.88); return [[c*0.65,c*0.75,c*0.80],[c*0.85,c*0.95,c*0.72],[c*0.88,c*0.98,c*0.75],[c*0.85,c*0.95,c*0.72],[c*0.78,c*0.88,c*0.68]]; }
+      if (shape === 'sphere') { const c = THREE.MathUtils.clamp(0.92 - maxD * 1.2, 0.28, 0.88); return [[c*0.65,c*0.75,c*0.80],[c*0.85,c*0.95,c*0.72],[c*0.88,c*0.98,0.75],[c*0.85,c*0.95,c*0.72],[c*0.78,c*0.88,c*0.68]]; }
       if (shape === 'cylinder_or_bottle' || shape === 'tall_pole_or_rod') { const c = THREE.MathUtils.clamp(1.12 - Math.min(sx, sz) * 2.1, 0.42, 1.15); return [[c*0.72,c*0.82,c*0.85],[c,c*1.05,c*0.82],[c,c*1.05,c*0.82],[c*0.98,c*1.02,c*0.80],[c*0.92,c*0.96,c*0.76]]; }
       const bc = THREE.MathUtils.clamp(0.86 - minD * 1.4, 0.28, 0.92);
       return [[bc*0.60,bc*0.72,bc*0.75],[bc,bc*0.95,bc*0.72],[bc,bc*0.95,bc*0.72],[bc*0.96,bc*0.92,bc*0.70],[bc*0.90,bc*0.88,bc*0.66]];
@@ -2156,7 +2276,6 @@
       const layerHeadBias = (!isFallingNow && !isJumpingNow && robot.mode !== 'improvise' && robot.mode !== 'play_clip' && !robot.copyTeacherActive && C.fn.stepAnimationLayers)
         ? C.fn.stepAnimationLayers(dt, elapsedSec, nowMs, tgtState, _tgtArmL, _tgtArmR, _hLFwd, _hLPalm, _hRFwd, _hRPalm) : { yaw: 0, pitch: 0, roll: 0 };
 
-      // Full-body FBX merging for both `fbx_inspired` mode and AI `animLayer.overlay` (concept-driven FBX from /assets/)
       if (!isFallingNow && !isJumpingNow && C.fn.sampleTrackFrame) {
         if (robot.mode === 'fbx_inspired' && robot.fbxTracks?.frames?.length) {
           const sF = C.fn.sampleTrackFrame(robot.fbxTracks, robot.fbxTime, robot.fbxMirror, robot.fbxAmp || 1);
@@ -2514,7 +2633,6 @@
       const allInteractive = APP.bvh ? APP.bvh.getInteractiveEntities() : [];
       C.fn.updateWalkingAndFeet?.(dt, moveSpeed, moveDirX, moveDirZ, turnDelta, customLFoot, customRFoot, styleLiftBoost, tgtState, ikHandles, _bodyRight);
 
-      // Clamp grounded feet to detected floor/table/plane surfaces
       if (!robot.jumpTask?.active && !robot.fallTask?.active && !robot.hangTask && !robot.mountTask) {
         if (!robot.feet.left.stepping && !ikHandles.left_foot.overrideActive && !robot.legGrabOverride.left) {
           const fyL = getSupportSurfaceYAt(robot.feet.left.cur.x, robot.feet.left.cur.z, robot.feet.left.cur.y + 0.14);
@@ -2675,7 +2793,6 @@
       solveArm('left', robot.curLArmLocal, robot.curLFwdLocal, robot.curLPalmLocal, _prevArmWL, _handVelL, 0.56);
       solveArm('right', robot.curRArmLocal, robot.curRFwdLocal, robot.curRPalmLocal, _prevArmWR, _handVelR, -0.56);
 
-      // Merge FBX bone deltas with AI & IK while respecting active grabs, IK handles & gaze
       if (fbxDirectBoneFrame?.deltas && !robot.bodyGrabs.left && !robot.bodyGrabs.right && !ikMode) {
         const legsFree = !robot.walkTarget.active && !robot.jumpTask?.active && !robot.fallTask?.active && !robot.mountTask && !robot.hangTask && moveSpeed < 0.05;
         applyHybridFbxBoneDeltas(fbxDirectBoneFrame.deltas, fbxDirectBoneFrame.weights, {
@@ -2760,7 +2877,7 @@
         leftFoot: findB('leftfoot', [/^foot_l$/i, /leftfoot$/i, /foot[_.]?l/i]),
         leftToe: findB('lefttoebase', [/^ball_l$/i, /lefttoebase/i, /toe[_.]?l/i]),
         rightThigh: findB('rightupleg', [/^thigh_r$/i, /rightupleg/i, /thigh[_.]?r/i]),
-        rightCalf: findB('rightleg', [/^calf_r$/i, /rightleg$/i, /shin[_.]?r/i]),
+        rightCalf: findB('rightleg', [/^calf_r$/i, /rightleg/i, /shin[_.]?r/i]),
         rightFoot: findB('rightfoot', [/^foot_r$/i, /rightfoot$/i, /foot[_.]?r/i]),
         rightToe: findB('righttoebase', [/^ball_r$/i, /righttoebase/i, /toe[_.]?r/i]),
         jaw: bones.find(b => /^FACIAL_C_Jaw$|facial.*jaw$|^jaw$/i.test(b.name || '')) || null,
@@ -3117,13 +3234,15 @@
     function getGrabbedBoneWorldPos(grip, outV) { if (!grip?.bone) return false; grip.bone.updateMatrixWorld(true); outV.copy(grip.boneLocalPt).applyMatrix4(grip.bone.matrixWorld); return true; }
 
     // ==================================================================
-    // 10. SELF-ADAPTING LIVE VSPLAT BRIDGE + EXPORTS
+    // 10. ALIGNED LIVE VSPLAT BRIDGE + EXPORTS
     // ==================================================================
+    APP.captureRigPoseMap = captureRigPoseMapFixed;
+
     function flushRobotBody(dt = 0.016) {
       const item = robot.activeAIItem;
       if (!robot.root || !item) return;
 
-      // Path 1: Direct internal Three.js / armature joints on the VSplat instance
+      // Path 1: Direct internal Three.js / armature joints if VSplat exposes live objects
       if (robot._vsplatMeta && robot._vsplatMeta.bones.length > 0 && !robot._rigRoot) {
         if (flushVSplatRig(robot.root, robot._vsplatMeta, robot._vsplatMeta.bones)) {
           vsplatBridge.mode = 'direct_bones';
@@ -3132,8 +3251,8 @@
         }
       }
 
-      // Path 2: Bridge solved 441-joint rigSource -> @viggle/splat-engine-three SplatClip
-      if (!robot._rigRoot || !APP.captureRigPoseMap || !APP.buildVSplatLivePoseGlb || !APP.SplatClipLoader) return;
+      // Path 2: Continuous smooth micro-clip bridge for @viggle/splat-engine-three
+      if (!robot._rigRoot || !APP.buildVSplatLivePoseGlb || !APP.SplatClipLoader) return;
       const skelBytes = APP.getVSplatSkeletonBytes?.(item);
       if (!skelBytes) return;
 
@@ -3142,7 +3261,6 @@
         vsplatBridge.item = item;
       }
 
-      // Step active clip interpolation smoothly each frame
       if (vsplatBridge.mode === 'micro_clip' && vsplatBridge.liveClip && typeof robot.root.update === 'function') {
         robot.root.paused = false;
         const nextT = Math.min(vsplatBridge.clipDur, vsplatBridge.clipElapsed + dt);
@@ -3151,46 +3269,47 @@
         if (step > 0) robot.root.update(step);
       }
 
-      const currPose = APP.captureRigPoseMap(robot._rigRoot);
+      const currPose = captureRigPoseMapFixed(robot._rigRoot);
       if (!currPose) return;
 
-      // If direct clip mutation was detected, write 60 FPS immediately
-      if (vsplatBridge.mode === 'clip_direct' && vsplatBridge.directMutator) {
-        vsplatBridge.directMutator(currPose);
-        robot.root.paused = false;
-        robot.root.time = 0;
-        robot.root.update?.(0);
-        return;
-      }
-
       const nowMs = performance.now();
-      const minIntervalMs = (robot.walkTarget.active || robot.mode !== 'idle' || robot.handTasks.left || robot.handTasks.right || robot.isSpeaking || ikMode) ? 85 : 170;
+      const isActiveMotion = !!(
+        robot.walkTarget.active ||
+        robot.mode !== 'idle' ||
+        robot.handTasks.left ||
+        robot.handTasks.right ||
+        robot.bimanual.active ||
+        robot.isSpeaking ||
+        APP.botSpeaking ||
+        robot.bodyGrabs.left ||
+        robot.bodyGrabs.right ||
+        ikMode
+      );
+      const minIntervalMs = isActiveMotion ? 55 : 110;
       if (vsplatBridge.baking || (vsplatBridge.liveClip && nowMs - vsplatBridge.lastFlushMs < minIntervalMs)) return;
       if (vsplatBridge.liveClip && !poseChangedEnough(vsplatBridge.prevPose, currPose)) return;
 
       vsplatBridge.baking = true;
       vsplatBridge.lastFlushMs = nowMs;
-      const dur = 0.11;
-      const glb = APP.buildVSplatLivePoseGlb(skelBytes, vsplatBridge.prevPose || currPose, currPose, dur);
+
+      const startPose = (vsplatBridge.clipP0 && vsplatBridge.clipP1 && vsplatBridge.clipDur > 0)
+        ? sampleInterpolatedPoseMap(
+            vsplatBridge.clipP0,
+            vsplatBridge.clipP1,
+            THREE.MathUtils.clamp(vsplatBridge.clipElapsed / vsplatBridge.clipDur, 0, 1)
+          )
+        : (vsplatBridge.prevPose || currPose);
+
+      const dur = vsplatBridge.liveClip ? 0.095 : 0.04;
+      const glb = APP.buildVSplatLivePoseGlb(skelBytes, startPose, currPose, dur);
       vsplatBridge.prevPose = currPose;
 
       new APP.SplatClipLoader().parseAsync(glb).then((clip) => {
         vsplatBridge.baking = false;
         if (!clip || robot.activeAIItem !== item) return;
-        if (vsplatBridge.mode === 'none') {
-          const mut = detectMutableClipMutator(clip, robot._rigRoot.userData?.skelMeta);
-          if (mut) {
-            vsplatBridge.mode = 'clip_direct';
-            vsplatBridge.directMutator = mut;
-            vsplatBridge.liveClip = clip;
-            robot.root.play(clip, { loop: true });
-            robot.root.time = 0;
-            robot.root.paused = false;
-            robot.root.update?.(0);
-            return;
-          }
-          vsplatBridge.mode = 'micro_clip';
-        }
+        vsplatBridge.mode = 'micro_clip';
+        vsplatBridge.clipP0 = startPose;
+        vsplatBridge.clipP1 = currPose;
         vsplatBridge.liveClip = clip;
         vsplatBridge.clipDur = Number(clip.duration) || dur;
         vsplatBridge.clipElapsed = 0;
