@@ -1055,6 +1055,7 @@
         blendFbxBoneKey('neck', boneDeltas.neck, wSpine * (flags.lookPriority ? 0.35 : 0.75), 0.75, 0.75);
         if (!flags.lookPriority) blendFbxBoneKey('head', boneDeltas.head, wSpine * 0.55, 0.70, 0.80);
       }
+      if (robot.isVsplatAI) return;
       const wL = THREE.MathUtils.clamp(weights?.leftArm ?? 0, 0, 0.85);
       if (wL > 0.05 && flags.lFree) {
         blendFbxBoneKey('leftshoulder', boneDeltas.leftshoulder, wL * 0.70, 0.60, 0.45);
@@ -1943,7 +1944,7 @@
     const _spanLocal = new THREE.Vector3(), _spanExp = new THREE.Vector3(), _spanCur = new THREE.Vector3(), _spanAlignQ = new THREE.Quaternion(), _heldMidGrip = new THREE.Vector3();
     const _twoHandPosW = new THREE.Vector3(), _twoHandQuatW = new THREE.Quaternion(), _twoHandBotQ = new THREE.Quaternion(), _twoHandWheelQ = new THREE.Quaternion();
 
-    functionstepHeldObjectsPhysics(dt, nowMs, twoHandTargetObjPosW, twoHandTargetObjQuatW) {
+    function stepHeldObjectsPhysics(dt, nowMs, twoHandTargetObjPosW, twoHandTargetObjQuatW) {
       const b = robot.bones;
       ['left', 'right'].forEach((side) => {
         const slot = robot.held[side], handBone = side === 'left' ? b.lefthand : b.righthand;
