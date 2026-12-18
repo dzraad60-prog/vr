@@ -52,6 +52,18 @@
       notes: '3x faster realtime voice (0.39s), echo handling, Proactive Video & 2,000+ voices. Pair with a Builder AI.'
     },
     {
+      id: 'gemini-live-duplex-1',
+      label: 'Gemini Live Duplex 1 (Full-Duplex Audio + Video · Live Interactions API)',
+      provider: 'gemini',
+      supportsVision: true,
+      supportsTools: true,
+      supportsLiveWS: false,
+      supportsLiveInteractions: true,
+      supportsRest: false,
+      liveProtocol: 'interactions',
+      notes: 'Google full-duplex model: listens, watches and speaks simultaneously. English-optimized. Requires the new Live Interactions API transport; NOT compatible with the legacy BidiGenerateContent WebSocket.'
+    },
+    {
       id: 'gemini-3.8-flash',
       label: 'Gemini 3.8 Flash (Fast Multimodal & 3D Coding)',
       provider: 'gemini',
@@ -723,7 +735,8 @@
   if (!APP._aiModelsMicHooked) {
     APP._aiModelsMicHooked = true;
     APP.on?.('mic:changed', (active) => {
-      const isLive = !!getSelectedModel().supportsLiveWS;
+      const selected = getSelectedModel();
+      const isLive = !!(selected.supportsLiveWS || selected.supportsLiveInteractions);
       if (!isLive && groqVoiceEnabled && getKey('groq') && active) {
         startGroqVoiceMic().catch(() => {});
       } else if (!active || isLive) {
@@ -1524,6 +1537,9 @@
 
   async function chat(rawOpts = {}) {
     const model = getSelectedModel();
+    if (model.supportsLiveInteractions) {
+      return { ok: false, modelId: model.id, provider: 'gemini', error: 'Gemini Live Duplex 1 is registered, but this project still needs its Live Interactions API transport. The existing Gemini Live connection uses the legacy BidiGenerateContent protocol, which Duplex 1 does not support. Upload the file that implements APP.bot microphone/WebSocket/WebRTC connection so I can wire Duplex 1 without breaking Gemini 4 Live.' };
+    }
     if (model.supportsLiveWS && !model.supportsRest) {
       if (APP.bot?.sendLiveText) {
         try {
@@ -1598,7 +1614,7 @@
       mount.innerHTML = [
         '<div style="font-size:12px;color:#94a3b8;line-height:1.45;background:rgba(255,255,255,0.04);padding:10px;border-radius:10px;">',
         '  <strong style="color:#00f0b4;">Fast Gemini 4 + Free OpenRouter + Qwen Image + Self-Improving Brain:</strong><br>',
-        '  • <strong>Google Gemini (Free Tier):</strong> <code>gemini-4-hydrogen</code> &amp; <code>gemini-4-live</code> (3x faster realtime voice &amp; echo handling).<br>',
+        '  • <strong>Google Gemini:</strong> <code>gemini-4-hydrogen</code>, <code>gemini-4-live</code>, and <code>gemini-live-duplex-1</code> (full-duplex audio/video; requires Live Interactions transport).<br>',
         '  • <strong>OpenRouter (:free):</strong> Nemotron 3 Ultra 550B, Qwen 3.8 27B, Nemotron 3.5 VL, ERNIE 5.5, North Mini Code &amp; Gemma 4.<br>',
         '  • <strong>Qwen Free Image Edit &amp; Gen:</strong> <code>Qwen-Image-Edit-Fast</code> / <code>Qwen-Image-2.1</code> on ZeroGPU.',
         '</div>',
@@ -1675,7 +1691,7 @@
       openrouter: document.createElement('optgroup'),
       anthropic: document.createElement('optgroup')
     };
-    groups.gemini.label = 'Google Gemini Direct (Hydrogen, 4 Live, 3.8, 3.6, 3.5-Lite, 3.8 Live)';
+    groups.gemini.label = 'Google Gemini Direct (Hydrogen, Live Duplex 1, 4 Live, 3.8, 3.6, 3.5-Lite, 3.8 Live)';
     groups.openrouter.label = 'OpenRouter Free Models ($0 :free)';
     groups.anthropic.label = 'Anthropic Claude';
 
@@ -1730,7 +1746,7 @@
     setBuilderModel,
     getLiveScope: () => liveScope,
     setLiveScope,
-    isLiveModelSelected: () => !!getSelectedModel().supportsLiveWS,
+    isLiveModelSelected: () => { const m = getSelectedModel(); return !!(m.supportsLiveWS || m.supportsLiveInteractions); },
     getKey,
     getKeyPool,
     setKey,

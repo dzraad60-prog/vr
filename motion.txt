@@ -1,13 +1,6 @@
-
-
-
-# ======================================================================
-# motion.txt — Hybrid FBX + AI Improv + IK Motion, Gait & Grasp (v6.4)
-# ======================================================================
-
 @ability: robot_motion_subsystem
 @autorun
-@desc: Smart GitHub/local FBX discovery & preloading, full-skeleton IK extraction, FBX+IK concept merging, rich emotional & per-sentence gesture synthesis (confused, annoyed, relief, thinking, excited, disappointed, shy, proud, skeptical, etc.), training_memory.txt integration, borderless locomotion, natural non-slippery touch, Capture-Point balance, and 1H/2H BVH grasping.
+@desc: Smart GitHub/local FBX discovery, raw FBX byte caching for native 441-joint VSplat retargeting, full-skeleton IK extraction, FBX+IK concept merging, rich emotional & per-sentence gesture synthesis, training_memory.txt integration, borderless locomotion, natural non-slippery touch, Capture-Point balance, and 1H/2H BVH grasping.
 @match: motion subsystem
 @code:
 (function () {
@@ -26,6 +19,8 @@
       getSupportTable, scoreNameMatch, resolveSceneTarget, listAvailableTargetsSummary,
       computePrecisionPlaceTransform, saveLearnerState
     } = C;
+
+    if (!fbxState.rawFbxCache) fbxState.rawFbxCache = new Map();
 
     const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3();
     const _taskV1 = new THREE.Vector3(), _taskV2 = new THREE.Vector3(), _taskV3 = new THREE.Vector3(), _taskV4 = new THREE.Vector3();
@@ -165,7 +160,7 @@
     async function ensureFbxLoader() {
       if (APP.fbxLoader) return APP.fbxLoader;
       if (APP.FBXLoader) { APP.fbxLoader = new APP.FBXLoader(); return APP.fbxLoader; }
-      if (THREE.FBXLoader) { APP.fbxLoader = new THREE.FBXLoader(); return APP.fbxLoader; }
+      if (THREE.FBXLoader) { APP.FBXLoader = THREE.FBXLoader; APP.fbxLoader = new THREE.FBXLoader(); return APP.fbxLoader; }
       for (const p of ['three/addons/loaders/FBXLoader.js', 'three/examples/jsm/loaders/FBXLoader.js']) {
         try { const mod = await import(p); if (mod?.FBXLoader) { APP.FBXLoader = mod.FBXLoader; APP.fbxLoader = new APP.FBXLoader(); return APP.fbxLoader; } } catch (_) {}
       }
@@ -391,17 +386,35 @@
 
     async function loadClipTracksForEntry(best, isLocoOverride = null) {
       if (!best) return null;
-      if (fbxState.clipCache.has(best.path)) return { match: best, tracks: fbxState.clipCache.get(best.path) };
+      if (fbxState.clipCache.has(best.path) && fbxState.rawFbxCache.has(best.path)) {
+        return { match: best, tracks: fbxState.clipCache.get(best.path), rawBytes: fbxState.rawFbxCache.get(best.path) };
+      }
       if (fbxState.clipLoadPromises.has(best.path)) return await fbxState.clipLoadPromises.get(best.path);
       const loader = await ensureFbxLoader(); if (!loader) return null;
       const p = (async () => {
         try {
-          let fbxObj = null;
-          for (const u of [best.url, best.rawUrl]) { if (!u || fbxState.failedUrls.has(u)) continue; try { fbxObj = await new Promise((res, rej) => loader.load(u, res, undefined, rej)); break; } catch (_) { fbxState.failedUrls.add(u); } }
-          if (!fbxObj?.animations?.[0]) return null;
-          const isLoco = isLocoOverride !== null ? isLocoOverride : best.isLocomotion;
-          const tracks = extractInspirationTracks(fbxObj, fbxObj.animations[0], isLoco, isLoco || best.isIdle || best.concepts.includes('dance'));
-          fbxState.clipCache.set(best.path, tracks); return { match: best, tracks };
+          let ab = fbxState.rawFbxCache.get(best.path) || null;
+          if (!ab) {
+            for (const u of [best.url, best.rawUrl]) {
+              if (!u || fbxState.failedUrls.has(u)) continue;
+              try {
+                const res = await fetch(u, { cache: 'default' });
+                if (res.ok) { ab = await res.arrayBuffer(); break; }
+                fbxState.failedUrls.add(u);
+              } catch (_) { fbxState.failedUrls.add(u); }
+            }
+          }
+          if (!ab) return null;
+          fbxState.rawFbxCache.set(best.path, ab);
+          let tracks = fbxState.clipCache.get(best.path);
+          if (!tracks) {
+            const fbxObj = loader.parse(ab.slice(0), '');
+            if (!fbxObj?.animations?.[0]) return null;
+            const isLoco = isLocoOverride !== null ? isLocoOverride : best.isLocomotion;
+            tracks = extractInspirationTracks(fbxObj, fbxObj.animations[0], isLoco, isLoco || best.isIdle || best.concepts.includes('dance'));
+            fbxState.clipCache.set(best.path, tracks);
+          }
+          return { match: best, tracks, rawBytes: ab };
         } catch (_) { return null; } finally { fbxState.clipLoadPromises.delete(best.path); }
       })();
       fbxState.clipLoadPromises.set(best.path, p); return await p;
@@ -422,27 +435,27 @@
     function preloadKeyFbxAnimations() {
       if (fbxState.preloadStarted || !fbxState.catalog.length) return;
       fbxState.preloadStarted = true;
-      const priorityQueries = ['idle', 'walking', 'exciting walk', 'disappointed walk', 'annoyed', 'relief', 'shy', 'proud', 'surprised', 'skeptical', 'boxing', 'fight idle', 'punch', 'kick', 'dodge', 'grab', 'excited', 'disappointed', 'confused', 'arguing', 'saying_no', 'agree', 'shrug', 'thinking', 'pointing_back', 'wave', 'bow', 'talking', 'dance'];
+      const priorityQueries = ['idle', 'walking', 'talking', 'exciting walk', 'disappointed walk', 'annoyed', 'relief', 'shy', 'proud', 'surprised', 'skeptical', 'boxing', 'fight idle', 'punch', 'kick', 'dodge', 'grab', 'excited', 'disappointed', 'confused', 'arguing', 'saying_no', 'agree', 'shrug', 'thinking', 'pointing_back', 'wave', 'bow', 'dance'];
       const chosen = [], seen = new Set();
       for (const pq of priorityQueries) { const res = searchAnimations(pq, { allowVariation: false }); for (const h of res.slice(0, 2)) { if (!seen.has(h.entry.path)) { seen.add(h.entry.path); chosen.push(h.entry); } } }
-      (async () => { for (const entry of chosen) { if (fbxState.clipCache.has(entry.path)) continue; await loadClipTracksForEntry(entry, entry.isLocomotion); await new Promise((r) => setTimeout(r, 65)); } })().catch(() => {});
+      (async () => { for (const entry of chosen) { if (fbxState.clipCache.has(entry.path) && fbxState.rawFbxCache.has(entry.path)) continue; await loadClipTracksForEntry(entry, entry.isLocomotion); await new Promise((r) => setTimeout(r, 55)); } })().catch(() => {});
     }
 
     function ensureIdleTracks() {
       if (robot.idleTracks || robot.idleLoadStarted || !fbxState.catalog.length) return;
       robot.idleLoadStarted = true;
-      APP.fbx.getIdleTracks().then((res) => { if (res?.tracks?.frames?.length) { robot.idleTracks = res.tracks; robot.idleName = res.match?.name || 'idle.fbx'; } else robot.idleLoadStarted = false; }).catch(() => { robot.idleLoadStarted = false; });
+      APP.fbx.getIdleTracks().then((res) => { if (res?.tracks?.frames?.length) { robot.idleTracks = res.tracks; robot.idleName = res.match?.name || 'idle.fbx'; robot.idlePath = res.match?.path || null; } else robot.idleLoadStarted = false; }).catch(() => { robot.idleLoadStarted = false; });
     }
     function ensureDefaultWalkTracks() {
       if (robot.defaultWalkTracks || robot.defaultWalkLoadStarted || !fbxState.catalog.length) return;
       robot.defaultWalkLoadStarted = true;
-      findAndLoadFbxTracks('walking', { onlyLocomotion: true, allowVariation: false }).then((res) => { if (res?.tracks?.frames?.length) robot.defaultWalkTracks = res.tracks; }).catch(() => {});
+      findAndLoadFbxTracks('walking', { onlyLocomotion: true, allowVariation: false }).then((res) => { if (res?.tracks?.frames?.length) { robot.defaultWalkTracks = res.tracks; robot.defaultWalkPath = res.match?.path || null; } }).catch(() => {});
     }
 
     function sampleTrackFrame(tracks, tSec, mirror = false, amp = 1.0) {
       const frames = tracks.frames, dur = tracks.duration || 1.0, ft = ((tSec % dur) + dur) % dur;
       let idx = 0; while (idx < frames.length - 2 && frames[idx + 1].t < ft) idx++;
-      const fA = frames[idx], fB = Math.min(idx + 1, frames.length - 1), alpha = THREE.MathUtils.clamp((ft - fA.t) / Math.max(1e-4, fB.t - fA.t), 0, 1);
+      const fA = frames[idx], fB = frames[Math.min(idx + 1, frames.length - 1)], alpha = THREE.MathUtils.clamp((ft - fA.t) / Math.max(1e-4, fB.t - fA.t), 0, 1);
       const mir = mirror ? -1 : 1, lKey = mirror ? 'rArm' : 'lArm', rKey = mirror ? 'lArm' : 'rArm', lfKey = mirror ? 'rFwd' : 'lFwd', lpKey = mirror ? 'rPalm' : 'lPalm', rfKey = mirror ? 'lFwd' : 'rFwd', rpKey = mirror ? 'lPalm' : 'rPalm';
       const fL = mirror ? fA.rFingers : fA.lFingers, fLB = mirror ? fB.rFingers : fB.lFingers, fR = mirror ? fA.lFingers : fA.rFingers, fRB = mirror ? fB.lFingers : fB.rFingers;
       let boneDeltas = null;
@@ -485,14 +498,14 @@
         const isWalkingNow = !!robot.walkTarget.active;
         const loaded = await findAndLoadFbxTracks(intent, { onlyLocomotion: isWalkingNow && STYLED_LOCOMOTION_REGEX.test(low) });
         if (isWalkingNow) {
-          if (loaded && loaded.match.isLocomotion) { setWalkStyle(loaded.match.name, loaded.tracks); return { status: 'adapted_walk', found: true, fbx_used: loaded.match.path }; }
+          if (loaded && loaded.match.isLocomotion) { setWalkStyle(loaded.match.name, loaded.tracks, loaded.match.path); return { status: 'adapted_walk', found: true, fbx_used: loaded.match.path }; }
           return playLayeredBehavior(intent, { emotion: goalSpec.emotion || intent, loop: !!goalSpec.loop, speed: goalSpec.speed, amplitude: goalSpec.amplitude, preloaded: loaded });
         }
-        if (STYLED_LOCOMOTION_REGEX.test(low) || (loaded && loaded.match.isLocomotion)) return walkWithStyle(loaded ? loaded.match.name : intent, loaded ? loaded.tracks : null, goalSpec.target || 6.0, goalSpec.speed || 1.0);
+        if (STYLED_LOCOMOTION_REGEX.test(low) || (loaded && loaded.match.isLocomotion)) return walkWithStyle(loaded ? loaded.match.name : intent, loaded ? loaded.tracks : null, goalSpec.target || 6.0, goalSpec.speed || 1.0, loaded?.match?.path || null);
         if (!loaded) return playLayeredBehavior(intent, { emotion: goalSpec.emotion || intent, loop: !!goalSpec.loop });
         const holdingAny = !!(robot.held.left.obj || robot.held.right.obj || robot.held.left.sharedObj || robot.activePostureHold || isActionBusy());
         if (holdingAny) return playLayeredBehavior(intent, { emotion: goalSpec.emotion || intent, loop: !!goalSpec.loop, preloaded: loaded });
-        startInspiredAction(loaded.match.name, loaded.tracks, Object.assign({}, goalSpec, { loop: goalSpec.loop ?? /(dance|groove|party|idle)/i.test(low + ' ' + loaded.match.name) }));
+        startInspiredAction(loaded.match.name, loaded.tracks, Object.assign({}, goalSpec, { path: loaded.match.path, loop: goalSpec.loop ?? /(dance|groove|party|idle)/i.test(low + ' ' + loaded.match.name) }));
         return { status: 'started', found: true, fbx_used: loaded.match.path };
       },
       spawnFBX: async (filename, x = 0.6, y = 0, z = -1.2) => {
@@ -529,7 +542,7 @@
           }
         }
       };
-      findAndLoadFbxTracks('fight idle boxing guard', { excludeLocomotion: true, allowVariation: false }).then((res) => { if (res?.tracks) sp.guardTracks = res.tracks; }).catch(() => {});
+      findAndLoadFbxTracks('fight idle boxing guard', { excludeLocomotion: true, allowVariation: false }).then((res) => { if (res?.tracks) { sp.guardTracks = res.tracks; sp.guardFbxPath = res.match?.path || null; } }).catch(() => {});
       loadPool(['punch', 'jab', 'hook', 'boxing punch'], sp.punchTracks).catch(() => {});
       loadPool(['kick', 'kicking', 'roundhouse'], sp.kickTracks).catch(() => {});
       loadPool(['dodge', 'slip', 'evade', 'block'], sp.dodgeTracks).catch(() => {});
@@ -544,15 +557,15 @@
       let chosen = moveKind === 'kick' ? pick(sp.kickTracks) : (moveKind === 'dodge' ? pick(sp.dodgeTracks) : pick(sp.punchTracks));
       if (!chosen && moveKind === 'kick') { chosen = pick(sp.punchTracks); moveKind = 'punch'; }
       sp.phase = moveKind; sp.activeMoveKind = moveKind; sp.activeMoveTime = 0; sp.activeMoveMirror = Math.random() < 0.45;
-      if (chosen?.tracks) { sp.activeMoveTracks = chosen.tracks; sp.activeMoveDur = Math.min(1.15, chosen.tracks.duration || 0.75); }
-      else { sp.activeMoveTracks = null; sp.activeMoveDur = moveKind === 'kick' ? 0.68 : 0.48; }
+      if (chosen?.tracks) { sp.activeMoveTracks = chosen.tracks; sp.activeMoveFbxPath = chosen.path || null; sp.activeMoveDur = Math.min(1.15, chosen.tracks.duration || 0.75); }
+      else { sp.activeMoveTracks = null; sp.activeMoveFbxPath = null; sp.activeMoveDur = moveKind === 'kick' ? 0.68 : 0.48; }
       return true;
     }
 
     function setSparringMode(enabled = true, reason = 'user') {
       const sp = robot.sparring;
       if (!enabled) {
-        sp.active = false; sp.phase = 'guard'; sp.activeMoveTracks = null; sp.activeMoveKind = '';
+        sp.active = false; sp.phase = 'guard'; sp.activeMoveTracks = null; sp.activeMoveFbxPath = null; sp.activeMoveKind = '';
         sp.hitRecoil = 0; sp.dodgeX = 0; sp.dodgeZ = 0; sp.punchesTaken = 0;
         if (robot.mode === 'idle') { C.fn.parseFingerShapeToTargets?.('relaxed', 'left'); C.fn.parseFingerShapeToTargets?.('relaxed', 'right'); }
         setEmotionState('neutral', 0, 0);
@@ -590,7 +603,6 @@
       claimPriority(2, 'semantic_touch', `${semanticMeaning}_${part}`);
       if (!robot.lookUserForced) setLookTarget('teacher', false);
 
-      // Keep feet planted cleanly on normal touch, head rub, pat, or poke (never slip away like on ice!)
       if (kind !== 'shove' && speed < 1.30) {
         robot.phys.velX *= 0.10; robot.phys.velZ *= 0.10; robot.phys.pushAccumX = 0; robot.phys.pushAccumZ = 0;
       }
@@ -602,7 +614,6 @@
         return;
       }
 
-      // NEVER auto-enter fight mode when the user clenches their fist! Only counter if already in an explicit sparring session.
       if (robot.sparring.active && (kind === 'punch' || semanticMeaning === 'combat_punch') && speed > 0.50) {
         if (Math.random() < 0.70) triggerSparringCounter('auto');
         return;
@@ -942,7 +953,6 @@
       const mask = computePhysicalBoneMask(opts);
       if (robot.walkTarget.active && !opts.noWalkAdapt && /excit|happy|disappoint|sad|sneak|swagger|tired|run|march|proud/.test(q)) setWalkStyle(q, robot.walkStyle?.tracks || null);
 
-      // Talk-type requests use the character's imported talk FBX clips (full joint retarget) before overlay proxies or procedural fallback.
       if (/talk|speak|explain|chat|convers|argu|debate|discuss|narrat|present/.test(q) && !opts.proceduralOnly && APP.ik?.pickSpeechClip) {
         const spItem = robot.activeAIItem;
         const spIdx = APP.ik.pickSpeechClip(spItem);
@@ -1051,7 +1061,6 @@
           if (liveMask.leftArm > 0.05 && s.lArm) { const awL = w * liveMask.leftArm; tgtArmL.lerp(_v1.set(s.lArm[0] + orgMod * 0.3, s.lArm[1] + orgMod * 0.5, s.lArm[2]), awL); if (s.lFwd && hLFwd) hLFwd.lerp(_v1.set(s.lFwd[0], s.lFwd[1], s.lFwd[2]), awL).normalize(); if (s.lPalm && hLPalm) hLPalm.lerp(_v1.set(s.lPalm[0], s.lPalm[1], s.lPalm[2]), awL).normalize(); if (s.lFingers && liveMask.leftFingers > 0.2) C.fn.setFingerTargetsFromUniform?.('left', s.lFingers); }
           if (liveMask.rightArm > 0.05 && s.rArm) { const awR = w * liveMask.rightArm; tgtArmR.lerp(_v2.set(s.rArm[0] - orgMod * 0.3, s.rArm[1] - orgMod * 0.5, s.rArm[2]), awR); if (s.rFwd && hRFwd) hRFwd.lerp(_v2.set(s.rFwd[0], s.rFwd[1], s.rFwd[2]), awR).normalize(); if (s.rPalm && hRPalm) hRPalm.lerp(_v2.set(s.rPalm[0], s.rPalm[1], s.rPalm[2]), awR).normalize(); if (s.rFingers && liveMask.rightFingers > 0.2) C.fn.setFingerTargetsFromUniform?.('right', s.rFingers); }
 
-          // Merge creative IK modulation on top of FBX base motion when concept demands directional/spatial nuance
           if (ov.creativeArmMod === 'point_back') {
             const pArm = (ov.mirror ? liveMask.leftArm : liveMask.rightArm) > 0.2 ? (ov.mirror ? tgtArmL : tgtArmR) : null;
             if (pArm) { pArm.lerp(_v3.set(ov.mirror ? 0.26 : -0.26, 1.38, -0.20), w * 0.78); C.fn.parseFingerShapeToTargets?.('point', ov.mirror ? 'left' : 'right'); }
@@ -1081,7 +1090,7 @@
     }
 
     // ==================================================================
-    // 2. OPEN BORDERLESS LOCOMOTION (NO INVISIBLE OBSTACLES OR BORDERS)
+    // 2. OPEN BORDERLESS LOCOMOTION
     // ==================================================================
     function getWalkObstacles() { return []; }
     function getUserPhysicalRadius() { return 0.10; }
@@ -1152,16 +1161,16 @@
     function releaseBarHang() { if (!robot.hangTask) return; robot.hangTask = null; robot.activePostureHold = false; if (robot.mode === 'bar_hang') setRobotMode('idle'); C.fn.parseFingerShapeToTargets?.('relaxed', 'left'); C.fn.parseFingerShapeToTargets?.('relaxed', 'right'); }
     function dismount(stepOff = true) { if (!robot.mountTask) return; const ent = robot.mountTask.ent; robot.mountTask = null; robot.activePostureHold = false; if (robot.mode === 'mounted') setRobotMode('idle'); robot.posture = 'standing'; if (stepOff && ent) { const b = getEntityBoundsWorld(ent), rad = b ? Math.max(b.size[0], b.size[2]) * 0.5 : 0.45; robot.worldPos.x += rad + 0.28; } }
 
-    function setWalkStyle(name = '', tracks = null) {
+    function setWalkStyle(name = '', tracks = null, fbxPath = null) {
       const low = String(name || '').toLowerCase().trim();
       if (!low || low === 'normal' || low === 'default' || low === 'reset') { robot.walkStyle = null; return { status: 'ok', walk_style: 'normal' }; }
       const spdMul = /sprint/.test(low) ? 1.85 : (/run|jog/.test(low) ? 1.52 : (/sneak|tiptoe|limp|zombie|tired|careful|disappoint|sad/.test(low) ? 0.72 : (/march|confident|swagger|happy|casual|excit/.test(low) ? (/casual/.test(low) ? 0.88 : 1.16) : 1.0)));
       const prevNorm = robot.animLayer.gaitPhaseNorm || 0;
       if (robot.walkStyle?.tracks) { robot.animLayer.basePrev = { tracks: robot.walkStyle.tracks, time: prevNorm * (robot.walkStyle.tracks.duration || 1) }; robot.animLayer.baseBlend = 0; }
-      robot.walkStyle = { name: low, tracks: tracks || null, phase: prevNorm * (tracks?.duration || 1), speedMul: spdMul, persistent: false };
-      if (!tracks && fbxState.catalog.length) {
+      robot.walkStyle = { name: low, tracks: tracks || null, fbxPath: fbxPath || null, phase: prevNorm * (tracks?.duration || 1), speedMul: spdMul, persistent: false };
+      if ((!tracks || !fbxPath) && fbxState.catalog.length) {
         const myStyle = robot.walkStyle, query = /walk|run|jog|march|sneak/.test(low) ? low : `${low} walk`;
-        findAndLoadFbxTracks(query, { onlyLocomotion: true, emotion: low }).then((res) => { if (res?.tracks && robot.walkStyle === myStyle) { myStyle.tracks = res.tracks; myStyle.phase = (robot.animLayer.gaitPhaseNorm || 0) * (res.tracks.duration || 1); } }).catch(() => {});
+        findAndLoadFbxTracks(query, { onlyLocomotion: true, emotion: low }).then((res) => { if (res?.tracks && robot.walkStyle === myStyle) { myStyle.tracks = res.tracks; myStyle.fbxPath = res.match?.path || myStyle.fbxPath; myStyle.phase = (robot.animLayer.gaitPhaseNorm || 0) * (res.tracks.duration || 1); } }).catch(() => {});
       }
       return { status: 'ok', walk_style: low, speed_mul: spdMul, has_fbx_tracks: !!tracks };
     }
@@ -1282,8 +1291,8 @@
       return { status: 'started', walking: true, distance_m: Number(distGoal.toFixed(2)), style: robot.walkStyle?.name || 'normal', x: Number(tx.toFixed(2)), z: Number(tz.toFixed(2)) };
     }
 
-    function walkWithStyle(fbxName, tracks, targetOrDist = 6.0, speed = 1.0) {
-      setWalkStyle(fbxName, tracks);
+    function walkWithStyle(fbxName, tracks, targetOrDist = 6.0, speed = 1.0, fbxPath = null) {
+      setWalkStyle(fbxName, tracks, fbxPath);
       if (robot.walkStyle) robot.walkStyle.speedMul = THREE.MathUtils.clamp(Number(speed) || 1.0, 0.45, 2.2);
       if (typeof targetOrDist === 'string' && !/^(forward|back|left|right|ahead)$/i.test(targetOrDist.trim())) return walkTo(targetOrDist, null, null, null, fbxName);
       return walkRelative(typeof targetOrDist === 'string' ? targetOrDist : 'forward', typeof targetOrDist === 'number' ? targetOrDist : 6.0);
@@ -1487,7 +1496,7 @@
         mh.idleWeightBias = flip * (0.012 + Math.random() * 0.020);
         if (fbxState.catalog.length && Math.random() < 0.22 && !robot.animLayer.overlay && !robot.activePostureHold && !robot.walkTarget.active) {
           const idles = fbxState.catalog.filter((c) => c.isIdle);
-          if (idles.length > 1) loadClipTracksForEntry(idles[Math.floor(Math.random() * idles.length)], false).then((res) => { if (res?.tracks) robot.idleTracks = res.tracks; }).catch(() => {});
+          if (idles.length > 1) loadClipTracksForEntry(idles[Math.floor(Math.random() * idles.length)], false).then((res) => { if (res?.tracks) { robot.idleTracks = res.tracks; robot.idleName = res.match?.name || robot.idleName; robot.idlePath = res.match?.path || robot.idlePath; } }).catch(() => {});
         }
       }
       const targetBias = mh.idleWeightBias * (1.0 - embodiedSelf.body.balanceRisk * 0.65);
@@ -1629,11 +1638,11 @@
 
     function startInspiredAction(fbxName, tracks, goalSpec = {}) {
       const keepWalking = !!goalSpec.upperBodyOnly && robot.walkTarget.active, hasHeld = !!(robot.held.left.obj || robot.held.right.obj || robot.held.left.sharedObj);
-      if (keepWalking || hasHeld) return playLayeredBehavior(fbxName, Object.assign({}, goalSpec, { preloaded: { match: { name: fbxName, path: fbxName }, tracks } }));
+      if (keepWalking || hasHeld) return playLayeredBehavior(fbxName, Object.assign({}, goalSpec, { preloaded: { match: { name: fbxName, path: goalSpec.path || fbxName }, tracks } }));
       const continuing = !!_runningQueuedStep, epoch = continuing ? robot.actionEpoch : bumpActionEpoch(true, !continuing);
       if (!continuing) claimPriority(3, 'fbx_action', fbxName);
       releaseBarHang(); C.fn.clearHandleOverrides?.(); if (robot.mountTask) dismount(true); robot.walkTarget.active = false; robot.walkQueue = [];
-      robot.fbxName = fbxName; robot.fbxTracks = tracks; robot.fbxTime = 0; robot.fbxTotalSec = 0;
+      robot.fbxName = fbxName; robot.fbxPath = goalSpec.path || null; robot.fbxTracks = tracks; robot.fbxTime = 0; robot.fbxTotalSec = 0;
       robot.fbxSpeed = THREE.MathUtils.clamp(Number(goalSpec.speed) || (0.94 + Math.random() * 0.14), 0.35, 2.5);
       robot.fbxAmp = THREE.MathUtils.clamp(Number(goalSpec.amplitude) || (0.90 + Math.random() * 0.18), 0.25, 1.8);
       robot.fbxMirror = !!goalSpec.mirror; robot.fbxLoop = !!goalSpec.loop; robot.fbxUpperOnly = !!goalSpec.upperBodyOnly; robot.activePostureHold = !!goalSpec.loop;
@@ -1672,7 +1681,7 @@
     function composeDynamicGesture(concept, intensity = 1.0, emotionHint = null) {
       const k = String(concept || 'explain').toLowerCase(), amp = THREE.MathUtils.clamp(intensity, 0.35, 1.35);
       const freeL = !robot.held.left.obj && !robot.held.left.sharedObj, freeR = !robot.held.right.obj && !robot.held.right.sharedObj;
-      const busyPhysically = robot.mode !== 'idle' || robot.activePostureHold || robot.walkTarget.active || robot.mountTask || robot.hangTask || robot.wallLeanTask || robot.bodyGrabs.left || robot.bodyGrabs.right || robot.pointTask || robot.bimanual.active || robot.handTasks.left || robot.handTasks.right || robot.jumpTask?.active || robot.fallTask?.active || robot.sparring?.active || !freeL || !freeR;
+      const busyPhysically = robot.isVsplatAI || robot.mode !== 'idle' || robot.activePostureHold || robot.walkTarget.active || robot.mountTask || robot.hangTask || robot.wallLeanTask || robot.bodyGrabs.left || robot.bodyGrabs.right || robot.pointTask || robot.bimanual.active || robot.handTasks.left || robot.handTasks.right || robot.jumpTask?.active || robot.fallTask?.active || robot.sparring?.active || !freeL || !freeR;
       if (busyPhysically || /argu|confus|refus|excit|disappoint|annoy|relief|shy|proud|skeptic|surpris|playful|saying_no|pointing_back|thinking/.test(k)) return playLayeredBehavior(k, { emotion: emotionHint || k, intensity: amp });
       let userX = 0, userDist = embodiedSelf.social.distanceToUserM || 1.6;
       if (APP.headPos) { worldToRobotLocal(APP.headPos.x, APP.headPos.y, APP.headPos.z, _v5); userX = _v5.x; }
@@ -1697,12 +1706,12 @@
       robot.walkTarget.active = false; robot.walkTarget.arrivedPos = false; robot.walkTarget.targetObj = null; robot.walkQueue = []; robot.walkSpeedCur = 0;
       robot.jumpTask.active = false; robot.jumpTask.phase = 'idle'; robot.jumpTask.velY = 0; robot.jumpTask.onLand = null;
       robot.fallTask.active = false; robot.fallTask.phase = 'idle'; robot.fallTask.velY = 0;
-      robot.sparring.active = false; robot.sparring.phase = 'guard'; robot.sparring.activeMoveTracks = null; robot.sparring.hitRecoil = 0; robot.sparring.dodgeX = 0;
+      robot.sparring.active = false; robot.sparring.phase = 'guard'; robot.sparring.activeMoveTracks = null; robot.sparring.activeMoveFbxPath = null; robot.sparring.hitRecoil = 0; robot.sparring.dodgeX = 0;
       robot.worldPos.y = 0;
       robot.bodyGrabs.left = null; robot.bodyGrabs.right = null; robot.legGrabOverride.left = null; robot.legGrabOverride.right = null;
       robot.phys.velX = 0; robot.phys.velZ = 0; robot.phys.angVelYaw = 0; robot.phys.braceAmount = 0; robot.phys.pushAccumX = 0; robot.phys.pushAccumZ = 0; robot.phys.balanceStepActive = false; robot._recover = null;
       robot.improvKeyframes = []; robot.improvHoldingFinal = false; robot.improvLoop = false; robot.improvHold = false; robot.improvHoldMaxSec = 0; robot.improvBaseTracks = null; robot.improvState = null;
-      robot.fbxTracks = null; robot.fbxLoop = false; robot.clipData = null; robot.propTask = null; robot.activeGoal = null; robot.walkStyle = null; robot.lookUserForced = false; robot.lookTargetName = 'teacher'; robot.posture = 'standing'; robot.activePostureHold = false; robot.bodyPitch = 0;
+      robot.fbxTracks = null; robot.fbxPath = null; robot.fbxLoop = false; robot.clipData = null; robot.propTask = null; robot.activeGoal = null; robot.walkStyle = null; robot.lookUserForced = false; robot.lookTargetName = 'teacher'; robot.posture = 'standing'; robot.activePostureHold = false; robot.bodyPitch = 0;
       robot.motor.expressiveOverlay.untilMs = 0;
       if (robot.animLayer) { robot.animLayer.overlay = null; robot.animLayer.overlayPrev = null; robot.animLayer.warp.active = false; if (hardReset) { robot.animLayer.emotion.targetTag = 'neutral'; robot.animLayer.emotion.targetIntensity = 0; robot.animLayer.emotion.untilMs = 0; } }
       if (robot.anticipation) robot.anticipation.active = false;
@@ -2599,7 +2608,6 @@
         bc.understanding = 'In active sparring combat stance.'; bc.stage = 'OBSERVE'; bc.action = `sparring_${robot.sparring.phase || 'guard'}`; return;
       }
 
-      // Capture-Point (xCOM) balance recovery ONLY when genuinely pushed hard off-balance
       if (embodiedSelf.body.allowAutoBalance && balRisk > 0.88) {
         bc.understanding = 'Stabilizing balance.'; embodiedSetIntention('recover_balance', 0.96, 0.85, { strategy: 'stabilize' }); bc.stage = 'ACT'; bc.action = 'recover_balance';
         const bo = embodiedSelf.body.balanceOffset;
@@ -2663,7 +2671,6 @@
         }
       }
 
-      // Conceptual handshake recognition: requires genuine multi-cue social invite (thumb-up lateral palm, eye contact, steady dwell > 1.2s, no touch/object/talk gesturing)
       const hsIntent = userSocial.handshakeIntent;
       const recentTouch = (nowMs - (robot.touchState?.lastTouchMs || 0) < 4000);
       if (userSocial.conceptualIntent === 'handshake_invite' && hsIntent?.active && hsIntent.lookingAtRobot && hsIntent.confidence > 0.90 && hsIntent.dwellMs > 1200 && !recentTouch && !robot.held.right.obj && !robot.held.right.sharedObj && (embodiedSelf.social.distanceToUserM < 1.35) && userSocial.facingRobotScore > 0.82) {
@@ -2740,4 +2747,3 @@
   else (APP._botPendingBoots = APP._botPendingBoots || []).push(boot);
 })();
 @end
-
