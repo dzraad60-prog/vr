@@ -3896,7 +3896,7 @@
             : (state.assetsFilter === 'scene_list' ? '🎭 Scene List (AI Body)'
             : (state.assetsFilter === 'splat_cfg' ? '⚙ VR Splat & Studio Settings'
             : (state.assetsFilter === 'anim' ? `🎞️ Anims → ${selectedItem?.name?.slice(0, 10) || 'Char'}`
-            : (state.assetsFilter === 'audio' ? `🎵 Audio → ${selectedItem?.name?.slice(0, 10) || 'Char'}` : '📦 Assets & Splats')));
+            : (state.assetsFilter === 'audio' ? `🎵 Audio → ${selectedItem?.name?.slice(0, 10) || 'Char'}` : '📦 Assets & Splats'))));
           drawTxt(ctx, titleTxt, 18, 34, 'left', 200);
           const tabs = [['chars','Chars',56],['scene_list','Scene',56],['splat_cfg','⚙Splat',62],['all','All',44],['anim','Anims',66],['audio','MP3',54],['splat','Splat',58],['glb','GLB',54]];
           let tx = 226;
