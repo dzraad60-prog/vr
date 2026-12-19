@@ -452,7 +452,7 @@
     }
     if (hand.isHand && hand.fingerTips?.index && hand.fingerTips?.thumb) {
       const d = hand.fingerTips.index.distanceTo(hand.fingerTips.thumb);
-      if (d > 0.036) pinch = false; else if (d < 0.021) pinch = true;
+      if (d > 0.042) pinch = false; else if (d < 0.029) pinch = true;
     }
     const justTrig = (trig && !prev.trig) || !!hand.justTriggered, justGrip = (grip && !prev.grip) || !!hand.justGripped, justPinch = (pinch && !prev.pinch) || !!hand.justPinched;
     rawInputState.set(key, { trig, grip, pinch });
@@ -465,13 +465,12 @@
     for (const [key, hand] of Object.entries(hands)) {
       if (!hand) continue;
       const raw = getRawHandState(key, hand);
-      const anyHeld = !forceAll && (raw.trig || raw.grip || raw.pinch);
+      const anyHeld = !forceAll && (raw.trig || raw.grip || raw.pinch || hand.trigger || hand.gripping || hand.pinching);
       if (anyHeld) { releasedDone.set(key, false); continue; }
       if (!forceAll && releasedDone.get(key) === true) continue;
       releasedDone.set(key, true);
 
       if (forceAll === true) { hand.trigger = false; hand.gripping = false; hand.pinching = false; }
-      else if (!hand.isHand && hand.gamepad?.buttons?.length) hand.gripping = false;
 
       const grabKeys = ['grabbed', 'held', 'heldEntity', 'holding', 'grabTarget', 'attachedEntity'];
       for (const gk of grabKeys) {
@@ -1361,15 +1360,19 @@
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_undo', px + (bw4 + g)*2,308, bw4, 96, '↶ Undo', { fontSize: 20, action: () => vrDraw.undo() });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'md_clr',  px + (bw4 + g)*3,308, bw4, 96, '🗑️ Clear Draw', { warn: true, fontSize: 19, action: () => vrDraw.clearAll() });
       } else if (id === 'toys') {
-        const sel = getSelectedEntity(), speed = getActiveTimeScale(), isAIHost = !!(sel && studioState.aiBrainEntity === sel);
-        const bw4 = (W - px * 2 - g * 3) / 4, bh = 72;
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_list',   px,               74, bw4, bh, '📋 Pick Toy', { active: true, activeFill: '#0369a1', fontSize: 19, action: () => openModelSelectorList() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit',   px + (bw4 + g),   74, bw4, bh, studioState.editMode ? '✋ Moving: ON' : '✋ Move Toy', { active: studioState.editMode, activeFill: '#059669', fontSize: 18, action: () => setEditMode(!studioState.editMode) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ctr',    px + (bw4 + g)*2, 74, bw4, bh, '🎯 Bring Here', { fontSize: 18, action: () => snapEntityToCenter(sel) });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_del',    px + (bw4 + g)*3, 74, bw4, bh, '🗑️ Delete', { warn: true, fontSize: 19, action: () => deleteSelectedEntity() });
+        const sel = getSelectedEntity(), cls = inferEntityClass(sel), speed = getActiveTimeScale(), isAIHost = !!(sel && studioState.aiBrainEntity === sel);
+        const clsLbl = cls === 'character' ? '🧑 Type: Char' : (cls === 'scene' ? '🌍 Type: World' : (cls === 'object' ? '🧸 Type: Toy' : '🧱 Type: --'));
+        const bw5 = (W - px * 2 - g * 4) / 5, bw4 = (W - px * 2 - g * 3) / 4, bh = 72;
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_list', px,               74, bw5, bh, '📋 Pick Toy', { active: true, activeFill: '#0369a1', fontSize: 17, action: () => openModelSelectorList() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_prev', px + (bw5 + g),   74, bw5, bh, '◀ Prev', { fontSize: 18, action: () => cycleSelectedEntity(-1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_next', px + (bw5 + g)*2, 74, bw5, bh, 'Next ▶', { fontSize: 18, action: () => cycleSelectedEntity(1) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_cls',  px + (bw5 + g)*3, 74, bw5, bh, clsLbl, { active: cls !== 'none', activeFill: '#0e7490', fontSize: 17, action: () => cycleEntityClass(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_del',  px + (bw5 + g)*4, 74, bw5, bh, '🗑️ Delete', { warn: true, fontSize: 17, action: () => deleteSelectedEntity() });
 
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_chars',  px,               160, bw4*2+g, bh, '🎭 Pick AI Friend (Xbot / Family)', { active: true, activeFill: '#0c4a6e', fontSize: 19, action: () => APP.xrUI?.openCharacters?.() });
-        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_brain',  px + (bw4 + g)*2, 160, bw4*2+g, bh, isAIHost ? '↺ Back to Xbot' : '🧠 Make Selected My AI Friend', { active: isAIHost, activeFill: '#059669', fontSize: 18, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('Pick a character first!', 1400) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_edit',  px,               160, bw4, bh, studioState.editMode ? '✋ Moving: ON' : '✋ Move Toy', { active: studioState.editMode, activeFill: '#059669', fontSize: 18, action: () => setEditMode(!studioState.editMode) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_ctr',   px + (bw4 + g),   160, bw4, bh, '🎯 Bring Here', { fontSize: 18, action: () => snapEntityToCenter(sel) });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_chars', px + (bw4 + g)*2, 160, bw4, bh, '🎭 Friends', { active: true, activeFill: '#0c4a6e', fontSize: 18, action: () => APP.xrUI?.openCharacters?.() });
+        paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_brain', px + (bw4 + g)*3, 160, bw4, bh, isAIHost ? '↺ Back to Xbot' : '🧠 AI Friend', { active: isAIHost, activeFill: '#059669', fontSize: 18, action: () => sel ? assignAIBrainToEntity(sel) : APP.ui?.toast?.('Pick a character first!', 1400) });
 
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_frz',    px,               246, bw4, bh, speed === 0 ? '▶ Play' : '⏸ Freeze', { active: speed === 0, fontSize: 19, action: () => setTimeScale(speed === 0 ? 1.0 : 0.0) });
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_add_an', px + (bw4 + g),   246, bw4, bh, '💃 Add Dance', { fontSize: 18, action: () => triggerAddAnimForSelected() });
@@ -1377,7 +1380,7 @@
         paintToyBtn(ctx, board.addMiniZone, board.hoveredMiniId, 'st_pl_au',  px + (bw4 + g)*3, 246, bw4, bh, sel?.meta?.audio?.playing ? '⏸ Pause Song' : '▶ Play Song', { active: !!sel?.meta?.audio?.playing, fontSize: 17, action: () => toggleSelectedAudio() });
 
         ctx.fillStyle = '#bae6fd'; ctx.font = 'bold 17px system-ui, sans-serif';
-        drawText(ctx, `Selected: ${sel ? sel.name : 'None yet — tap Pick Toy or Friends!'}`, W / 2, 368, 'center', W - 40);
+        drawText(ctx, `Selected: ${sel ? sel.name : 'None'} (${cls.toUpperCase()})`, W / 2, 368, 'center', W - 40);
       } else if (id === 'worlds') {
         const i1 = APP._inst1, cat = i1?.catalog || { img360: [], splatScenes: [], glbScenes: [], splatModels: [] };
         const pOpts = [...(cat.img360 || []), ...(cat.splatScenes || []), ...(cat.glbScenes || [])];
@@ -1997,9 +2000,13 @@
         mk2DBtn('🗑️ Erase Drawing', false, true, () => vrDraw.clearAll())
       );
     } else if (id === 'toys') {
-      const sel = getSelectedEntity(), speed = getActiveTimeScale(), isAIHost = !!(sel && studioState.aiBrainEntity === sel);
+      const sel = getSelectedEntity(), cls = inferEntityClass(sel), speed = getActiveTimeScale(), isAIHost = !!(sel && studioState.aiBrainEntity === sel);
+      const clsTxt = cls === 'character' ? '🧑 Type: Char' : (cls === 'scene' ? '🌍 Type: World' : (cls === 'object' ? '🧸 Type: Toy' : '🧱 Type: --'));
       grid.append(
         mk2DBtn('📋 Pick Toy / Friend', true, false, () => openModelSelectorList(), 'sky'),
+        mk2DBtn('◀ Prev', false, false, () => cycleSelectedEntity(-1)),
+        mk2DBtn('Next ▶', false, false, () => cycleSelectedEntity(1)),
+        mk2DBtn(clsTxt, cls !== 'none', false, () => cycleEntityClass(sel), 'sky'),
         mk2DBtn(studioState.editMode ? '✋ Moving: ON' : '✋ Move / Resize Toy', studioState.editMode, false, () => setEditMode(!studioState.editMode)),
         mk2DBtn('🎯 Bring Here', false, false, () => snapEntityToCenter(sel)),
         mk2DBtn('🔄 Turn Around', false, false, () => flipSelectedOrScene(sel)),

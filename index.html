@@ -4214,6 +4214,19 @@ Part 1: Updated index.html
         for (let i = 0; i < APP.entities.length; i++) { const e = APP.entities[i]; if (e.grabbable && !e._drawingInProgress && !e._drawingLocked && !e._noHandCollision && isObjVisible(e.group)) _grabMeshesTmp.push(e.group); }
         const hits = _grabMeshesTmp.length ? raycaster.intersectObjects(_grabMeshesTmp, true) : [];
         if (hits.length && hits[0].distance < 5.0) { let cur = hits[0].object; while (cur && !cur.userData.entity) cur = cur.parent; if (cur?.userData?.entity) { best = cur.userData.entity; if (slot.id === 'dhand') grabDistance = Math.max(0.45, Math.min(3.5, hits[0].distance)); } }
+        if (!best) {
+          let bestRayDist = 5.0; const _bBox = new THREE.Box3(), _bHit = new THREE.Vector3();
+          for (let i = 0; i < APP.entities.length; i++) {
+            const e = APP.entities[i];
+            if (!e.grabbable || e._drawingInProgress || e._drawingLocked || e._noHandCollision || !isObjVisible(e.group)) continue;
+            if (e.sceneItem) getItemWorldBox(e.sceneItem, _bBox); else _bBox.setFromObject(e.group);
+            if (!_bBox.isEmpty() && raycaster.ray.intersectBox(_bBox, _bHit)) {
+              const d = slot.rayOrigin.distanceTo(_bHit);
+              if (d < bestRayDist) { bestRayDist = d; best = e; }
+            }
+          }
+          if (best && slot.id === 'dhand') grabDistance = Math.max(0.45, Math.min(3.5, bestRayDist));
+        }
       }
       if (best) { grabWithSlot(slot, best); return true; }
       return false;
@@ -4490,12 +4503,21 @@ Part 1: Updated index.html
           drawRoundRect(ctx, 236, 548, 120, 44, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 17px system-ui,sans-serif'; drawTxt(ctx, 'Next >', 296, 570);
           b.addZone('next_p', 236, 548, 120, 44, () => { state.assetsPage = (state.assetsPage + 1) % pCount; assetsBoard.redraw(); });
 
-          if (state.assetsFilter === 'scene_list' && selectedItem?.classification === 'character') {
-            const isAI = !!selectedItem.isAICharacter;
-            drawRoundRect(ctx, 370, 548, 344, 44, 10, isAI ? '#5b21b6' : '#065f46', isAI ? '#c084fc' : '#00f0b4', 2);
-            ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif';
-            drawTxt(ctx, isAI ? '↺ Reset to Xbot' : '🧠 Make AI Friend', 542, 570);
-            b.addZone('toggle_ai_body', 370, 548, 344, 44, () => { assignAIBrainToItem(isAI ? null : selectedItem); assetsBoard.redraw(); });
+          if (state.assetsFilter === 'scene_list' && selectedItem) {
+            const cls = selectedItem.classification;
+            const clsLabel = cls === 'character' ? '🧑 Char' : (cls === 'object' ? '🧸 Toy' : '🌍 World');
+            drawRoundRect(ctx, 370, 548, 152, 44, 10, '#0e7490', '#38bdf8', 2);
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui,sans-serif';
+            drawTxt(ctx, clsLabel, 446, 570);
+            b.addZone('cycle_cls', 370, 548, 152, 44, () => { APP.modes?.cycleSelectedClass?.(); assetsBoard.redraw(); });
+
+            if (cls === 'character') {
+              const isAI = !!selectedItem.isAICharacter;
+              drawRoundRect(ctx, 530, 548, 184, 44, 10, isAI ? '#5b21b6' : '#065f46', isAI ? '#c084fc' : '#00f0b4', 2);
+              ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui,sans-serif';
+              drawTxt(ctx, isAI ? '↺ Xbot' : '🧠 AI Friend', 622, 570);
+              b.addZone('toggle_ai_body', 530, 548, 184, 44, () => { assignAIBrainToItem(isAI ? null : selectedItem); assetsBoard.redraw(); });
+            }
           } else {
             drawRoundRect(ctx, 370, 548, 344, 44, 10, '#0c4a6e', '#38bdf8', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '↻ Refresh Library', 542, 570);
             b.addZone('scan_lib', 370, 548, 344, 44, async () => { await APP.scanRepoAssets(); assetsBoard.redraw(); });
