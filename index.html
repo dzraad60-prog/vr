@@ -1,3 +1,52 @@
+We will overhaul both index.html and toolbar.txt to deliver a clean,
+kid-friendly, zero-conflict WebXR studio with fast full-resolution splats, fixed
+VSplat robot arms, normal-depth 3D toolbars with holographic
+dissolve/materialize VFX, and strict single-popup window management (no
+overlapping panels and no orange "tools" clutter).
+
+Summary of Changes
+
+1.  Blazing Fast Full-Resolution Splats (index.html):
+      - Keeps lodSplatCount at full 420K–690K resolution with sortRadial: true +
+        minSortIntervalMs: 28 (head rotation stays zero-latency while avoiding
+        redundant full-buffer sorts).
+      - Cuts GPU overdraw waste without lowering center resolution (maxStdDev:
+        sqrt(2.25), minAlpha: 4.5/255, maxPixelRadius: 68–88, clipXY: 1.25,
+        blurAmount: 0.0, maxSh: 2 in XR, hardware edge foveation 0.24, and
+        autoPerf adjusts clipXY/maxPixelRadius/outsideFoveate instead of
+        dropping splat count).
+2.  VSplat Robot Twisted/Stiff Arms Fix (index.html):
+      - Fixed yawFix anatomy forward calculation (cross(_worldUp, lat) +
+        heel-to-toe check) so rigSource faces the exact same forward direction
+        as the VSplat.
+      - Preserved rootNode's original GLB node rotation in captureRigPoseMap
+        (instead of zeroing it to [0,0,0,1] and tilting the skeleton), and
+        stored bone rest poses.
+      - Applied makeQuatContinuous(joints, rotArr, 2) in buildVSplatLivePoseGlb
+        so quaternion SLERP never wraps 360° backward to twist arms.
+3.  Kid-Friendly UI & Zero-Overlap Panel Manager (index.html + toolbar.txt):
+      - Added APP.focusPanel(panelName) so opening any popup (draw, toys,
+        worlds, lights, visual, transport, xr_assets, xr_kbd, scene)
+        automatically closes other popups — no window merging or stacking.
+      - Removed the cluttered orange "tools" / pin strip completely.
+      - Rewrote toolbar.txt into a clean, intuitive Toybox Hub with big icon
+        cards (🎨 Draw, 🧸 Toys & Chars, 🌍 Worlds, 💡 Lights & Sky, 🚀 Travel) and
+        a 3-choice mode pill (🧠 Smart / ⚖️ Mix / 📋 Exact) that anyone—even a
+        child—can use immediately.
+4.  Normal Depth & Dissolve Effect on 3D Toolbars (toolbar.txt):
+      - Changed mainSurf, miniSurf, corner handles, and minimize orb to
+        depthTest: true with normal renderOrder: 10, so your hands, controllers,
+        and 3D toys naturally pass in front of the toolbar.
+      - Added a custom holographic scanline + dissolve/materialize shader on
+        the 3D toolbar panels so hiding/showing or closing cards plays a sleek
+        glowing dissolve animation.
+      - Fixed releaseStuckGrabs so it only fires once on button release instead
+        of waking Cannon.js physics bodies every frame.
+
+Part 1: Updated index.html
+
+--- START OF FILE index.html ---
+
 
 
 <!DOCTYPE html>
@@ -5,18 +54,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>NexusXR — Hybrid Splat & Embodied AI Studio</title>
+  <title>NexusXR — Kid-Friendly Hybrid Splat & AI Studio</title>
   <style>
     :root {
-      --bg-glass: rgba(10, 16, 26, 0.90);
-      --border-glass: rgba(0, 240, 180, 0.28);
+      --bg-glass: rgba(11, 18, 32, 0.92);
+      --border-glass: rgba(56, 189, 248, 0.34);
       --accent: #00f0b4;
       --accent-2: #38bdf8;
       --xr: #8b5cf6;
       --warn: #f59e0b;
       --danger: #ef4444;
       --good: #22c55e;
-      --text: #e2e8f0;
+      --text: #f1f5f9;
       --muted: #94a3b8;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -42,39 +91,42 @@
     #hud-root .interactive { pointer-events: auto; }
     .glass {
       background: var(--bg-glass);
-      border: 1px solid var(--border-glass);
-      border-radius: 14px;
-      box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+      border: 1.5px solid var(--border-glass);
+      border-radius: 18px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.48);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
     }
     .btn, button.btn, select.btn-sel {
-      background: rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.09);
       color: var(--text);
-      border: 1px solid rgba(255,255,255,0.16);
-      border-radius: 10px;
-      padding: 6px 10px;
+      border: 1.5px solid rgba(255,255,255,0.18);
+      border-radius: 12px;
+      padding: 6px 11px;
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
       transition: transform .12s, background .15s, border-color .15s;
       display: inline-flex; align-items: center; gap: 5px;
       white-space: nowrap;
     }
-    .btn:hover { background: rgba(255,255,255,0.15); }
+    .btn:hover { background: rgba(255,255,255,0.17); }
     .btn:active { transform: scale(0.96); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn.active { background: rgba(0, 240, 180, 0.22); border-color: var(--accent); color: #fff; }
-    .btn.active-blue { background: rgba(56, 189, 248, 0.24); border-color: var(--accent-2); color: #bae6fd; }
+    .btn.active { background: rgba(0, 240, 180, 0.24); border-color: var(--accent); color: #fff; }
+    .btn.active-blue { background: rgba(56, 189, 248, 0.26); border-color: var(--accent-2); color: #e0f2fe; }
     .btn.active-amber { background: rgba(245, 158, 11, 0.24); border-color: var(--warn); color: #fde68a; }
     .btn.active-purple { background: rgba(168, 85, 247, 0.24); border-color: #a855f7; color: #e9d5ff; }
-    .btn.active-green { background: rgba(34, 197, 94, 0.22); border-color: var(--good); color: #86efac; }
-    .btn.xr { background: rgba(139, 92, 246, 0.35); border-color: rgba(167, 139, 250, 0.65); color: #fff; }
+    .btn.active-green { background: rgba(34, 197, 94, 0.24); border-color: var(--good); color: #86efac; }
+    .btn.xr { background: linear-gradient(135deg, rgba(139,92,246,0.55), rgba(56,189,248,0.40)); border-color: rgba(167, 139, 250, 0.8); color: #fff; }
+    .btn.ar { background: linear-gradient(135deg, rgba(16,185,129,0.55), rgba(14,165,233,0.40)); border-color: rgba(52,211,153,0.8); color: #fff; }
     .btn.danger { border-color: rgba(239,68,68,0.55); color: #fecaca; }
     .btn.warn { border-color: rgba(245,158,11,0.55); color: #fde68a; }
     input, select, textarea {
       background: rgba(0,0,0,0.45);
       color: var(--text);
       border: 1px solid rgba(255,255,255,0.18);
-      border-radius: 8px;
+      border-radius: 10px;
       padding: 6px 9px;
       font-size: 12px;
       outline: none;
@@ -82,39 +134,39 @@
     input[type="range"] { padding: 0; accent-color: var(--accent); cursor: pointer; }
     input[type="number"] { padding: 4px 6px; font-size: 11px; width: 100%; font-variant-numeric: tabular-nums; }
     input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-    #top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 11px; }
-    #status-pill { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+    #top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; }
+    #status-pill { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
     .dot.busy { background: var(--warn); animation: pulse 1s infinite; }
     .dot.err { background: var(--danger); }
     @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
-    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); font-variant-numeric: tabular-nums; }
-    #log-toast { align-self: center; max-width: min(92vw, 660px); padding: 8px 14px; font-size: 13px; line-height: 1.4; text-align: center; opacity: 0; transform: translateY(-6px); transition: opacity .25s, transform .25s; pointer-events: none; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 10px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); font-variant-numeric: tabular-nums; }
+    #log-toast { align-self: center; max-width: min(92vw, 660px); padding: 9px 16px; font-size: 13px; font-weight: 600; line-height: 1.4; text-align: center; opacity: 0; transform: translateY(-6px); transition: opacity .25s, transform .25s; pointer-events: none; }
     #log-toast.show { opacity: 1; transform: translateY(0); }
     #log-toast.error { border-color: rgba(239,68,68,0.7); color: #fecaca; }
 
-    #scenePanel { position: fixed; top: 64px; left: 12px; width: 326px; max-height: calc(100vh - 180px); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; }
+    #scenePanel { position: fixed; top: 68px; left: 12px; width: 326px; max-height: calc(100vh - 190px); z-index: 16; display: flex; flex-direction: column; gap: 9px; padding: 12px; overflow-y: auto; }
     #scenePanel.collapsed { display: none; }
-    .panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-    .preset-char-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-    .preset-char-row button { padding: 5px 4px; font-size: 11px; justify-content: center; }
-    .obj-list { display: flex; flex-direction: column; gap: 4px; max-height: 136px; overflow-y: auto; }
-    .obj-item { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 5px 7px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid transparent; cursor: pointer; font-size: 12px; }
-    .obj-item:hover { background: rgba(255,255,255,0.10); }
-    .obj-item.selected { background: rgba(56,189,248,0.18); border-color: var(--accent-2); }
-    .obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .obj-tag { font-size: 9px; font-weight: 700; padding: 2px 5px; border-radius: 4px; background: rgba(255,255,255,0.09); color: var(--muted); }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .preset-char-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .preset-char-row button { padding: 7px 4px; font-size: 11.5px; justify-content: center; border-radius: 10px; }
+    .obj-list { display: flex; flex-direction: column; gap: 5px; max-height: 140px; overflow-y: auto; }
+    .obj-item { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 6px 8px; border-radius: 10px; background: rgba(255,255,255,0.06); border: 1px solid transparent; cursor: pointer; font-size: 12px; }
+    .obj-item:hover { background: rgba(255,255,255,0.12); }
+    .obj-item.selected { background: rgba(56,189,248,0.20); border-color: var(--accent-2); }
+    .obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .obj-tag { font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,0.10); color: var(--muted); }
     .obj-tag.cls-object { background: rgba(245,158,11,0.22); color: #fcd34d; }
     .obj-tag.cls-character { background: rgba(56,189,248,0.22); color: #7dd3fc; }
     .obj-tag.cls-scene { background: rgba(148,163,184,0.18); color: #cbd5e1; }
     .obj-tag.ai-on { background: rgba(0,240,180,0.25); color: #6ee7b7; border: 1px solid rgba(0,240,180,0.5); }
-    .icon-btn { padding: 3px 6px; font-size: 11px; border-radius: 6px; }
+    .icon-btn { padding: 4px 7px; font-size: 11px; border-radius: 8px; }
     .inspector { display: flex; flex-direction: column; gap: 7px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.10); }
     .mode-row, .gizmo-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
     .mode-row button, .gizmo-row button { padding: 5px 3px; font-size: 10.5px; justify-content: center; }
     .vec-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
     .field { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--muted); }
-    .anim-box { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 9px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); }
+    .anim-box { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 11px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); }
     .anim-row { display: flex; gap: 5px; align-items: center; }
     .anim-row select { flex: 1; min-width: 0; font-size: 11px; padding: 4px 6px; }
     .lip-meter-wrap { height: 5px; width: 100%; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; }
@@ -123,9 +175,9 @@
     .slider-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
     .slider-row input[type="range"] { flex: 1; }
 
-    #dropzone { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(56, 189, 248, 0.12); z-index: 40; pointer-events: none; }
+    #dropzone { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(56, 189, 248, 0.14); z-index: 40; pointer-events: none; }
     #dropzone.dragging { display: flex; pointer-events: auto; }
-    #dropzone .card { text-align: center; padding: 26px 32px; border-radius: 16px; background: rgba(10, 14, 22, 0.94); border: 2px dashed var(--accent); }
+    #dropzone .card { text-align: center; padding: 26px 32px; border-radius: 18px; background: rgba(10, 14, 22, 0.94); border: 2px dashed var(--accent); }
 
     .modal-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,0.72); display: none; align-items: center; justify-content: center; padding: 14px; pointer-events: auto; }
     .modal-backdrop.open { display: flex; }
@@ -166,24 +218,24 @@
 
   <div id="hud-root">
     <div id="top-bar" class="glass interactive">
-      <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-        <strong style="color:var(--accent);letter-spacing:.4px;">NexusXR</strong>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <strong style="color:var(--accent);font-size:15px;letter-spacing:.3px;">🧸 NexusXR</strong>
         <div id="status-pill">
           <span id="status-dot" class="dot"></span>
-          <span id="status-text">Initializing WebXR Core...</span>
+          <span id="status-text">Getting ready...</span>
         </div>
         <span class="badge" id="fpsBadge">-- FPS</span>
         <span class="badge" id="infoBadge">Empty</span>
       </div>
-      <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-        <button id="btn-enter-ar" class="btn active">Enter AR</button>
-        <button id="btn-enter-vr" class="btn xr">Enter VR</button>
-        <button id="btn-open-scene" class="btn active-blue">Scene ▾</button>
-        <button id="openBtn" class="btn">Open</button>
-        <button id="addBtn" class="btn" title="Add splat, GLB, or VSPLAT into scene">+ Add</button>
-        <button id="ghAssetsBtn" class="btn">GH Assets</button>
-        <button id="btn-open-ai" class="btn">AI & Keys</button>
-        <button id="btn-open-editor" class="btn">GitHub .txt</button>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <button id="btn-enter-ar" class="btn ar">📷 Start AR</button>
+        <button id="btn-enter-vr" class="btn xr">🕶️ Start VR</button>
+        <button id="btn-open-scene" class="btn active-blue">🎭 Toys &amp; Chars</button>
+        <button id="openBtn" class="btn">📂 Open File</button>
+        <button id="addBtn" class="btn" title="Add another model or scene">➕ Add</button>
+        <button id="ghAssetsBtn" class="btn">☁️ Library</button>
+        <button id="btn-open-ai" class="btn">🔑 AI Keys</button>
+        <button id="btn-open-editor" class="btn">⚙️ Code</button>
       </div>
     </div>
 
@@ -192,23 +244,23 @@
     <div id="bottom-hud-mount" class="interactive">
       <div id="core-bottom-bar" class="glass">
         <div class="core-row">
-          <div class="slider-wrap" title="0% = 100% AI Creativity, 50% = Balanced, 100% = 100% Instructions">
+          <div class="slider-wrap">
             <span style="color:#38bdf8;">AI</span>
-            <input id="core-ai-slider" type="range" min="0" max="100" step="5" value="50" style="width:110px;" />
-            <span style="color:#00f0b4;">Inst</span>
-            <span id="core-slider-label" style="color:#e2e8f0;min-width:92px;text-align:center;">50% AI · 50% Inst</span>
+            <input id="core-ai-slider" type="range" min="0" max="100" step="5" value="50" style="width:100px;" />
+            <span style="color:#00f0b4;">Exact</span>
+            <span id="core-slider-label" style="color:#e2e8f0;min-width:86px;text-align:center;">Balanced</span>
           </div>
           <select id="core-lang-select" title="Voice Language" style="padding:5px 8px;font-size:12px;">
-            <option value="en-US">en-US</option>
-            <option value="ar-DZ">ar-DZ (العربية)</option>
+            <option value="en-US">English</option>
+            <option value="ar-DZ">العربية</option>
           </select>
-          <button id="core-mic-btn" class="btn">Mic: OFF</button>
-          <button id="core-grav-btn" class="btn">Draw Gravity: OFF</button>
-          <button id="core-clear-btn" class="btn danger">Clear All</button>
+          <button id="core-mic-btn" class="btn">🎤 Talk: OFF</button>
+          <button id="core-grav-btn" class="btn">🪨 Gravity: OFF</button>
+          <button id="core-clear-btn" class="btn danger">🗑️ Clear</button>
         </div>
         <div class="core-row">
-          <input id="core-cmd-input" type="text" style="flex:1;min-width:190px;" placeholder="Type command (e.g. make water, spawn cat, walk around, portal)..." />
-          <button id="core-send-btn" class="btn active">Send</button>
+          <input id="core-cmd-input" type="text" style="flex:1;min-width:190px;" placeholder="Ask me to make anything! (e.g. spawn cat, fly, portal)..." />
+          <button id="core-send-btn" class="btn active">Go!</button>
         </div>
       </div>
     </div>
@@ -216,26 +268,26 @@
 
   <div id="scenePanel" class="glass collapsed">
     <div class="panel-head">
-      <span>Scene & Splat Studio</span>
+      <span>🎭 Characters &amp; Objects</span>
       <div style="display:flex;gap:4px;">
-        <button id="addPanelBtn" class="btn icon-btn active">+ Add</button>
+        <button id="addPanelBtn" class="btn icon-btn active">➕ Add</button>
         <button id="hideScenePanelBtn" class="btn icon-btn">✕</button>
       </div>
     </div>
 
     <div class="panel-head" style="margin-top:2px;">
-      <span>Ready AI Characters</span>
+      <span>Pick Your AI Friend</span>
       <span id="activeVoiceBadge" style="font-size:10px;color:var(--accent);text-transform:none;">Voice: Aoede</span>
     </div>
     <div id="presetCharRow" class="preset-char-row">
-      <button class="btn active" data-char-preset="xbot">Xbot</button>
-      <button class="btn" data-char-preset="dad">Dad</button>
-      <button class="btn" data-char-preset="grandma">Grandma</button>
-      <button class="btn" data-char-preset="grandpa">Grandpa</button>
+      <button class="btn active" data-char-preset="xbot">🤖 Xbot</button>
+      <button class="btn" data-char-preset="dad">👨 Dad</button>
+      <button class="btn" data-char-preset="grandma">👵 Grandma</button>
+      <button class="btn" data-char-preset="grandpa">👴 Grandpa</button>
     </div>
 
     <div class="anim-row">
-      <input id="urlInput" type="text" placeholder="Paste scene/model URL..." style="flex:1;min-width:0;" />
+      <input id="urlInput" type="text" placeholder="Paste scene/model link..." style="flex:1;min-width:0;" />
       <button id="loadUrlBtn" class="btn icon-btn active">Load</button>
     </div>
 
@@ -245,50 +297,50 @@
       <div class="panel-head">
         <span id="selTitle" style="color:#fff;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Selected</span>
         <div style="display:flex;gap:4px;">
-          <button id="centerObjBtn" class="btn icon-btn">Center</button>
-          <button id="focusObjBtn" class="btn icon-btn">Focus</button>
+          <button id="centerObjBtn" class="btn icon-btn">Bring Here</button>
+          <button id="focusObjBtn" class="btn icon-btn">Look</button>
         </div>
       </div>
 
       <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);">
-        <span>Class</span>
+        <span>Type</span>
         <select id="classSelect" style="flex:1;padding:4px 6px;font-size:11px;">
-          <option value="character">Character (IK + Anim)</option>
-          <option value="object">Object (Physics + Grab)</option>
-          <option value="scene">Scene (Static World)</option>
+          <option value="character">Character (Walks &amp; Talks)</option>
+          <option value="object">Toy / Object (Grab &amp; Drop)</option>
+          <option value="scene">World / Room (Floor)</option>
         </select>
       </div>
 
-      <button id="giveAiBrainBtn" class="btn" style="width:100%;justify-content:center;display:none;">🧠 Give Gemini 4 Live AI Brain</button>
+      <button id="giveAiBrainBtn" class="btn" style="width:100%;justify-content:center;display:none;">🧠 Make This My AI Friend</button>
 
       <div class="mode-row">
-        <button id="editModeBtn" class="btn">Edit: OFF</button>
-        <button id="ikModeBtn" class="btn">IK: OFF</button>
+        <button id="editModeBtn" class="btn">Move: OFF</button>
+        <button id="ikModeBtn" class="btn">Pose: OFF</button>
         <button id="animModeBtn" class="btn">Anim: OFF</button>
-        <button id="lookAtBtn" class="btn active-green">Look: ON</button>
+        <button id="lookAtBtn" class="btn active-green">Eyes: ON</button>
       </div>
 
       <div class="gizmo-row">
         <button data-gizmo="off" class="btn active">Off</button>
         <button data-gizmo="translate" class="btn">Move</button>
-        <button data-gizmo="rotate" class="btn">Rot</button>
-        <button data-gizmo="scale" class="btn">Scale</button>
+        <button data-gizmo="rotate" class="btn">Turn</button>
+        <button data-gizmo="scale" class="btn">Size</button>
       </div>
 
       <div class="vec-grid">
         <label class="field">Pos X <input id="posX" type="number" step="0.1" /></label>
         <label class="field">Pos Y <input id="posY" type="number" step="0.1" /></label>
         <label class="field">Pos Z <input id="posZ" type="number" step="0.1" /></label>
-        <label class="field">Rot Y° <input id="rotY" type="number" step="5" /></label>
-        <label class="field">Rot X° <input id="rotX" type="number" step="5" /></label>
-        <label class="field">Scale <input id="scaleU" type="number" step="0.05" min="0.001" /></label>
+        <label class="field">Turn Y° <input id="rotY" type="number" step="5" /></label>
+        <label class="field">Tilt X° <input id="rotX" type="number" step="5" /></label>
+        <label class="field">Size <input id="scaleU" type="number" step="0.05" min="0.001" /></label>
       </div>
 
       <div id="animBox" class="anim-box" style="display:none;">
         <div class="panel-head">
-          <span id="animTitle">Animation & Voice</span>
+          <span id="animTitle">Dance &amp; Voice</span>
           <div style="display:flex;gap:4px;">
-            <button id="vsplatDebugBtn" class="btn icon-btn" style="display:none;" title="Copy VSplat engine info">📋 Info</button>
+            <button id="vsplatDebugBtn" class="btn icon-btn" style="display:none;">📋 Info</button>
             <button id="playPauseBtn" class="btn icon-btn">Pause</button>
           </div>
         </div>
@@ -301,8 +353,8 @@
         <button id="loadAnimBtn" class="btn active" style="width:100%;justify-content:center;"></button>
         <div id="clipRow" class="anim-row" style="display:none;"><select id="clipSelect"></select></div>
         <div class="anim-row">
-          <button id="bindAudioBtn" class="btn" style="flex:1;justify-content:center;">+ Bind Audio (MP3)</button>
-          <button id="testSpeechBtn" class="btn icon-btn" style="display:none;" title="Test built-in formant speech">🗣 Test</button>
+          <button id="bindAudioBtn" class="btn" style="flex:1;justify-content:center;">🎵 Add Song / Voice (MP3)</button>
+          <button id="testSpeechBtn" class="btn icon-btn" style="display:none;">🗣 Test</button>
           <button id="playAudioBtn" class="btn icon-btn" style="display:none;">🔊</button>
           <button id="clearAudioBtn" class="btn icon-btn danger" style="display:none;">✕</button>
         </div>
@@ -329,48 +381,51 @@
       </div>
     </div>
 
-    <div class="splat-box">
-      <div class="panel-head"><span>Splat High-Res &amp; Performance</span><button id="resetAiDefaultBtn" class="btn icon-btn" title="Restore Gemini AI Brain to Default Xbot">Reset AI</button></div>
-      <div class="anim-row">
-        <select id="vrPreset" style="flex:1;font-size:11px;padding:4px 6px;">
-          <option value="maxfps">XR Render: 0.96x (Locked FPS)</option>
-          <option value="smooth" selected>XR Render: 1.00x (Smooth Sharp)</option>
-          <option value="ultrasharp">XR Render: 1.10x (High-Res)</option>
-          <option value="nograin">XR Render: 1.20x (Ultra Detail)</option>
-        </select>
-        <select id="dprSelect" style="font-size:11px;padding:4px 6px;">
-          <option value="1">1.0x</option>
-          <option value="1.5" selected>1.5x</option>
-          <option value="2">2.0x</option>
-          <option value="native">Native</option>
-        </select>
+    <details class="splat-box">
+      <summary style="cursor:pointer;font-size:11px;font-weight:800;color:var(--accent);">⚡ Quality &amp; Advanced Settings</summary>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:7px;">
+        <div class="anim-row">
+          <select id="vrPreset" style="flex:1;font-size:11px;padding:4px 6px;">
+            <option value="maxfps">XR: Fast &amp; Sharp</option>
+            <option value="smooth" selected>XR: Smooth Full-Res</option>
+            <option value="ultrasharp">XR: High-Res</option>
+            <option value="nograin">XR: Max Detail</option>
+          </select>
+          <select id="dprSelect" style="font-size:11px;padding:4px 6px;">
+            <option value="1">1.0x</option>
+            <option value="1.5" selected>1.5x</option>
+            <option value="2">2.0x</option>
+            <option value="native">Native</option>
+          </select>
+        </div>
+        <div class="slider-row">
+          <span>Splats</span>
+          <input id="splatResSlider" type="range" min="240000" max="690000" step="10000" value="420000" />
+          <span id="splatResVal">420K</span>
+        </div>
+        <div class="slider-row">
+          <span>Bright</span>
+          <input id="expSlider" type="range" min="0.20" max="1.60" step="0.05" value="1.00" />
+          <span id="expVal">1.00</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;">
+          <button id="collisionBtn" class="btn active icon-btn">Floor Snap: ON</button>
+          <button id="autoPerfBtn" class="btn active icon-btn">Auto-Smooth: ON</button>
+          <button id="laserBtn" class="btn active icon-btn">Laser: ON</button>
+          <button id="appendBtn" class="btn icon-btn">Add Mode: OFF</button>
+          <button id="resetAiDefaultBtn" class="btn icon-btn">Reset AI</button>
+          <button id="flipBtn" class="btn icon-btn">Flip Y</button>
+          <button id="frameBtn" class="btn icon-btn">Center View</button>
+          <button id="clearBtn" class="btn danger icon-btn">Clear</button>
+        </div>
       </div>
-      <div class="slider-row">
-        <span>Splats</span>
-        <input id="splatResSlider" type="range" min="240000" max="690000" step="10000" value="420000" />
-        <span id="splatResVal">420K</span>
-      </div>
-      <div class="slider-row">
-        <span>Exp</span>
-        <input id="expSlider" type="range" min="0.20" max="1.60" step="0.05" value="1.00" />
-        <span id="expVal">1.00</span>
-      </div>
-      <div style="display:flex;flex-wrap:wrap;gap:4px;">
-        <button id="collisionBtn" class="btn active icon-btn">Floor Snap: ON</button>
-        <button id="autoPerfBtn" class="btn active icon-btn">Auto-Perf: ON</button>
-        <button id="laserBtn" class="btn active icon-btn">Laser: ON</button>
-        <button id="appendBtn" class="btn icon-btn">Append: OFF</button>
-        <button id="flipBtn" class="btn icon-btn">Flip Y</button>
-        <button id="frameBtn" class="btn icon-btn">Frame</button>
-        <button id="clearBtn" class="btn danger icon-btn">Clear</button>
-      </div>
-    </div>
+    </details>
   </div>
 
   <div id="dropzone">
     <div class="card">
-      <h3 style="margin:0 0 6px;color:var(--accent);">Drop Scene, Character, Skeleton, FBX or Audio</h3>
-      <p style="margin:0;font-size:12px;color:var(--muted);">Supports .spz · .ply · .splat · .ksplat · .sog · .rad · .vsplat · .glb · .fbx · .mp3 · .wav</p>
+      <h3 style="margin:0 0 6px;color:var(--accent);">Drop Any 3D Toy, World, Dance or Song</h3>
+      <p style="margin:0;font-size:12px;color:var(--muted);">.spz · .ply · .glb · .vsplat · .fbx · .mp3 · .wav</p>
     </div>
   </div>
 
@@ -383,19 +438,19 @@
 
   <div id="modal-editor" class="modal-backdrop">
     <div class="modal-card glass">
-      <div class="modal-header"><h3>GitHub .txt Natural-Language Editor &amp; Sandbox</h3><button class="btn" id="btn-close-editor">Close</button></div>
+      <div class="modal-header"><h3>GitHub .txt Editor &amp; Sandbox</h3><button class="btn" id="btn-close-editor">Close</button></div>
       <div id="modal-editor-body"></div>
     </div>
   </div>
 
   <div id="ghModal" class="modal-backdrop">
     <div class="modal-card glass" style="width:min(94vw,540px);">
-      <div class="modal-header"><h3>GitHub Scenes &amp; Characters Browser</h3><button class="btn" id="ghCloseBtn">Close</button></div>
+      <div class="modal-header"><h3>☁️ Worlds &amp; Characters Library</h3><button class="btn" id="ghCloseBtn">Close</button></div>
       <div style="display:flex;gap:8px;">
         <input id="ghRepoInput" type="text" placeholder="owner/repo or GitHub URL" style="flex:1;" />
-        <button id="ghFetchBtn" class="btn active">Fetch</button>
+        <button id="ghFetchBtn" class="btn active">Load List</button>
       </div>
-      <div id="ghStatus" style="font-size:12px;color:var(--muted);">Scans root, scenes/, characters/, and assets/.</div>
+      <div id="ghStatus" style="font-size:12px;color:var(--muted);">Browse ready 3D worlds, characters, dances &amp; songs.</div>
       <div id="ghList" style="display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow-y:auto;"></div>
     </div>
   </div>
@@ -421,7 +476,7 @@
     import { VSplatLoader, SplatClipLoader } from '@viggle/splat-engine-three';
 
     // =========================================================================
-    // 1. WEBGL2 RENDERER, XR RIG, SCENE, SPARK LOD & CANNON-ES PHYSICS
+    // 1. WEBGL2 RENDERER, XR RIG, SCENE, FAST FULL-RES SPARK & CANNON PHYSICS
     // =========================================================================
     const canvas = document.getElementById('xr-canvas');
     const renderer = new THREE.WebGLRenderer({
@@ -512,26 +567,27 @@
       });
     } catch (_) {}
 
+    // Full-Resolution Overdraw-Culled SparkRenderer (keeps 420K-690K crisp, cuts wasted transparent halo fill-rate)
     const spark = new SparkRenderer({
       renderer,
       preUpdate: true,
       sortRadial: true,
-      minSortIntervalMs: 0,
-      maxStdDev: Math.sqrt(2.85),
-      maxPixelRadius: 96,
-      minAlpha: 2.5 / 255,
-      clipXY: 1.40,
+      minSortIntervalMs: 28,
+      maxStdDev: Math.sqrt(2.25),
+      maxPixelRadius: 72,
+      minAlpha: 4.5 / 255,
+      clipXY: 1.24,
       lodSplatCount: 420_000,
       lodSplatScale: 1.0,
       lodRenderScale: 1.0,
-      coneFov0: 94,
-      coneFov: 136,
+      coneFov0: 78,
+      coneFov: 118,
       coneFoveate: 1.0,
-      outsideFoveate: 0.65,
-      behindFoveate: 0.28,
+      outsideFoveate: 0.44,
+      behindFoveate: 0.16,
       focalAdjustment: 1.0,
       preBlurAmount: 0.0,
-      blurAmount: 0.08,
+      blurAmount: 0.0,
       pagedExtSplats: true
     });
     scene.add(spark);
@@ -543,7 +599,7 @@
     const physicsWorld = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.81, 0) });
     physicsWorld.broadphase = new CANNON.SAPBroadphase(physicsWorld);
     physicsWorld.allowSleep = true;
-    physicsWorld.solver.iterations = 12;
+    physicsWorld.solver.iterations = 10;
     physicsWorld.solver.tolerance = 0.002;
 
     const physDefaultMat = new CANNON.Material('default');
@@ -653,7 +709,26 @@
         for (const fn of set) { try { fn(payload); } catch (e) { console.warn(`[APP.on ${event}]`, e); } }
       },
       onUpdate(fn) { APP.frameHooks.add(fn); return () => APP.frameHooks.delete(fn); },
-      registerAbilityHandler(id, fn) { APP.abilityHandlers.set(id, fn); }
+      registerAbilityHandler(id, fn) { APP.abilityHandlers.set(id, fn); },
+
+      // Global Panel Focus Manager — Prevents toolbars & popups from ever merging or stacking!
+      focusPanel(activeId) {
+        const sp = document.getElementById('scenePanel');
+        if (activeId !== 'scene' && sp && !sp.classList.contains('collapsed')) sp.classList.add('collapsed');
+        if (activeId !== 'visual' && APP.visual?.fxState?.uiOpen) APP.visual.toggleUI?.(false);
+        if (activeId !== 'transport' && APP.transport?.state?.uiOpen) APP.transport.toggleUI?.(false);
+        if (activeId !== 'touches' && APP.finalTouches?.state?.uiOpen) APP.finalTouches.toggleUI?.(false);
+        if (activeId !== 'xr_assets' && activeId !== 'xr_kbd') {
+          APP.xrUI?.openAssets?.(false);
+          APP.xrUI?.openKeyboard?.(false);
+        }
+        if (activeId !== 'toolbar' && activeId !== 'mini' && APP.toolbar?.vrMenu) {
+          if (activeId === 'visual' || activeId === 'transport' || activeId === 'touches' || activeId === 'xr_assets') {
+            if (APP.xrMode !== 'none' && APP.toolbar.vrMenu.isVisible?.()) APP.toolbar.vrMenu.hide(true);
+            APP.toolbar.vrMenu.closeAllMinis?.();
+          }
+        }
+      }
     };
 
     APP.syncWorkFloorBody = function (pos, scale, visible) {
@@ -699,7 +774,7 @@
         if (el) el.textContent = text;
         if (dot) dot.className = 'dot' + (state === 'busy' ? ' busy' : state === 'err' ? ' err' : '');
       },
-      toast(msg, duration = 3800) {
+      toast(msg, duration = 3400) {
         const el = document.getElementById('log-toast'); if (!el) return;
         el.textContent = msg; el.classList.add('show');
         clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), duration);
@@ -710,8 +785,8 @@
     APP.toast = APP.ui.toast;
 
     APP.formatBlendLabel = (w) => {
-      const inst = Math.round(w), ai = 100 - inst;
-      return inst === 0 ? '100% AI' : (inst === 100 ? '100% Inst' : `${ai}% AI · ${inst}% Inst`);
+      const inst = Math.round(w);
+      return inst <= 15 ? 'Smart AI' : (inst >= 85 ? 'Exact' : 'Balanced');
     };
     function syncCoreHUD() {
       const s = document.getElementById('core-ai-slider'), l = document.getElementById('core-slider-label');
@@ -719,9 +794,9 @@
       if (l) l.textContent = APP.formatBlendLabel(APP.instWeight);
       const langSel = document.getElementById('core-lang-select'); if (langSel) langSel.value = APP.lang;
       const micBtn = document.getElementById('core-mic-btn');
-      if (micBtn) { micBtn.textContent = `Mic: ${APP.micActive ? 'ON' : 'OFF'}`; micBtn.classList.toggle('active', APP.micActive); }
+      if (micBtn) { micBtn.textContent = `🎤 Talk: ${APP.micActive ? 'ON' : 'OFF'}`; micBtn.classList.toggle('active', APP.micActive); }
       const gravBtn = document.getElementById('core-grav-btn');
-      if (gravBtn) { gravBtn.textContent = `Draw Gravity: ${APP.drawingGravity ? 'ON' : 'OFF'}`; gravBtn.classList.toggle('active', APP.drawingGravity); }
+      if (gravBtn) { gravBtn.textContent = `🪨 Gravity: ${APP.drawingGravity ? 'ON' : 'OFF'}`; gravBtn.classList.toggle('active', APP.drawingGravity); }
     }
     APP.setInstWeight = (val) => {
       const clamped = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
@@ -753,14 +828,14 @@
     syncCoreHUD();
 
     // =========================================================================
-    // 4. HIGH-RES SPLAT SETTINGS (420K DEFAULT, SHARP, ZERO SORT-SKIP GLITCHES)
+    // 4. HIGH-RES FAST SPLAT SETTINGS (420K-690K, Zero-Overdraw Optimization)
     // =========================================================================
     const SPLAT_MIN = 240_000, SPLAT_MAX = 690_000, SPLAT_DEFAULT = 420_000;
     const VR_PRESETS = {
-      maxfps:     { scale: 0.96, foveation: 0.22, maxSh: 2, minAlpha: 3.0 / 255, lodScale: 1.00, stdDev: Math.sqrt(2.70), maxPx: 84,  blur: 0.07 },
-      smooth:     { scale: 1.00, foveation: 0.14, maxSh: 2, minAlpha: 2.5 / 255, lodScale: 1.00, stdDev: Math.sqrt(2.85), maxPx: 96,  blur: 0.08 },
-      ultrasharp: { scale: 1.10, foveation: 0.08, maxSh: 2, minAlpha: 2.0 / 255, lodScale: 1.00, stdDev: Math.sqrt(3.00), maxPx: 112, blur: 0.06 },
-      nograin:    { scale: 1.20, foveation: 0.04, maxSh: 3, minAlpha: 1.6 / 255, lodScale: 1.00, stdDev: Math.sqrt(3.15), maxPx: 128, blur: 0.05 }
+      maxfps:     { scale: 1.00, foveation: 0.30, maxSh: 2, minAlpha: 5.5 / 255, lodScale: 1.00, stdDev: Math.sqrt(2.05), maxPx: 58, blur: 0.0, sortMs: 36, clipXY: 1.18 },
+      smooth:     { scale: 1.00, foveation: 0.24, maxSh: 2, minAlpha: 4.5 / 255, lodScale: 1.00, stdDev: Math.sqrt(2.25), maxPx: 72, blur: 0.0, sortMs: 28, clipXY: 1.24 },
+      ultrasharp: { scale: 1.10, foveation: 0.16, maxSh: 2, minAlpha: 3.5 / 255, lodScale: 1.00, stdDev: Math.sqrt(2.45), maxPx: 88, blur: 0.0, sortMs: 22, clipXY: 1.32 },
+      nograin:    { scale: 1.20, foveation: 0.08, maxSh: 3, minAlpha: 2.5 / 255, lodScale: 1.00, stdDev: Math.sqrt(2.70), maxPx: 108, blur: 0.0, sortMs: 16, clipXY: 1.38 }
     };
     const vrPreset = document.getElementById('vrPreset');
     const splatResSlider = document.getElementById('splatResSlider');
@@ -782,7 +857,7 @@
     let autoPerfEnabled = localStorage.getItem('NXR_AUTO_PERF') !== '0';
     let perfTier = 0, lastAppliedFoveation = -1;
     const autoPerfBtnEl = document.getElementById('autoPerfBtn');
-    if (autoPerfBtnEl) { autoPerfBtnEl.textContent = `Auto-Perf: ${autoPerfEnabled ? 'ON' : 'OFF'}`; autoPerfBtnEl.classList.toggle('active', autoPerfEnabled); }
+    if (autoPerfBtnEl) { autoPerfBtnEl.textContent = `Auto-Smooth: ${autoPerfEnabled ? 'ON' : 'OFF'}`; autoPerfBtnEl.classList.toggle('active', autoPerfEnabled); }
 
     const PERF_WINDOW = 42, perfSamples = new Float32Array(PERF_WINDOW), perfSorted = new Float32Array(PERF_WINDOW);
     let perfSampleIdx = 0, perfSampleCount = 0, perfLastChangeMs = -Infinity;
@@ -809,22 +884,22 @@
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
       spark.preUpdate = true;
       spark.sortRadial = true;
-      spark.minSortIntervalMs = 0; // Never skip frame sorting on head rotation
-      spark.lodSplatCount = splatBudget;
+      spark.minSortIntervalMs = p.sortMs;
+      spark.lodSplatCount = splatBudget; // Keeps full resolution!
       spark.lodSplatScale = 1.0;
       spark.lodRenderScale = p.lodScale;
       spark.maxStdDev = p.stdDev;
       spark.maxPixelRadius = p.maxPx;
       spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.40;
+      spark.clipXY = p.clipXY;
       spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
       spark.blurAmount = p.blur;
-      spark.coneFov0 = 94;
-      spark.coneFov = 136;
+      spark.coneFov0 = 78;
+      spark.coneFov = 118;
       spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.65;
-      spark.behindFoveate = 0.28;
+      spark.outsideFoveate = 0.44;
+      spark.behindFoveate = 0.16;
       if (updateShaders) setSplatsMaxSh(p.maxSh);
       applyFoveationOnce(p.foveation);
     }
@@ -833,52 +908,58 @@
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
       spark.preUpdate = true;
       spark.sortRadial = true;
-      spark.minSortIntervalMs = 0;
+      spark.minSortIntervalMs = Math.max(16, p.sortMs - 6);
       spark.lodSplatCount = splatBudget;
       spark.lodSplatScale = 1.0;
       spark.lodRenderScale = 1.0;
       spark.maxStdDev = p.stdDev;
-      spark.maxPixelRadius = Math.max(108, p.maxPx);
+      spark.maxPixelRadius = Math.max(88, p.maxPx);
       spark.minAlpha = p.minAlpha;
-      spark.clipXY = 1.45;
+      spark.clipXY = Math.max(1.28, p.clipXY);
       spark.focalAdjustment = 1.0;
       spark.preBlurAmount = 0.0;
       spark.blurAmount = p.blur;
-      spark.coneFov0 = 96;
-      spark.coneFov = 138;
+      spark.coneFov0 = 84;
+      spark.coneFov = 124;
       spark.coneFoveate = 1.0;
-      spark.outsideFoveate = 0.68;
-      spark.behindFoveate = 0.30;
+      spark.outsideFoveate = 0.50;
+      spark.behindFoveate = 0.20;
       if (updateShaders) setSplatsMaxSh(null);
     }
 
     applyDesktopSettings(false);
 
+    // Performance tiers optimize peripheral overdraw & sort interval WITHOUT reducing center splat resolution!
     function applyPerfTier(tier, allowShaderChange = false) {
       const p = VR_PRESETS[vrPreset.value] || VR_PRESETS.smooth;
       if (renderer.xr.isPresenting) {
         applyVRSettings(allowShaderChange);
         if (tier === 1) {
-          spark.maxPixelRadius = Math.min(p.maxPx, 82);
-          spark.outsideFoveate = 0.54;
-          spark.behindFoveate = 0.22;
-        } else if (tier === 2) {
-          spark.maxPixelRadius = Math.min(p.maxPx, 72);
-          spark.maxStdDev = Math.sqrt(2.65);
-          spark.outsideFoveate = 0.44;
-          spark.behindFoveate = 0.18;
-        } else if (tier >= 3) {
-          spark.maxPixelRadius = Math.min(p.maxPx, 64);
-          spark.maxStdDev = Math.sqrt(2.55);
+          spark.minSortIntervalMs = 36;
+          spark.maxPixelRadius = Math.min(p.maxPx, 62);
           spark.outsideFoveate = 0.36;
-          spark.behindFoveate = 0.16;
-          applyFoveationOnce(Math.min(0.42, p.foveation + 0.12));
+          spark.behindFoveate = 0.12;
+        } else if (tier === 2) {
+          spark.minSortIntervalMs = 46;
+          spark.maxPixelRadius = Math.min(p.maxPx, 52);
+          spark.maxStdDev = Math.sqrt(2.05);
+          spark.clipXY = 1.18;
+          spark.outsideFoveate = 0.28;
+          spark.behindFoveate = 0.10;
+        } else if (tier >= 3) {
+          spark.minSortIntervalMs = 56;
+          spark.maxPixelRadius = Math.min(p.maxPx, 44);
+          spark.maxStdDev = Math.sqrt(1.92);
+          spark.clipXY = 1.14;
+          spark.outsideFoveate = 0.22;
+          spark.behindFoveate = 0.08;
+          applyFoveationOnce(Math.min(0.45, p.foveation + 0.14));
         }
       } else {
         applyDesktopSettings(allowShaderChange);
-        if (tier === 1) { spark.maxPixelRadius = 96; spark.outsideFoveate = 0.56; }
-        else if (tier === 2) { spark.maxPixelRadius = 82; spark.maxStdDev = Math.sqrt(2.65); spark.outsideFoveate = 0.46; }
-        else if (tier >= 3) { spark.maxPixelRadius = 70; spark.maxStdDev = Math.sqrt(2.55); spark.outsideFoveate = 0.38; }
+        if (tier === 1) { spark.minSortIntervalMs = 32; spark.maxPixelRadius = 76; spark.outsideFoveate = 0.40; }
+        else if (tier === 2) { spark.minSortIntervalMs = 42; spark.maxPixelRadius = 64; spark.maxStdDev = Math.sqrt(2.05); spark.outsideFoveate = 0.32; }
+        else if (tier >= 3) { spark.minSortIntervalMs = 52; spark.maxPixelRadius = 54; spark.maxStdDev = Math.sqrt(1.95); spark.outsideFoveate = 0.24; }
       }
     }
 
@@ -891,7 +972,7 @@
       const medianMs = perfSorted[PERF_WINDOW >> 1], inXR = renderer.xr.isPresenting;
       const targetHz = (inXR ? renderer.xr.getSession()?.frameRate : 0) || (inXR ? 72 : 60), budgetMs = 1000 / targetHz;
       let next = perfTier;
-      if (medianMs > (inXR ? budgetMs * 1.18 : 26.0) && perfTier < 3) next++;
+      if (medianMs > (inXR ? budgetMs * 1.16 : 25.0) && perfTier < 3) next++;
       else if (medianMs < (inXR ? budgetMs * 0.84 : 15.0) && perfTier > 0) next--;
       if (next !== perfTier) { perfTier = next; perfLastChangeMs = nowMs; perfSampleCount = 0; applyPerfTier(perfTier, false); }
     }
@@ -932,7 +1013,7 @@
     APP.setAutoPerf = (enabled) => {
       autoPerfEnabled = !!enabled;
       localStorage.setItem('NXR_AUTO_PERF', autoPerfEnabled ? '1' : '0');
-      if (autoPerfBtnEl) { autoPerfBtnEl.textContent = `Auto-Perf: ${autoPerfEnabled ? 'ON' : 'OFF'}`; autoPerfBtnEl.classList.toggle('active', autoPerfEnabled); }
+      if (autoPerfBtnEl) { autoPerfBtnEl.textContent = `Auto-Smooth: ${autoPerfEnabled ? 'ON' : 'OFF'}`; autoPerfBtnEl.classList.toggle('active', autoPerfEnabled); }
       if (!autoPerfEnabled) { perfTier = 0; if (renderer.xr.isPresenting) applyVRSettings(false); else applyDesktopSettings(false); }
       APP.xrUI?.refreshSettings?.();
       return autoPerfEnabled;
@@ -1302,7 +1383,7 @@
       APP.emit('entity:removed', ent);
       return true;
     };
-    APP.clearAllEntities = function () { clearScene(); for (const e of [...APP.entities]) APP.removeEntity(e, false); APP.ui.toast('Cleared all objects.'); };
+    APP.clearAllEntities = function () { clearScene(); for (const e of [...APP.entities]) APP.removeEntity(e, false); APP.ui.toast('All cleared!'); };
     APP.clearAll = APP.clearAllEntities;
 
     // =========================================================================
@@ -1350,10 +1431,13 @@
     const posX = document.getElementById('posX'), posY = document.getElementById('posY'), posZ = document.getElementById('posZ');
     const rotY = document.getElementById('rotY'), rotX = document.getElementById('rotX'), scaleU = document.getElementById('scaleU');
 
-    document.getElementById('btn-open-scene').onclick = () => scenePanel.classList.toggle('collapsed');
+    document.getElementById('btn-open-scene').onclick = () => {
+      const opening = scenePanel.classList.contains('collapsed');
+      if (opening) APP.focusPanel('scene');
+      scenePanel.classList.toggle('collapsed');
+    };
     document.getElementById('hideScenePanelBtn').onclick = () => scenePanel.classList.add('collapsed');
 
-    // ---- IndexedDB Persistence for User-Imported Files & Active Scene ----
     const IDB_NAME = 'NexusXR_StudioDB_v1';
     const SAVED_SCENE_LS_KEY = 'NXR_SAVED_SCENE_STATE_v1';
     const REPO_ASSETS_CACHE_KEY = 'NXR_REPO_ASSETS_TREE_v1';
@@ -1535,15 +1619,15 @@
       if (presetSwitchInFlight) return { ok: false, busy: true };
       presetSwitchInFlight = true;
       try {
-        APP.ui.setStatus(`Switching to ${preset.label}...`, 'busy');
+        APP.ui.setStatus(`Bringing ${preset.name}...`, 'busy');
         if (preset.id === 'xbot') {
           for (const it of sceneItems) {
             if (it.isPresetVSplat) it.object.visible = false;
           }
           applyCharacterPersona(preset);
           assignAIBrainToItem(null);
-          APP.ui.setStatus('Active AI: Xbot (Default)', 'ok');
-          APP.ui.toast(`🤖 Active Character: Xbot (Voice: ${preset.voice})`);
+          APP.ui.setStatus('Friend: Xbot', 'ok');
+          APP.ui.toast(`🤖 Active Friend: Xbot`);
           return { ok: true, preset };
         }
 
@@ -1578,8 +1662,8 @@
         applyCharacterPersona(preset);
         assignAIBrainToItem(item);
         scheduleSaveSceneState();
-        APP.ui.setStatus(`Active AI: ${preset.name}`, 'ok');
-        APP.ui.toast(`🎭 Active Character: ${preset.name} (Voice: ${preset.voice})`);
+        APP.ui.setStatus(`Friend: ${preset.name}`, 'ok');
+        APP.ui.toast(`🎭 Active Friend: ${preset.name}`);
         return { ok: true, preset, item };
       } catch (err) {
         APP.ui.setStatus('Character switch failed', 'err');
@@ -1616,10 +1700,10 @@
     function syncModeButtonsUI() {
       const ikOn = APP.ik?.areHandlesVisible?.() || false;
       const lookOn = APP.ik?.isLookAtEnabled ? APP.ik.isLookAtEnabled() : true;
-      editModeBtn.textContent = `Edit: ${editMode ? 'ON' : 'OFF'}`; editModeBtn.classList.toggle('active-amber', editMode);
-      ikModeBtn.textContent = `IK: ${ikOn ? 'ON' : 'OFF'}`; ikModeBtn.classList.toggle('active', ikOn);
+      editModeBtn.textContent = `Move: ${editMode ? 'ON' : 'OFF'}`; editModeBtn.classList.toggle('active-amber', editMode);
+      ikModeBtn.textContent = `Pose: ${ikOn ? 'ON' : 'OFF'}`; ikModeBtn.classList.toggle('active', ikOn);
       animModeBtn.textContent = `Anim: ${animMode ? 'ON' : 'OFF'}`; animModeBtn.classList.toggle('active-purple', animMode);
-      lookAtBtn.textContent = `Look: ${lookOn ? 'ON' : 'OFF'}`; lookAtBtn.classList.toggle('active-green', lookOn);
+      lookAtBtn.textContent = `Eyes: ${lookOn ? 'ON' : 'OFF'}`; lookAtBtn.classList.toggle('active-green', lookOn);
     }
     function setEditMode(v) {
       editMode = !!v;
@@ -1709,14 +1793,14 @@
     }
     function syncSpeedUI() {
       const cur = timeScope === 'all' ? globalTimeScale : (selectedItem ? getEffectiveTimeScale(selectedItem) : 1.0);
-      speedSlider.value = cur; speedVal.textContent = cur === 0 ? 'FROZEN' : `${cur.toFixed(2)}x`;
+      speedSlider.value = cur; speedVal.textContent = cur === 0 ? 'PAUSED' : `${cur.toFixed(2)}x`;
       if (selectedItem) playPauseBtn.textContent = getEffectiveTimeScale(selectedItem) === 0 ? 'Play' : 'Pause';
     }
     speedSlider.oninput = () => setTimeScale(parseFloat(speedSlider.value));
     playPauseBtn.onclick = () => { if (selectedItem) setTimeScale(getEffectiveTimeScale(selectedItem) === 0 ? 1.0 : 0); };
 
     async function assignAIBrainToItem(item) {
-      if (!APP.bot?.setActiveAICharacter) { APP.ui.toast('AI Companion module (bot.txt / ik.txt) not ready yet.'); return; }
+      if (!APP.bot?.setActiveAICharacter) { APP.ui.toast('AI Friend module is not ready yet.'); return; }
       if (item && item.classification !== 'character') setItemClassification(item, 'character');
       if (item && animMode) setAnimMode(false);
       if (item && item.type === 'VSPLAT' && !item.rigSource) {
@@ -1730,7 +1814,7 @@
         renderScenePanel(); renderInspector();
         scheduleSaveSceneState();
         if (item?.type === 'VSPLAT' && !item.rigSource && !getItemSkeletonBytes(item)) {
-          APP.ui.toast('🦴 Load the 441-joint Skeleton GLB in Scene Panel so AI IK & Handles lock onto the VSplat!', 4800);
+          APP.ui.toast('🦴 Load the 441-joint Skeleton GLB so AI limbs align properly!', 4200);
         }
       } else APP.ui.toast(res?.error || 'Could not assign AI brain.', true);
     }
@@ -1817,7 +1901,7 @@
         row.onclick = () => selectItem(item);
         const tag = document.createElement('span');
         tag.className = `obj-tag cls-${item.classification}`;
-        tag.textContent = item.classification === 'character' ? (item.type === 'VSPLAT' ? 'VSPLAT' : 'CHAR') : (item.classification === 'object' ? 'OBJ' : 'SCENE');
+        tag.textContent = item.classification === 'character' ? (item.type === 'VSPLAT' ? '3D' : 'CHAR') : (item.classification === 'object' ? 'TOY' : 'WORLD');
         const name = document.createElement('span');
         name.className = 'obj-name'; name.textContent = item.name; name.title = item.name;
         row.append(tag);
@@ -1841,7 +1925,7 @@
       syncInspectorInputs(); syncModeButtonsUI();
       if (selectedItem.classification === 'character') {
         giveAiBrainBtn.style.display = 'flex';
-        giveAiBrainBtn.textContent = selectedItem.isAICharacter ? '🧠 AI Robot Body: ACTIVE (Click to Restore Xbot)' : '🧠 Use as Active AI Robot Body';
+        giveAiBrainBtn.textContent = selectedItem.isAICharacter ? '🧠 Active AI Friend (Tap to Reset)' : '🧠 Make This My AI Friend';
         giveAiBrainBtn.classList.toggle('active', !!selectedItem.isAICharacter);
       } else giveAiBrainBtn.style.display = 'none';
       if (gizmoMode !== 'off') { transformControls.attach(selectedItem.object); gizmoHelper.visible = !renderer.xr.isPresenting; }
@@ -1849,18 +1933,18 @@
       if (selectedItem.type === 'VSPLAT' || selectedItem.type === 'GLB' || selectedItem.classification === 'character') {
         animBoxEl.style.display = 'flex';
         const isVSplat = selectedItem.type === 'VSPLAT';
-        animTitleEl.textContent = isVSplat ? 'VSplat Mixamo FBX + Lip-Sync' : 'Character Anim & Voice';
+        animTitleEl.textContent = isVSplat ? 'Dance & Talking' : 'Dance & Voice';
         vsplatDebugBtn.style.display = isVSplat ? 'inline-flex' : 'none';
         loadSkelBtn.style.display = isVSplat ? 'flex' : 'none';
         if (isVSplat) {
           const skName = selectedItem.skeletonName || vsplatSkeletonName;
           const hasSk = !!(selectedItem.skeletonBytes || vsplatSkeletonBytes);
-          loadSkelBtn.textContent = hasSk ? `🦴 Skeleton: ${skName} ✓` : '🦴 1. Load 441-Joint Skeleton GLB';
+          loadSkelBtn.textContent = hasSk ? `🦴 Skeleton Ready ✓` : '🦴 Load 441-Joint Skeleton';
           loadSkelBtn.classList.toggle('active-green', hasSk);
         }
         testSpeechBtn.style.display = isVSplat ? 'inline-flex' : 'none';
         vsplatLipDetails.style.display = isVSplat ? 'block' : 'none';
-        loadAnimBtn.textContent = isVSplat ? '+ Mixamo FBX / GLB Clip' : '+ Mixamo FBX / GLB Anim';
+        loadAnimBtn.textContent = '💃 Add Dance (FBX / GLB)';
         loadAnimBtn.onclick = () => (isVSplat ? viggleAnimInput : mixamoAnimInput).click();
         syncSpeedUI();
         if (selectedItem.clips.length > 0) {
@@ -1874,7 +1958,7 @@
 
         const vsSp = isVSplat ? getActiveVSplatSpeech(selectedItem) : null;
         const activeAudio = vsSp ? null : getActiveAudioForItem(selectedItem);
-        bindAudioBtn.textContent = isVSplat ? '+ Lip-Sync Audio' : (selectedItem.clips.length > 0 ? '+ Bind MP3 to Clip' : '+ Talking Audio (MP3)');
+        bindAudioBtn.textContent = isVSplat ? '🎵 Add Voice / Song' : '🎵 Add Voice / Song (MP3)';
         if (vsSp) {
           playPauseBtn.style.display = 'inline-block';
           audioMetaRow.style.display = 'flex'; lipMeterWrap.style.display = 'block';
@@ -1895,9 +1979,9 @@
         }
         rigHintEl.textContent = isVSplat
           ? (selectedItem.isAICharacter
-              ? (selectedItem.rigSource ? 'AI Robot Active (441-joint Rig Synced)' : 'AI Robot Active — Loading 441-Joint Skeleton GLB...')
-              : ((selectedItem.skeletonBytes || vsplatSkeletonBytes) ? (selectedItem.vsplatBlinkNote || '441-joint MetaHuman rig ready') : 'Auto-loading 441-joint skeleton GLB...'))
-          : (selectedItem.isAICharacter ? 'Active AI Robot (GLB Skeleton)' : (selectedItem.ik?.rigSummary || ''));
+              ? (selectedItem.rigSource ? 'AI Friend Active & Synced' : 'Loading 441-Joint Skeleton...')
+              : ((selectedItem.skeletonBytes || vsplatSkeletonBytes) ? (selectedItem.vsplatBlinkNote || 'Ready for Dance & Talking') : 'Auto-loading skeleton...'))
+          : (selectedItem.isAICharacter ? 'Active AI Friend' : (selectedItem.ik?.rigSummary || ''));
       } else animBoxEl.style.display = 'none';
     }
 
@@ -1909,17 +1993,12 @@
         isAICharacter: !!it.isAICharacter,
         hasRigSource: !!it.rigSource,
         rigScale: it.rigSource?.userData?.baseScale || null,
-        objPos: o.position.toArray().map(n => Number(n.toFixed(3))),
-        objKeys: Object.keys(o || {}),
-        objProto: Object.getOwnPropertyNames(Object.getPrototypeOf(o || {})),
-        charKeys: o?.character ? Object.keys(o.character) : null,
-        charProto: o?.character ? Object.getOwnPropertyNames(Object.getPrototypeOf(o.character)) : null,
-        clipKeys: o?.clip ? Object.keys(o.clip) : (o?._clip ? Object.keys(o._clip) : null),
-        ikMode: APP.ik?.getVSplatBridgeMode?.() || 'unknown'
+        yawFix: it.rigSource?.userData?.yawFix || 0,
+        objPos: o.position.toArray().map(n => Number(n.toFixed(3)))
       };
       const txt = JSON.stringify(info, null, 2);
-      try { await navigator.clipboard.writeText(txt); APP.ui.toast('📋 Copied VSplat Info to clipboard!', 3200); }
-      catch (_) { APP.ui.toast(txt.slice(0, 260), 6000); }
+      try { await navigator.clipboard.writeText(txt); APP.ui.toast('📋 Copied Info!', 2200); }
+      catch (_) { APP.ui.toast(txt.slice(0, 260), 4500); }
     };
 
     // =========================================================================
@@ -2050,7 +2129,7 @@
         if (item.playing && scale !== 0) startAudioAtOffset(entry, 0, scale);
       }
       if (item === selectedItem) renderInspector();
-      APP.toolbar?.syncState?.(); APP.ui.toast(`🔊 Bound "${labelName}" to ${item.name}`); return { ok: true };
+      APP.toolbar?.syncState?.(); APP.ui.toast(`🔊 Added "${labelName}" to ${item.name}`); return { ok: true };
     }
     APP.bindAudioToItem = bindAudioSourceToItem;
 
@@ -2083,7 +2162,7 @@
     };
 
     // =========================================================================
-    // 8. VSPLAT MIXAMO FBX RETARGETER + LIP-SYNC + BLINK + CACHED RIG BRIDGE
+    // 8. VSPLAT MIXAMO FBX RETARGETER + FIXED AI RIG BRIDGE (NO TWISTED ARMS)
     // =========================================================================
     const BONE_ALIASES = {
       pelvis:'hips', hip:'hips', root:'hips', rootmotion:'hips', waist:'hips', cog:'hips',
@@ -2553,7 +2632,7 @@
       }
       paramsAt(t) {
         const tr = this.track, P = this.params;
-        if (!tr) { P.jaw = P.round = P.wide = P.close = 0; return P; }
+        if (!tr) { P.jaw = P.round =P.wide = P.close = 0; return P; }
         let x = (t + this.lead) * tr.fps; x = x < 0 ? 0 : x > tr.n - 1 ? tr.n - 1 : x;
         const i0 = Math.floor(x), i1 = Math.min(tr.n - 1, i0 + 1), f = x - i0;
         for (const k of ['jaw', 'round', 'wide', 'close']) P[k] = tr[k][i0] * (1 - f) + tr[k][i1] * f;
@@ -2719,6 +2798,7 @@
       return count >= 2 ? box : null;
     }
     const BONE_NAME_HINT_RE_CORE = /^(pelvis|hips|spine|neck|head|clavicle|upperarm|lowerarm|hand|thigh|calf|foot|ball)_/i;
+    const TWIST_BONE_RE = /twist|corrective|pec_|bicep|tricep/i;
 
     async function buildVSplatRigSource(skelBytes, vsplatItem) {
       if (!skelBytes || !vsplatItem?.object) return null;
@@ -2728,12 +2808,22 @@
 
       skelScene.position.set(0, 0, 0); skelScene.rotation.set(0, 0, 0); skelScene.scale.set(1, 1, 1);
       skelScene.updateMatrixWorld(true);
+
+      // Store rest pose on every bone so IK/pose capture can reference exact rest orientations
+      skelScene.traverse(o => {
+        if (o.isBone || o.name) {
+          o.userData.restPos = o.position.clone();
+          o.userData.restQuat = o.quaternion.clone();
+        }
+      });
+
       const boneBox = computeBoneWorldBounds(skelScene);
       const vsBox = computeRawBounds(vsplatItem.object, false);
       const vsHeight = Math.max(0.5, vsBox.getSize(new THREE.Vector3()).y);
       const rigHeight = boneBox ? Math.max(0.01, boneBox.getSize(new THREE.Vector3()).y) : 1.65;
       const baseScale = THREE.MathUtils.clamp((vsHeight * 0.94) / rigHeight, 0.004, 250.0);
 
+      // Fix anatomical forward: Right-handed UP x (Left - Right) = +Z forward, verified with toes
       const findB = (re) => { let found = null; skelScene.traverse(o => { if (!found && re.test(o.name || '')) found = o; }); return found; };
       const uL = findB(/^upperarm_l$/i), uR = findB(/^upperarm_r$/i);
       const fL = findB(/^foot_l$/i), bL = findB(/^ball_l$/i);
@@ -2742,10 +2832,11 @@
         const pL = uL.getWorldPosition(new THREE.Vector3()), pR = uR.getWorldPosition(new THREE.Vector3());
         const lat = pL.sub(pR).setY(0);
         if (lat.lengthSq() > 1e-5) {
-          const fwd = new THREE.Vector3().crossVectors(lat.normalize(), _worldUp).normalize();
+          const fwd = new THREE.Vector3().crossVectors(_worldUp, lat.normalize()).normalize();
           if (fL && bL) {
             const pf = fL.getWorldPosition(new THREE.Vector3()), pb = bL.getWorldPosition(new THREE.Vector3());
-            if (pb.sub(pf).setY(0).dot(fwd) < -0.02) fwd.negate();
+            const toeDir = pb.sub(pf).setY(0);
+            if (toeDir.lengthSq() > 1e-5 && toeDir.dot(fwd) < 0) fwd.negate();
           }
           yawFix = -Math.atan2(fwd.x, fwd.z);
         }
@@ -2777,11 +2868,13 @@
       const parent = new Map();
       for (const j of joints) for (const c of nodes[j].children ?? []) if (jointSet.has(c)) parent.set(c, j);
       const rootNode = joints.find(j => !parent.has(j));
+      const rootNodeRot = nodes[rootNode]?.rotation ?? [0, 0, 0, 1];
+      const rootNodePos = nodes[rootNode]?.translation ?? [0, 0, 0];
       const boneByName = new Map();
       skelScene.traverse(o => { if (o.name && !boneByName.has(o.name)) boneByName.set(o.name, o); });
       rigWrap.userData.baseScale = baseScale;
       rigWrap.userData.yawFix = yawFix;
-      rigWrap.userData.skelMeta = { json, bin, nodes, joints, parent, rootNode, boneByName };
+      rigWrap.userData.skelMeta = { json, bin, nodes, joints, parent, rootNode, rootNodeRot, rootNodePos, boneByName };
 
       if (vsplatItem.rigSource) { scene.remove(vsplatItem.rigSource); APP.disposeObject3D(vsplatItem.rigSource); }
       scene.add(rigWrap);
@@ -2792,12 +2885,14 @@
 
     function captureRigPoseMap(rigSource) {
       const meta = rigSource?.userData?.skelMeta; if (!meta) return null;
-      const { nodes, joints, rootNode, boneByName } = meta;
+      const { nodes, joints, rootNode, rootNodeRot, rootNodePos, boneByName } = meta;
       const pose = new Map();
       for (const n of joints) {
         const nd = nodes[n], b = boneByName.get(nd.name);
         if (n === rootNode) {
-          pose.set(n, { q: [0, 0, 0, 1], t: [0, 0, 0] });
+          // Preserve rootNode's native GLB rotation so pelvis & upper body never tilt/twist
+          const rQ = b ? [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w] : rootNodeRot;
+          pose.set(n, { q: rQ, t: rootNodePos });
         } else if (b) {
           let t = nd.translation ?? [0, 0, 0];
           if (nd.name === 'pelvis' && b.userData?.restPos) {
@@ -2806,7 +2901,13 @@
           } else if (/^FACIAL_/i.test(nd.name) && b.userData?.restPos) {
             t = [b.position.x, b.position.y, b.position.z];
           }
-          pose.set(n, { q: [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w], t });
+          // Keep MetaHuman corrective/twist bones in smooth rest alignment so arms never twist
+          if (TWIST_BONE_RE.test(nd.name) && b.userData?.restQuat) {
+            const rq = b.userData.restQuat;
+            pose.set(n, { q: [rq.x, rq.y, rq.z, rq.w], t });
+          } else {
+            pose.set(n, { q: [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w], t });
+          }
         } else {
           pose.set(n, { q: nd.rotation ?? [0, 0, 0, 1], t: nd.translation ?? [0, 0, 0] });
         }
@@ -2834,6 +2935,8 @@
         t.set(p0.t, 0); t.set(p1.t, 3);
         rotArr.set(n, r); transArr.set(n, t);
       }
+      // Ensure shortest-path quaternion continuity (prevents 360-deg arm twisting!)
+      makeQuatContinuous(joints, rotArr, 2);
       return writeClipGlb(parsedJson, bin, joints, rotArr, transArr, frameTimes, 'live_ik_pose');
     }
 
@@ -2862,7 +2965,7 @@
       return (o && skelBytes) ? new LipSyncFace(skelBytes, { track: null, blink: o }) : null;
     }
     function formatBlinkNote(bf) {
-      return bf ? `Blink: ${bf.lidCount ? `on (${bf.lidCount} eyelid joints)` : 'no FACIAL_*_Eyelid joints in skeleton'}` : 'Blink: off';
+      return bf ? `Blink: ${bf.lidCount ? `on (${bf.lidCount} eyelid joints)` : 'no FACIAL_*_Eyelid joints'}` : 'Blink: off';
     }
     function isLoopSpeechChecked() { return document.getElementById('loopSpeech')?.checked !== false; }
     function getItemSkeletonBytes(item) { return item?.skeletonBytes || vsplatSkeletonBytes; }
@@ -2893,16 +2996,16 @@
       let skelBytes = getItemSkeletonBytes(item);
       if (!sp || !item || item.type !== 'VSPLAT') return;
       if (!skelBytes) skelBytes = await ensureDefaultVSplatSkeleton().catch(() => null);
-      if (!skelBytes) { APP.ui.toast('Load the 441-joint skeleton GLB first (Scene Panel → Load Skeleton GLB).', 4500); return; }
+      if (!skelBytes) { APP.ui.toast('Load the 441-joint skeleton GLB first.', 4000); return; }
       if (vsplatBaking) return;
       vsplatBaking = true;
       try {
-        APP.ui.setStatus('Baking VSplat lip-sync...', 'busy');
+        APP.ui.setStatus('Preparing voice lip-sync...', 'busy');
         await new Promise(r => setTimeout(r, 20));
         const s = getLipSyncSettings(), dur = sp.duration + 0.3, fps = dur > 40 ? 20 : 30;
         const track = buildTrack(sp.raw, { smooth: s.smooth });
         const face = new LipSyncFace(skelBytes, { track, gains: { jaw: s.jaw, lips: s.lips }, lead: s.lead, blink: getBlinkSettings() });
-        if (!face.ok) throw new Error('This skeleton has no FACIAL_C_Jaw joint — lip-sync needs the 441-joint MetaHuman GLB.');
+        if (!face.ok) throw new Error('This skeleton needs FACIAL_C_Jaw for lip-sync.');
         const bake = { duration: dur, fps, face };
         let glb;
         if (item.vsplatBodyAnimBytes && item.vsplatBodyAnimIsFbx) {
@@ -2912,7 +3015,7 @@
           glb = buildSpeechOnlyClip(skelBytes, { bake, clipName: 'speech_idle' });
         }
         const clip = await new SplatClipLoader().parseAsync(glb);
-        if (!clip) throw new Error('SplatClipLoader returned an empty clip.');
+        if (!clip) throw new Error('Empty speech clip.');
         sp.face = face; sp.clipDur = Number(clip.duration) || dur; sp.t = t0;
         item.object.play(clip, { loop: isLoopSpeechChecked() });
         item.object.time = t0;
@@ -2924,28 +3027,26 @@
           sp.audio.play().catch(() => {});
         }
         if (item === selectedItem) renderInspector();
-        APP.ui.setStatus(`Speaking: ${sp.name}`, 'ok');
-        APP.ui.toast(`🗣 Lip-sync ready (${sp.duration.toFixed(1)}s @ ${fps}fps · ${formatBlinkNote(face)})`, 3200);
+        APP.ui.setStatus(`Talking: ${sp.name}`, 'ok');
+        APP.ui.toast(`🗣 Lip-sync ready!`, 2400);
       } catch (err) {
         APP.ui.setStatus('Lip-sync error', 'err');
-        APP.ui.toast(err.message, 5000);
+        APP.ui.toast(err.message, 4500);
       } finally { vsplatBaking = false; }
     }
 
     async function startVSplatSpeech(item, sp) {
       if (!item || item.type !== 'VSPLAT') return { ok: false };
+      if (!getItemSkeletonBytes(item)) await ensureDefaultVSplatSkeleton().catch(() => null);
       if (!getItemSkeletonBytes(item)) {
-        await ensureDefaultVSplatSkeleton().catch(() => null);
-      }
-      if (!getItemSkeletonBytes(item)) {
-        APP.ui.toast('Load the 441-joint skeleton GLB first (Scene Panel → Load Skeleton GLB).', 4500);
+        APP.ui.toast('Load the 441-joint skeleton GLB first.', 4000);
         return { ok: false, error: 'Missing 441-joint skeleton GLB' };
       }
       disposeVSplatSpeech(item);
       const MAXS = 90;
       if (sp.samples.length > MAXS * sp.sr) { sp.samples = sp.samples.subarray(0, MAXS * sp.sr); sp.trimmed = true; }
       sp.duration = sp.samples.length / sp.sr;
-      APP.ui.setStatus('Analysing speech...', 'busy');
+      APP.ui.setStatus('Analysing voice...', 'busy');
       await new Promise(r => setTimeout(r, 16));
       sp.raw = analyzeSpeech(sp.samples, sp.sr);
       sp.audio = new Audio(sp.url); sp.audio.preload = 'auto'; sp.audio.crossOrigin = 'anonymous';
@@ -2985,7 +3086,7 @@
       if (item.vsplatSpeech) { await applyVSplatSpeech(item, item.vsplatSpeech.t || 0); return; }
       if (!item.vsplatBodyAnimBytes || !item.vsplatBodyAnimIsFbx) return;
       try {
-        APP.ui.setStatus('Rebaking body blink...', 'busy');
+        APP.ui.setStatus('Updating dance...', 'busy');
         await getFBXLoader();
         const bf = makeBlinkFace(skelBytes);
         const t = Number(item.object.time) || 0;
@@ -3026,7 +3127,7 @@
           _lastSpeechDiagSec = secNow;
           audioTimeEl.textContent = `${formatTimeSec(sp.t)}/${formatTimeSec(sp.duration)}`;
         }
-        if (lipDiagEl) lipDiagEl.textContent = `jaw ${P.jaw.toFixed(2)} · round ${P.round.toFixed(2)} · wide ${P.wide.toFixed(2)} · close ${P.close.toFixed(2)}`;
+        if (lipDiagEl) lipDiagEl.textContent = `jaw ${P.jaw.toFixed(2)} · round ${P.round.toFixed(2)} · wide ${P.wide.toFixed(2)}`;
       }
       if (item.isAICharacter) {
         APP.botSpeechEnergy = P ? THREE.MathUtils.clamp(P.jaw, 0, 1) : 0;
@@ -3047,10 +3148,8 @@
           if (it.isAICharacter && APP.ik?.initRobot) APP.ik.initRobot(it.object, it);
         }
       }
-      const hasFace = (json.nodes || []).some(n => n.name === 'FACIAL_C_Jaw');
-      const lidCnt = (json.nodes || []).filter(nd => /^FACIAL_[LR]_Eyelid(Upper|Lower)/.test(nd.name || '')).length;
       if (selectedItem) renderInspector();
-      APP.ui.toast(`🦴 Loaded "${filename}" (${json.skins[0].joints.length} joints${hasFace ? ` · Lip-Sync + ${lidCnt} Eyelids` : ''})`, 3200);
+      APP.ui.toast(`🦴 Skeleton "${filename}" ready!`, 2600);
       return bytes;
     }
 
@@ -3097,7 +3196,7 @@
         if (!getItemSkeletonBytes(selectedItem)) { APP.ui.toast('Load the 441-joint skeleton GLB first.', 4000); return; }
         const t = synthTestSpeech(22050);
         const url = URL.createObjectURL(new Blob([encodeWav(t.samples, t.sr)], { type: 'audio/wav' }));
-        await startVSplatSpeech(selectedItem, { samples: t.samples, sr: t.sr, url, revokeUrl: true, name: 'Test Speech (AH EH EE OH OO)' });
+        await startVSplatSpeech(selectedItem, { samples: t.samples, sr: t.sr, url, revokeUrl: true, name: 'Test Speech' });
       } catch (err) { APP.ui.toast(err.message, 4500); }
     };
 
@@ -3166,7 +3265,7 @@
 
     async function applyMixamoAnimation(source, filename, targetItem) {
       if (!targetItem || (targetItem.type !== 'GLB' && targetItem.type !== 'VSPLAT')) {
-        APP.ui.toast('Select a GLB or VSPLAT character first.'); return { ok: false };
+        APP.ui.toast('Select a character first.'); return { ok: false };
       }
       if (targetItem.type === 'VSPLAT') return await applyViggleAnimation(source, filename, targetItem);
       const isFile = source instanceof File, ext = filename.split('.').pop().toLowerCase(), url = isFile ? URL.createObjectURL(source) : source;
@@ -3174,15 +3273,15 @@
         let srcRoot, srcAnims;
         if (ext === 'fbx') { const fbx = await (await getFBXLoader()).loadAsync(url); srcRoot = fbx; srcAnims = fbx.animations || []; }
         else { const gltf = await gltfLoader.loadAsync(url); srcRoot = gltf.scene; srcAnims = gltf.animations || []; }
-        if (!srcAnims.length) throw new Error('No animation clips found.');
+        if (!srcAnims.length) throw new Error('No dance clips found.');
         for (const sc of srcAnims) targetItem.clips.push({ name: srcAnims.length > 1 ? `${filename}: ${sc.name}` : filename, clip: retargetMixamoClipToGLB(targetItem.object, srcRoot, sc), audio: null });
         playItemClip(targetItem, targetItem.clips.length - 1);
-        APP.ui.toast(`🎞️ Added animation "${filename}" to ${targetItem.name}`); return { ok: true };
+        APP.ui.toast(`💃 Added "${filename}" to ${targetItem.name}`); return { ok: true };
       } finally { if (isFile) URL.revokeObjectURL(url); }
     }
 
     async function applyViggleAnimation(source, filename, targetItem) {
-      if (!targetItem || targetItem.type !== 'VSPLAT') { APP.ui.toast('Select a VSPLAT character first.'); return { ok: false }; }
+      if (!targetItem || targetItem.type !== 'VSPLAT') { APP.ui.toast('Select a character first.'); return { ok: false }; }
       const isFile = source instanceof File, ext = filename.split('.').pop().toLowerCase();
       const bytes = isFile ? await source.arrayBuffer() : await (await fetch(source)).arrayBuffer();
 
@@ -3200,10 +3299,10 @@
         let skelBytes = getItemSkeletonBytes(targetItem);
         if (!skelBytes) skelBytes = await ensureDefaultVSplatSkeleton().catch(() => null);
         if (!skelBytes) {
-          APP.ui.toast('Load the 441-joint skeleton GLB first (Scene Panel → Load Skeleton GLB).', 5000);
+          APP.ui.toast('Load the 441-joint skeleton GLB first.', 4500);
           return { ok: false, error: 'Missing 441-joint skeleton GLB' };
         }
-        APP.ui.setStatus(`Retargeting ${filename}...`, 'busy');
+        APP.ui.setStatus(`Preparing dance ${filename}...`, 'busy');
         await getFBXLoader();
         targetItem.vsplatBodyAnimBytes = bytes;
         targetItem.vsplatBodyAnimName = filename;
@@ -3220,8 +3319,8 @@
           await applyVSplatSpeech(targetItem, targetItem.vsplatSpeech.t || 0);
         } else {
           playItemClip(targetItem, targetItem.activeClipIdx);
-          APP.ui.setStatus(`Playing ${filename}`, 'ok');
-          APP.ui.toast(`🎞️ Retargeted "${filename}" (${Number(clip.duration || 0).toFixed(2)}s · ${targetItem.vsplatBlinkNote})`, 3600);
+          APP.ui.setStatus(`Dancing: ${filename}`, 'ok');
+          APP.ui.toast(`💃 "${filename}" is playing!`, 2600);
         }
         return { ok: true };
       }
@@ -3234,7 +3333,7 @@
       targetItem.clips.push({ name: filename, clip, rawBytes: bytes, isFbx: false, audio: null });
       playItemClip(targetItem, targetItem.clips.length - 1);
       APP.ui.setStatus(`Playing ${filename}`, 'ok');
-      APP.ui.toast(`🎞️ Playing "${filename}" on ${targetItem.name}`);
+      APP.ui.toast(`💃 Playing "${filename}" on ${targetItem.name}`);
       return { ok: true };
     }
 
@@ -3244,7 +3343,7 @@
       if (source instanceof File) saveLocalFileToDB(source);
       if (item.type === 'VSPLAT') return await applyViggleAnimation(source, filename, item);
       if (item.type === 'GLB') return await applyMixamoAnimation(source, filename, item);
-      APP.ui.toast('Selected item does not support skeletal/vsplat animations.'); return { ok: false };
+      APP.ui.toast('Selected item does not support dances.'); return { ok: false };
     };
     document.getElementById('viggleAnimInput').onchange = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { await APP.applyAnimationToItem(f, f.name, selectedItem); } catch (err) { APP.ui.toast(err.message, 4500); } };
     document.getElementById('mixamoAnimInput').onchange = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { await APP.applyAnimationToItem(f, f.name, selectedItem); } catch (err) { APP.ui.toast(err.message, 4500); } };
@@ -3308,13 +3407,13 @@
       const ext = filename.split('.').pop().toLowerCase();
       if ((ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a' || ext === 'webm') && (source instanceof File || typeof source === 'string')) {
         const targetChar = (selectedItem?.classification === 'character' ? selectedItem : null) || [...sceneItems].reverse().find(x => x.classification === 'character') || selectedItem;
-        if (!targetChar) throw new Error('Load a character first, then bind the audio.');
+        if (!targetChar) throw new Error('Load a character first, then add the song/voice.');
         selectItem(targetChar); await bindAudioSourceToItem(source, filename, targetChar); return { ok: true };
       }
       if (ext === 'fbx' && (source instanceof File || typeof source === 'string')) {
         const targetChar = (selectedItem && (selectedItem.type === 'GLB' || selectedItem.type === 'VSPLAT') ? selectedItem : null)
           || [...sceneItems].reverse().find(x => x.type === 'VSPLAT' || x.type === 'GLB');
-        if (!targetChar) throw new Error('Load a VSPLAT or GLB character first, then load Mixamo FBX.');
+        if (!targetChar) throw new Error('Load a character first, then add the dance.');
         if (source instanceof File) saveLocalFileToDB(source);
         if (targetChar.type === 'VSPLAT') await applyViggleAnimation(source, filename, targetChar);
         else await applyMixamoAnimation(source, filename, targetChar);
@@ -3493,6 +3592,7 @@
         try { await loadSingleSource(f, f.name, shouldAppend || sceneItems.length > 0); }
         catch (err) { APP.ui.toast(`Failed ${f.name}: ${err.message}`, 4500); APP.ui.setStatus('Error', 'err'); }
       }
+      APP.focusPanel('scene');
       scenePanel.classList.remove('collapsed');
     }
 
@@ -3506,7 +3606,7 @@
       if (!appendMode) clearScene();
       try { await loadSingleSource(u, fn, appendMode && sceneItems.length > 0); } catch (e) { APP.ui.toast(e.message, 4500); }
     };
-    document.getElementById('appendBtn').onclick = (e) => { appendMode = !appendMode; e.target.textContent = `Append: ${appendMode ? 'ON' : 'OFF'}`; e.target.classList.toggle('active', appendMode); };
+    document.getElementById('appendBtn').onclick = (e) => { appendMode = !appendMode; e.target.textContent = `Add Mode: ${appendMode ? 'ON' : 'OFF'}`; e.target.classList.toggle('active', appendMode); };
     document.getElementById('collisionBtn').onclick = () => APP.setCollisionsEnabled(!collisionsEnabled);
     document.getElementById('flipBtn').onclick = () => {
       const target = selectedItem || sceneItems.find(it => it.classification === 'scene') || sceneItems[0]; if (!target) return;
@@ -3657,7 +3757,6 @@
       return () => { o1(); o2(); o3(); };
     };
 
-    // Training Memory Engine (with outcome reinforcement & optional GitHub sync)
     const TRAIN_MEM_LS_KEY = 'wxrmr_training_memory_dev_v1';
     const TM_STOP = new Set(['the','a','an','and','or','to','of','in','on','at','is','are','be','when','if','with','for','that','this','it','my','your','user','robot','always','never']);
     const tmTokenize = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ').trim().split(/\s+/).filter(t => t && t.length >= 2 && !TM_STOP.has(t));
@@ -3921,7 +4020,7 @@
     document.getElementById('ghCloseBtn').onclick = () => ghModal.classList.remove('open');
     document.getElementById('ghFetchBtn').onclick = async () => {
       const p = parseGitHubRepo(ghRepoInput.value); if (!p) { ghStatusEl.textContent = 'Enter owner/repo or GitHub URL.'; return; }
-      ghStatusEl.textContent = `Fetching ${p.owner}/${p.repo}...`; ghListEl.innerHTML = '';
+      ghStatusEl.textContent = `Loading ${p.owner}/${p.repo}...`; ghListEl.innerHTML = '';
       try {
         const assets = await fetchGHAssetsModal(p.owner, p.repo, p.branch), folders = new Map();
         APP.repo.owner = p.owner; APP.repo.name = p.repo; APP.repo.branch = p.branch;
@@ -3935,7 +4034,7 @@
         }
         saveCachedRepoAssets();
         APP.xrUI?.refreshAssets?.();
-        ghStatusEl.textContent = `${assets.length} asset(s) in ${folders.size} folder(s).`;
+        ghStatusEl.textContent = `${assets.length} item(s) ready!`;
         for (const [folderName, items] of Array.from(folders.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
           const hdr = document.createElement('div'); hdr.style.cssText = 'font-size:11px;font-weight:800;color:var(--accent);padding:6px 4px 2px;border-bottom:1px solid rgba(255,255,255,0.1);'; hdr.textContent = `📁 ${folderName} (${items.length})`;
           ghListEl.appendChild(hdr);
@@ -3943,9 +4042,9 @@
             const row = document.createElement('div'); row.className = 'gh-row';
             const nameEl = document.createElement('span'); nameEl.className = 'gh-row-name'; nameEl.textContent = a.name;
             const tagEl = document.createElement('span'); tagEl.className = 'gh-tag'; tagEl.textContent = a.kind;
-            const spawnBtn = document.createElement('button'); spawnBtn.className = 'btn active'; spawnBtn.textContent = a.kind === 'audio' ? 'Bind Audio' : (a.kind === 'anim' ? 'Apply Anim' : 'Spawn');
+            const spawnBtn = document.createElement('button'); spawnBtn.className = 'btn active'; spawnBtn.textContent = a.kind === 'audio' ? 'Add Song' : (a.kind === 'anim' ? 'Add Dance' : 'Spawn');
             spawnBtn.onclick = async () => {
-              ghModal.classList.remove('open'); scenePanel.classList.remove('collapsed');
+              ghModal.classList.remove('open'); APP.focusPanel('scene'); scenePanel.classList.remove('collapsed');
               if (a.kind === 'audio') await bindAudioSourceToItem(a.url, a.name, selectedItem);
               else if (a.kind === 'anim') await APP.applyAnimationToItem(a.url, a.name, selectedItem);
               else await loadSingleSource(a.url, a.name, true, { classification: a.kind });
@@ -3957,15 +4056,15 @@
     };
 
     // =========================================================================
-    // 10. WEBXR INPUTS, NO-STUCK-HAND SWITCHING, TOOLBAR-SAFE RAYCAST & GRAB
+    // 10. WEBXR INPUTS, HAND TRACKING & GRABBING
     // =========================================================================
     const isObjVisible = (o) => { let c = o; while (c) { if (c.visible === false) return false; c = c.parent; } return true; };
     function createHandSlot(id, isCtrl = false, isHand = false) {
       const beamGeo = new THREE.CylinderGeometry(0.0012, 0.0028, 1, 8, 1, true); beamGeo.translate(0, 0.5, 0); beamGeo.rotateX(-Math.PI / 2);
       const rayLine = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0x00f0b4, transparent: true, opacity: 0.78, depthWrite: false }));
-      rayLine.visible = false; rayLine.frustumCulled = false; rayLine.renderOrder = 998; rayLine.userData.skipRealism = true; scene.add(rayLine);
-      const hitDot = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 12), new THREE.MeshBasicMaterial({ color: 0x7ef7d4, transparent: true, opacity: 0.96, depthTest: false }));
-      hitDot.visible = false; hitDot.frustumCulled = false; hitDot.renderOrder = 999; hitDot.userData.skipRealism = true; scene.add(hitDot);
+      rayLine.visible = false; rayLine.frustumCulled = false; rayLine.renderOrder = 20; rayLine.userData.skipRealism = true; scene.add(rayLine);
+      const hitDot = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 12), new THREE.MeshBasicMaterial({ color: 0x7ef7d4, transparent: true, opacity: 0.96, depthTest: true }));
+      hitDot.visible = false; hitDot.frustumCulled = false; hitDot.renderOrder = 21; hitDot.userData.skipRealism = true; scene.add(hitDot);
       return {
         id, active: false, isController: isCtrl, isHand, pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), vel: new THREE.Vector3(), hasPrevPos: false,
         quat: new THREE.Quaternion(), dir: new THREE.Vector3(0, 0, -1), rayQuat: new THREE.Quaternion(), wristPos: new THREE.Vector3(),
@@ -3997,18 +4096,13 @@
         slot.xrController = ctrl; slot.xrHand = hand;
         slot.isController = !isHandSrc; slot.isHand = isHandSrc;
         if (e.data.gamepad) slot.gamepad = e.data.gamepad; else if (isHandSrc) slot.gamepad = null;
-        if (isHandSrc) {
-          grip.visible = false;
-        } else {
-          hand.visible = false;
-          grip.visible = true;
-        }
+        if (isHandSrc) grip.visible = false;
+        else { hand.visible = false; grip.visible = true; }
         slot.active = true; slot.hasPrevPos = false; slot.vel.set(0, 0, 0);
       });
       ctrl.addEventListener('disconnected', () => {
         isSelectDown[idx] = false; isSqueezeDown[idx] = false; ctrl.userData.xrSource = null;
-        grip.visible = false;
-        hand.visible = false;
+        grip.visible = false; hand.visible = false;
         const slot = APP.hands[handedness];
         const otherOwns = xrControllers.some((o) => o.ctrl !== ctrl && o.ctrl.userData.xrSource && o.ctrl.userData.handedness === handedness);
         if (slot && slot.xrController === ctrl && !otherOwns) {
@@ -4164,7 +4258,7 @@
     window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
     // =========================================================================
-    // 11. IN-WEBXR 3D STUDIO BROWSER (Chars, Scene, Assets, Anims & VR Settings)
+    // 11. IN-WEBXR 3D STUDIO BROWSER (Normal Depth + Clean Focus Management)
     // =========================================================================
     APP.xrUI = (function () {
       const uiRoot = new THREE.Group(); uiRoot.name = 'NXR_IN_XR_STUDIO_UI'; uiRoot.userData.skipRealism = true; scene.add(uiRoot);
@@ -4186,12 +4280,21 @@
         const grp = new THREE.Group(); grp.visible = false; grp.userData.skipRealism = true; uiRoot.add(grp);
         const cv = document.createElement('canvas'); cv.width = canvasW; cv.height = canvasH;
         const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-        const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
-        grp.add(screen);
-        const dragBar = new THREE.Mesh(new THREE.BoxGeometry(width * 0.56, 0.026, 0.016), new THREE.MeshStandardMaterial({ color: 0x0f2942, emissive: 0x00f0b4, emissiveIntensity: 0.75, roughness: 0.3 }));
-        dragBar.position.set(0, -height * 0.5 - 0.018, 0.005); grp.add(dragBar);
-        const cursor = new THREE.Mesh(new THREE.RingGeometry(0.006, 0.011, 20), new THREE.MeshBasicMaterial({ color: 0x7ef7d4, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthTest: false }));
-        cursor.visible = false; cursor.renderOrder = 999; grp.add(cursor);
+        const screen = new THREE.Mesh(
+          new THREE.PlaneGeometry(width, height),
+          new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.02, depthTest: true, depthWrite: true, side: THREE.DoubleSide })
+        );
+        screen.renderOrder = 10; grp.add(screen);
+        const dragBar = new THREE.Mesh(
+          new THREE.BoxGeometry(width * 0.56, 0.026, 0.016),
+          new THREE.MeshStandardMaterial({ color: 0x0f2942, emissive: 0x00f0b4, emissiveIntensity: 0.75, roughness: 0.3, depthTest: true })
+        );
+        dragBar.position.set(0, -height * 0.5 - 0.018, 0.005); dragBar.renderOrder = 10; grp.add(dragBar);
+        const cursor = new THREE.Mesh(
+          new THREE.RingGeometry(0.006, 0.011, 20),
+          new THREE.MeshBasicMaterial({ color: 0x7ef7d4, side: THREE.DoubleSide, transparent: true, opacity: 0.92, depthTest: true })
+        );
+        cursor.visible = false; cursor.renderOrder = 12; grp.add(cursor);
         const board = {
           id, grp, screen, dragBar, cursor, width, height, canvasW, canvasH, cv, ctx, tex, zones: [], placed: false, lastAct: 0,
           addZone(zid, x, y, w, h, fn) { board.zones.push({ id: zid, u0: x / canvasW, u1: (x + w) / canvasW, v0: 1 - (y + h) / canvasH, v1: 1 - y / canvasH, fn }); },
@@ -4211,29 +4314,26 @@
         if (state.assetsFilter === 'chars') {
           const activeId = APP.activeCharacterPersona?.id || 'xbot';
           return CHARACTER_PRESETS.map(p => ({
-            kind: 'char_preset',
-            preset: p,
-            name: p.label,
+            kind: 'char_preset', preset: p, name: p.label,
             tag: p.id === activeId ? '🧠 ACTIVE' : p.type,
-            sub: `Voice: ${p.voice}${p.type === 'VSPLAT' ? ' · Auto 441-Skel' : ''}`,
-            selected: p.id === activeId
+            sub: `Voice: ${p.voice}`, selected: p.id === activeId
           })).filter(a => !q || a.name.toLowerCase().includes(q));
         }
         if (state.assetsFilter === 'scene_list') {
-          return sceneItems.map((it, idx) => ({ kind: 'scene_item', item: it, name: it.name, tag: it.isAICharacter ? '🧠AI' : (it.type === 'VSPLAT' ? 'VSPLAT' : it.classification.toUpperCase()), sub: `${it === selectedItem ? '✓ SELECTED · ' : ''}${it.type} (${idx + 1})`, selected: it === selectedItem })).filter(a => !q || a.name.toLowerCase().includes(q));
+          return sceneItems.map((it, idx) => ({ kind: 'scene_item', item: it, name: it.name, tag: it.isAICharacter ? '🧠AI' : (it.type === 'VSPLAT' ? '3D' : it.classification.toUpperCase()), sub: `${it === selectedItem ? '✓ SELECTED · ' : ''}${it.type} (${idx + 1})`, selected: it === selectedItem })).filter(a => !q || a.name.toLowerCase().includes(q));
         }
         if (state.assetsFilter === 'anim') {
-          const list = [...Array.from(APP.importedAnims.values()).map(r => ({ ...r, kind: 'anim', tag: r.ext?.toUpperCase() || 'ANIM', sub: r.relPath || 'Apply to Selected' })), ...Array.from(APP.importedGLBs.values()).map(r => ({ ...r, kind: 'anim', tag: 'GLB', sub: r.relPath || 'Apply GLB Anim' }))];
+          const list = [...Array.from(APP.importedAnims.values()).map(r => ({ ...r, kind: 'anim', tag: r.ext?.toUpperCase() || 'DANCE', sub: 'Tap to Dance' })), ...Array.from(APP.importedGLBs.values()).map(r => ({ ...r, kind: 'anim', tag: 'GLB', sub: 'Tap to Dance' }))];
           const seen = new Set(); return list.filter(a => { const k = a.url || a.name; if (seen.has(k)) return false; seen.add(k); return !q || a.name.toLowerCase().includes(q); });
         }
         if (state.assetsFilter === 'audio') {
-          return Array.from(APP.importedAudios.values()).map(r => ({ ...r, kind: 'audio', tag: r.ext?.toUpperCase() || 'MP3', sub: r.relPath || 'Bind Audio to Selected' })).filter(a => !q || a.name.toLowerCase().includes(q));
+          return Array.from(APP.importedAudios.values()).map(r => ({ ...r, kind: 'audio', tag: r.ext?.toUpperCase() || 'SONG', sub: 'Tap to Play/Talk' })).filter(a => !q || a.name.toLowerCase().includes(q));
         }
         const list = [
-          ...Array.from(APP.importedGLBs.values()).map(r => ({ ...r, kind: 'glb', tag: 'GLB', sub: r.relPath || 'Tap to Spawn' })),
-          ...Array.from(APP.importedSplats.values()).map(r => ({ ...r, kind: 'splat', tag: r.name.toLowerCase().endsWith('.vsplat') ? 'VSPLAT' : 'SPLAT', sub: r.relPath || 'Tap to Spawn' })),
-          ...Array.from(APP.importedImages.values()).map(r => ({ ...r, kind: 'img', tag: 'IMG', sub: r.relPath || 'Tap to Spawn' })),
-          ...Array.from(APP.importedVideos.values()).map(r => ({ ...r, kind: 'vid', tag: 'VID', sub: r.relPath || 'Tap to Spawn' }))
+          ...Array.from(APP.importedGLBs.values()).map(r => ({ ...r, kind: 'glb', tag: 'TOY', sub: 'Tap to Spawn' })),
+          ...Array.from(APP.importedSplats.values()).map(r => ({ ...r, kind: 'splat', tag: r.name.toLowerCase().endsWith('.vsplat') ? 'CHAR' : 'WORLD', sub: 'Tap to Spawn' })),
+          ...Array.from(APP.importedImages.values()).map(r => ({ ...r, kind: 'img', tag: 'PIC', sub: 'Tap to Spawn' })),
+          ...Array.from(APP.importedVideos.values()).map(r => ({ ...r, kind: 'vid', tag: 'VID', sub: 'Tap to Spawn' }))
         ];
         return list.filter((a) => (state.assetsFilter === 'all' || a.kind === state.assetsFilter) && (!q || a.name.toLowerCase().includes(q) || (a.relPath || '').toLowerCase().includes(q)));
       }
@@ -4242,12 +4342,11 @@
         const { ctx, canvasW: W } = b;
         const cfg = APP.getSplatSettings();
 
-        // Row 1: Splat Count
         drawRoundRect(ctx, 20, 70, W - 40, 108, 14, '#08182a', 'rgba(56,189,248,0.4)', 2);
         ctx.fillStyle = '#00f0b4'; ctx.font = 'bold 20px system-ui,sans-serif';
-        drawTxt(ctx, `Splat Budget: ${Math.round(cfg.splatBudget / 1000)}K`, 40, 100, 'left');
+        drawTxt(ctx, `World Detail: ${Math.round(cfg.splatBudget / 1000)}K`, 40, 100, 'left');
         ctx.fillStyle = '#94a3b8'; ctx.font = '14px system-ui,sans-serif';
-        drawTxt(ctx, 'Adjust sharpness vs FPS live in VR (240K–690K)', 40, 130, 'left');
+        drawTxt(ctx, 'Adjust crispness (240K–690K)', 40, 130, 'left');
 
         const sBtns = [
           ['s_m50', '-50K', 360, 86, 86, () => APP.setSplatBudget(cfg.splatBudget - 50000), false],
@@ -4265,18 +4364,17 @@
           b.addZone(id, bx, by, bw, 74, fn);
         }
 
-        // Row 2: XR Render Quality Preset
         drawRoundRect(ctx, 20, 194, W - 40, 104, 14, '#08182a', 'rgba(56,189,248,0.4)', 2);
         ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 20px system-ui,sans-serif';
-        drawTxt(ctx, 'XR Render Quality & Foveation', 40, 224, 'left');
+        drawTxt(ctx, 'VR Speed & Sharpness', 40, 224, 'left');
         ctx.fillStyle = '#94a3b8'; ctx.font = '14px system-ui,sans-serif';
-        drawTxt(ctx, 'Live SH degree, alpha cut & foveated sharpness', 40, 254, 'left');
+        drawTxt(ctx, 'Smooth keeps full crisp center!', 40, 254, 'left');
 
         const pBtns = [
-          ['p_maxfps', 'MaxFPS', 'maxfps', 405],
+          ['p_maxfps', 'Fast', 'maxfps', 405],
           ['p_smooth', 'Smooth', 'smooth', 536],
           ['p_sharp', 'High-Res', 'ultrasharp', 667],
-          ['p_ultra', 'Ultra', 'nograin', 798]
+          ['p_ultra', 'Max', 'nograin', 798]
         ];
         for (const [id, lbl, key, bx] of pBtns) {
           const act = cfg.vrPreset === key, hov = state.hoveredAssetId === id;
@@ -4285,32 +4383,28 @@
           b.addZone(id, bx, 210, 122, 72, () => APP.setVRPreset(key));
         }
 
-        // Row 3: Exposure
         drawRoundRect(ctx, 20, 314, W - 40, 96, 14, '#08182a', 'rgba(56,189,248,0.4)', 2);
         ctx.fillStyle = '#fde68a'; ctx.font = 'bold 20px system-ui,sans-serif';
-        drawTxt(ctx, `Splat Exposure: ${cfg.exposure.toFixed(2)}x`, 40, 362, 'left');
+        drawTxt(ctx, `Brightness: ${cfg.exposure.toFixed(2)}x`, 40, 362, 'left');
         const eBtns = [
           ['e_m20', '-0.20', 430, 114, () => APP.setExposure(cfg.exposure - 0.20), false],
           ['e_m05', '-0.05', 554, 114, () => APP.setExposure(cfg.exposure - 0.05), false],
           ['e_rst', '1.00',  678, 114, () => APP.setExposure(1.00), Math.abs(cfg.exposure - 1.0) < 0.02],
-          ['e_p05', '+0.05', 802, 114, () => APP.setExposure(cfg.exposure + 0.05), false],
-          ['e_p20', '+0.20', 802, 0,   () => {}, false]
+          ['e_p05', '+0.05', 802, 114, () => APP.setExposure(cfg.exposure + 0.05), false]
         ];
         for (const [id, lbl, bx, bw, fn, act] of eBtns) {
-          if (bw <= 0) continue;
           const hov = state.hoveredAssetId === id;
           drawRoundRect(ctx, bx, 328, bw, 68, 10, act ? '#065f46' : (hov ? '#14426b' : '#0f253d'), act ? '#00f0b4' : (hov ? '#ffffff' : '#f59e0b'), hov ? 3 : 2);
           ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui,sans-serif'; drawTxt(ctx, lbl, bx + bw / 2, 362);
           b.addZone(id, bx, 328, bw, 68, fn);
         }
 
-        // Row 4: Live Environment & Scene Toggles
         const tBtns = [
           ['t_snap', `Floor Snap: ${cfg.floorSnap ? 'ON' : 'OFF'}`, 20,  218, cfg.floorSnap, () => APP.setCollisionsEnabled(!cfg.floorSnap), '#00f0b4'],
-          ['t_perf', `Auto-Perf: ${cfg.autoPerf ? 'ON' : 'OFF'}`,   248, 218, cfg.autoPerf,  () => APP.setAutoPerf(!cfg.autoPerf), '#00f0b4'],
+          ['t_perf', `Auto-Smooth: ${cfg.autoPerf ? 'ON' : 'OFF'}`, 248, 218, cfg.autoPerf,  () => APP.setAutoPerf(!cfg.autoPerf), '#00f0b4'],
           ['t_las',  `Laser: ${cfg.laser ? 'ON' : 'OFF'}`,          476, 170, cfg.laser,     () => APP.setLaserVisible(!cfg.laser), '#38bdf8'],
-          ['t_flip', 'Flip Scene Y',                                656, 144, false,         () => { document.getElementById('flipBtn')?.click(); assetsBoard.redraw(); }, '#a78bfa'],
-          ['t_clr',  'Clear Scene',                                 810, 130, false,         () => { APP.clearAllEntities(); assetsBoard.redraw(); }, '#fb7185']
+          ['t_flip', 'Flip Y',                                      656, 144, false,         () => { document.getElementById('flipBtn')?.click(); assetsBoard.redraw(); }, '#a78bfa'],
+          ['t_clr',  'Clear All',                                   810, 130, false,         () => { APP.clearAllEntities(); assetsBoard.redraw(); }, '#fb7185']
         ];
         for (const [id, lbl, bx, bw, act, fn, col] of tBtns) {
           const hov = state.hoveredAssetId === id;
@@ -4324,32 +4418,32 @@
         id: 'xr_assets', width: 0.72, height: 0.46, canvasW: 960, canvasH: 616,
         drawFn(b) {
           const { ctx, canvasW: W, canvasH: H } = b; ctx.clearRect(0, 0, W, H);
-          drawRoundRect(ctx, 4, 4, W - 8, H - 8, 20, 'rgba(6,16,28,0.95)', '#00f0b4', 3);
+          drawRoundRect(ctx, 4, 4, W - 8, H - 8, 22, 'rgba(6,16,28,0.97)', '#00f0b4', 3);
           ctx.fillStyle = '#00f0b4'; ctx.font = 'bold 19px system-ui,sans-serif';
-          const titleTxt = state.assetsFilter === 'settings' ? '⚙ VR Splat Settings'
-            : (state.assetsFilter === 'chars' ? '🤖 AI Characters'
-            : (state.assetsFilter === 'scene_list' ? '🎭 Scene List'
-            : (state.assetsFilter === 'anim' ? `🎞️ Anims → ${selectedItem?.name?.slice(0, 8) || 'Char'}`
-            : (state.assetsFilter === 'audio' ? `🎵 Audio → ${selectedItem?.name?.slice(0, 8) || 'Char'}` : '📦 Assets & Splats'))));
-          drawTxt(ctx, titleTxt, 16, 34, 'left', 180);
-          const tabs = [['chars','Chars',58],['scene_list','Scene',58],['all','All',44],['anim','Anims',58],['audio','MP3',48],['splat','Splat',52],['glb','GLB',48],['settings','⚙',44]];
-          let tx = 204;
+          const titleTxt = state.assetsFilter === 'settings' ? '⚙ Settings'
+            : (state.assetsFilter === 'chars' ? '🤖 Friends'
+            : (state.assetsFilter === 'scene_list' ? '🎭 Toys'
+            : (state.assetsFilter === 'anim' ? `💃 Dances`
+            : (state.assetsFilter === 'audio' ? `🎵 Songs` : '📦 Library'))));
+          drawTxt(ctx, titleTxt, 16, 34, 'left', 165);
+          const tabs = [['chars','Friends',66],['scene_list','Toys',56],['all','All',44],['anim','Dance',60],['audio','Songs',60],['splat','Worlds',66],['glb','3D',44],['settings','⚙',44]];
+          let tx = 186;
           for (const [tid, tlbl, tw] of tabs) {
             const act = state.assetsFilter === tid, hov = state.hoveredAssetId === 'tab_' + tid;
             drawRoundRect(ctx, tx, 15, tw, 38, 10, act ? '#065f46' : (hov ? '#0e7490' : '#0f253d'), act ? '#00f0b4' : '#38bdf8', 2);
             ctx.fillStyle = '#fff'; ctx.font = 'bold 13.5px system-ui,sans-serif'; drawTxt(ctx, tlbl, tx + tw * 0.5, 34);
             b.addZone('tab_' + tid, tx, 15, tw, 38, () => { state.assetsFilter = tid; state.assetsPage = 0; assetsBoard.redraw(); }); tx += tw + 5;
           }
-          drawRoundRect(ctx, 774, 15, 94, 38, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#bae6fd'; ctx.font = 'bold 14px system-ui,sans-serif'; drawTxt(ctx, '↻ Scan', 821, 34);
-          b.addZone('scan', 774, 15, 94, 38, async () => { await APP.scanRepoAssets(); assetsBoard.redraw(); });
-          drawRoundRect(ctx, 876, 15, 64, 38, 10, '#5f1626', '#fb7185', 2); ctx.fillStyle = '#ffe4e6'; ctx.font = 'bold 18px system-ui,sans-serif'; drawTxt(ctx, '✕', 908, 34);
-          b.addZone('close_assets', 876, 15, 64, 38, () => openAssets(false));
+          drawRoundRect(ctx, 718, 15, 146, 38, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#bae6fd'; ctx.font = 'bold 14px system-ui,sans-serif'; drawTxt(ctx, '◀ Main Menu', 791, 34);
+          b.addZone('back_main', 718, 15, 146, 38, () => { openAssets(false); APP.toolbar?.vrMenu?.show?.(true); });
+          drawRoundRect(ctx, 874, 15, 66, 38, 10, '#5f1626', '#fb7185', 2); ctx.fillStyle = '#ffe4e6'; ctx.font = 'bold 18px system-ui,sans-serif'; drawTxt(ctx, '✕', 907, 34);
+          b.addZone('close_assets', 874, 15, 66, 38, () => openAssets(false));
 
           if (state.assetsFilter === 'settings') {
             drawVRSettingsView(b);
-            drawRoundRect(ctx, 20, 548, 280, 44, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '← Back to Characters', 160, 570);
+            drawRoundRect(ctx, 20, 548, 280, 44, 10, '#0f253d', '#38bdf8', 2); ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '← Back to Friends', 160, 570);
             b.addZone('back_chars', 20, 548, 280, 44, () => { state.assetsFilter = 'chars'; assetsBoard.redraw(); });
-            drawRoundRect(ctx, 728, 548, 212, 44, 10, '#065f46', '#00f0b4', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '⌨️ Command Keys', 834, 570);
+            drawRoundRect(ctx, 728, 548, 212, 44, 10, '#065f46', '#00f0b4', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '⌨️ Keyboard', 834, 570);
             b.addZone('open_cmd_k', 728, 548, 212, 44, () => openKeyboard(true, 'command'));
             return;
           }
@@ -4357,7 +4451,7 @@
           const hasQ = !!state.searchQuery.trim();
           drawRoundRect(ctx, 20, 66, hasQ ? 812 : 920, 44, 10, '#08182a', state.hoveredAssetId === 'search_bar' ? '#ffffff' : '#38bdf8', 2.2);
           ctx.fillStyle = hasQ ? '#ffffff' : '#94a3b8'; ctx.font = 'bold 18px system-ui,sans-serif';
-          drawTxt(ctx, hasQ ? `🔍 Search: ${state.searchQuery}` : '🔍 Tap here to search with 3D Keyboard...', 36, 88, 'left', 770);
+          drawTxt(ctx, hasQ ? `🔍 Search: ${state.searchQuery}` : '🔍 Tap here to search...', 36, 88, 'left', 770);
           b.addZone('search_bar', 20, 66, hasQ ? 812 : 920, 44, () => openKeyboard(true, 'search'));
           if (hasQ) {
             drawRoundRect(ctx, 842, 66, 98, 44, 10, '#451a24', '#fb7185', 2); ctx.fillStyle = '#ffe4e6'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, 'Clear', 891, 88);
@@ -4369,9 +4463,7 @@
           const slice = items.slice(state.assetsPage * perPage, (state.assetsPage + 1) * perPage);
           if (!slice.length) {
             ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 21px system-ui,sans-serif';
-            const emptyMsg = state.assetsFilter === 'scene_list' ? 'Scene is empty. Spawn or load a model first.'
-              : (state.assetsFilter === 'audio' ? 'No repo MP3s found — tap "📂 Pick File" below to load from device!'
-              : (state.assetsFilter === 'anim' ? 'No repo anims found — tap "📂 Pick File" below to load FBX/GLB!' : 'No matching assets found.'));
+            const emptyMsg = state.assetsFilter === 'scene_list' ? 'No toys placed yet! Spawn something fun.' : 'Nothing found here yet.';
             drawTxt(ctx, emptyMsg, W / 2, 310);
           } else {
             const cols = 3, gx = 20, gy = 124, gap = 14, cw = (W - gx * 2 - gap * 2) / cols, ch = 124;
@@ -4402,17 +4494,13 @@
             const isAI = !!selectedItem.isAICharacter;
             drawRoundRect(ctx, 370, 548, 344, 44, 10, isAI ? '#5b21b6' : '#065f46', isAI ? '#c084fc' : '#00f0b4', 2);
             ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif';
-            drawTxt(ctx, isAI ? '↺ Restore Default Xbot Body' : '🧠 Set as AI Robot Body', 542, 570);
+            drawTxt(ctx, isAI ? '↺ Reset to Xbot' : '🧠 Make AI Friend', 542, 570);
             b.addZone('toggle_ai_body', 370, 548, 344, 44, () => { assignAIBrainToItem(isAI ? null : selectedItem); assetsBoard.redraw(); });
           } else {
-            drawRoundRect(ctx, 370, 548, 344, 44, 10, '#0c4a6e', '#38bdf8', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '📂 Pick File (Device)', 542, 570);
-            b.addZone('pick_dev', 370, 548, 344, 44, () => {
-              if (state.assetsFilter === 'audio') document.getElementById('animAudioInput')?.click();
-              else if (state.assetsFilter === 'anim') (selectedItem?.type === 'VSPLAT' ? document.getElementById('viggleAnimInput') : document.getElementById('mixamoAnimInput'))?.click();
-              else { nextFilePickAdds = true; document.getElementById('fileInput')?.click(); }
-            });
+            drawRoundRect(ctx, 370, 548, 344, 44, 10, '#0c4a6e', '#38bdf8', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '↻ Refresh Library', 542, 570);
+            b.addZone('scan_lib', 370, 548, 344, 44, async () => { await APP.scanRepoAssets(); assetsBoard.redraw(); });
           }
-          drawRoundRect(ctx, 728, 548, 212, 44, 10, '#065f46', '#00f0b4', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '⌨️ Command Keys', 834, 570);
+          drawRoundRect(ctx, 728, 548, 212, 44, 10, '#065f46', '#00f0b4', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '⌨️ Keyboard', 834, 570);
           b.addZone('open_cmd_k', 728, 548, 212, 44, () => openKeyboard(true, 'command'));
         }
       });
@@ -4421,14 +4509,14 @@
         id: 'xr_kbd', width: 0.76, height: 0.35, canvasW: 1024, canvasH: 472,
         drawFn(b) {
           const { ctx, canvasW: W } = b; ctx.clearRect(0, 0, W, b.canvasH);
-          drawRoundRect(ctx, 4, 4, W - 8, b.canvasH - 8, 20, 'rgba(6,16,28,0.95)', '#38bdf8', 3);
+          drawRoundRect(ctx, 4, 4, W - 8, b.canvasH - 8, 22, 'rgba(6,16,28,0.97)', '#38bdf8', 3);
           const isSearch = state.kbdMode === 'search', buf = isSearch ? state.searchQuery : state.cmdText;
-          drawRoundRect(ctx, 18, 16, 155, 42, 10, !isSearch ? '#065f46' : '#0f253d', !isSearch ? '#00f0b4' : '#38bdf8', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '💬 Command', 95, 37);
+          drawRoundRect(ctx, 18, 16, 155, 42, 10, !isSearch ? '#065f46' : '#0f253d', !isSearch ? '#00f0b4' : '#38bdf8', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '💬 Ask AI', 95, 37);
           b.addZone('mode_cmd', 18, 16, 155, 42, () => { state.kbdMode = 'command'; kbdBoard.redraw(); });
-          drawRoundRect(ctx, 182, 16, 175, 42, 10, isSearch ? '#065f46' : '#0f253d', isSearch ? '#00f0b4' : '#38bdf8', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '🔍 Search Assets', 269, 37);
+          drawRoundRect(ctx, 182, 16, 175, 42, 10, isSearch ? '#065f46' : '#0f253d', isSearch ? '#00f0b4' : '#38bdf8', 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; drawTxt(ctx, '🔍 Search', 269, 37);
           b.addZone('mode_src', 182, 16, 175, 42, () => { state.kbdMode = 'search'; if (!state.assetsOpen) openAssets(true); kbdBoard.redraw(); });
           drawRoundRect(ctx, 368, 16, 560, 42, 10, '#040b14', '#38bdf8', 2); ctx.fillStyle = buf ? '#ffffff' : '#64748b'; ctx.font = 'bold 19px system-ui,sans-serif';
-          drawTxt(ctx, buf ? (buf + '│') : (isSearch ? 'Type name to filter...' : 'Type command for AI / Robot...'), 384, 37, 'left', 530);
+          drawTxt(ctx, buf ? (buf + '│') : (isSearch ? 'Type name to search...' : 'Tell AI what to do...'), 384, 37, 'left', 530);
           drawRoundRect(ctx, 938, 16, 68, 42, 10, '#5f1626', '#fb7185', 2); ctx.fillStyle = '#ffe4e6'; ctx.font = 'bold 18px system-ui,sans-serif'; drawTxt(ctx, '✕', 972, 37);
           b.addZone('close_kbd', 938, 16, 68, 42, () => openKeyboard(false));
           const rows = state.kbdLang === 'ar' ? AR_ROWS : EN_ROWS, startY = 72, rowH = 68, rowGap = 10;
@@ -4489,9 +4577,10 @@
         }
       }
       function openAssets(show = true, filter = null) {
+        if (show) APP.focusPanel('xr_assets');
         if (filter) { state.assetsFilter = filter; state.assetsPage = 0; }
         state.assetsOpen = !!show; assetsBoard.grp.visible = state.assetsOpen;
-        if (state.assetsOpen) { placeInFront(assetsBoard, 0.92, 0.04, 0, 0); assetsBoard.redraw(); }
+        if (state.assetsOpen) { placeInFront(assetsBoard, 0.92, 0.08, 0, 0); assetsBoard.redraw(); }
         syncPokeRegistration();
       }
       function toggleAssets() { openAssets(!state.assetsOpen); }
@@ -4500,7 +4589,13 @@
       function openAnims() { openAssets(true, 'anim'); }
       function openAudios() { openAssets(true, 'audio'); }
       function openSettings() { openAssets(true, 'settings'); }
-      function openKeyboard(show = true, mode = null) { if (mode) state.kbdMode = mode; state.kbdOpen = !!show; kbdBoard.grp.visible = state.kbdOpen; if (state.kbdOpen) { placeInFront(kbdBoard, 0.72, -0.34, 0, -0.36); kbdBoard.redraw(); } syncPokeRegistration(); }
+      function openKeyboard(show = true, mode = null) {
+        if (show && mode !== 'search') APP.focusPanel('xr_kbd');
+        if (mode) state.kbdMode = mode;
+        state.kbdOpen = !!show; kbdBoard.grp.visible = state.kbdOpen;
+        if (state.kbdOpen) { placeInFront(kbdBoard, 0.72, -0.34, 0, -0.36); kbdBoard.redraw(); }
+        syncPokeRegistration();
+      }
       function toggleKeyboard(mode = null) { openKeyboard(!state.kbdOpen, mode); }
 
       const xrRay = new THREE.Raycaster(), tmpLocal = new THREE.Vector3(), tmpDir = new THREE.Vector3(), boards = [assetsBoard, kbdBoard];
@@ -4577,7 +4672,7 @@
     })();
 
     // =========================================================================
-    // 12. WEBXR SESSION MANAGEMENT (PRE-WARMED INPUTS + CLEAN EXIT/SWITCH)
+    // 12. WEBXR SESSION MANAGEMENT
     // =========================================================================
     let xrSupportsAR = null;
     if (navigator.xr) navigator.xr.isSessionSupported('immersive-ar').then((v) => { xrSupportsAR = !!v; }).catch(() => { xrSupportsAR = false; });
@@ -4638,12 +4733,12 @@
       APP.visual?.onXRModeChange?.(effectiveMode);
       APP.emit('xr:mode_switched', effectiveMode);
       APP.toolbar?.syncState?.();
-      APP.ui.setStatus(effectiveMode === 'ar' ? 'AR Passthrough Active' : 'VR Immersive Active', 'ok');
+      APP.ui.setStatus(effectiveMode === 'ar' ? 'AR Active' : 'VR Active', 'ok');
     }
 
     async function startXR(mode) {
       ensureLipAudioCtx();
-      if (!navigator.xr) { APP.ui.toast('WebXR not available — using Desktop 3D mode.'); return; }
+      if (!navigator.xr) { APP.ui.toast('WebXR not available on this browser.'); return; }
       if (renderer.xr.isPresenting) { await APP.toggleXRMode('button', mode); return; }
       try {
         if (xrSupportsAR === null) xrSupportsAR = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
@@ -4709,7 +4804,7 @@
           APP.visual?.onXRModeChange?.('none');
           APP.visual?.setPostProcessingEnabled?.(true);
           APP.emit('xr:end');
-          APP.ui.setStatus('Browser 3D Mode', 'ok');
+          APP.ui.setStatus('Ready', 'ok');
           startDesktopLoop();
           setTimeout(() => {
             if (!renderer.xr.isPresenting) {
@@ -4876,7 +4971,7 @@
     };
 
     APP.loadAllModules = async () => {
-      APP.ui.setStatus('Loading modules...', 'busy');
+      APP.ui.setStatus('Loading...', 'busy');
       for (let i = 1; i <= 25; i++) { try { APP[`_inst${i}Cleanup`]?.(); } catch (_) {} }
       try { APP._botCleanup?.(); } catch (_) {} try { APP._handsCleanup?.(); } catch (_) {} try { APP._toolbarCleanup?.(); } catch (_) {} try { APP._visualCleanup?.(); } catch (_) {}
       APP.autorunHandles.forEach(fn => { try { fn(); } catch (_) {} }); APP.autorunHandles = [];
@@ -4898,7 +4993,7 @@
 
       APP.toolbar?.refresh?.(); APP.emit('modules:loaded', Object.keys(APP.modules));
       const loaded = Object.keys(APP.modules);
-      APP.ui.setStatus(`Ready (${loaded.length} modules)`, loaded.length ? 'ok' : 'err');
+      APP.ui.setStatus(`Ready!`, loaded.length ? 'ok' : 'err');
     };
 
     const HALLUCINATIONS = ['gracias', 'subtitulos', 'subtítulos', 'thank you for watching', 'thanks for watching', 'subscribe', 'amara.org', 'mbc', 'you', '.'];
@@ -4937,11 +5032,11 @@
           const liveRes = await APP.bot.setLiveMic(APP.micActive);
           if (liveRes === false || liveRes?.ok === false) {
             APP.micActive = false; syncCoreHUD(); APP.emit('mic:changed', false); APP.toolbar?.syncState?.();
-            APP.ui.toast(liveRes?.error || 'Live Mic failed to start (check mic permission & Gemini key).', 4200);
+            APP.ui.toast(liveRes?.error || 'Mic could not start (check API key & permission).', 4000);
           }
         } catch (err) {
           APP.micActive = false; syncCoreHUD(); APP.emit('mic:changed', false); APP.toolbar?.syncState?.();
-          APP.ui.toast(`Live Mic error: ${err?.message || err}`, 4200);
+          APP.ui.toast(`Mic error: ${err?.message || err}`, 4000);
         }
         return APP.micActive;
       }
@@ -4958,7 +5053,7 @@
             if (res.isFinal) commit(tr); else _speechCommitTimer = setTimeout(() => commit(tr), 340);
           };
           recognition.onend = () => { if (APP.micActive) try { recognition.start(); } catch (_) {} };
-          try { recognition.start(); APP.ui.toast(`Mic ON (${APP.lang})`); } catch (_) {}
+          try { recognition.start(); APP.ui.toast(`🎤 Listening!`); } catch (_) {}
         } else if (APP.ai?.keys?.groq) {
           try {
             whisperStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -4980,7 +5075,7 @@
               whisperRecorder.start(); setTimeout(() => { if (whisperRecorder?.state === 'recording') whisperRecorder.stop(); }, 1300);
             }; loop();
           } catch (_) { APP.micActive = false; syncCoreHUD(); }
-        } else { APP.micActive = false; syncCoreHUD(); APP.ui.toast('SpeechRecognition unavailable.'); }
+        } else { APP.micActive = false; syncCoreHUD(); APP.ui.toast('Voice input unavailable.'); }
       } else {
         stopNonLiveMic();
       }
@@ -4989,11 +5084,11 @@
 
     APP.executeCommand = async (rawText, source = 'text') => {
       const text = String(rawText || '').trim(); if (!text) return;
-      APP.ui.toast(`> "${text}"`);
+      APP.ui.toast(`💬 "${text}"`);
       const norm = APP.normalizeText(text);
       if (norm === 'clear all' || norm === 'امسح الكل') { APP.clearAllEntities(); return; }
       const w = APP.instWeight;
-      if (w >= 100) { const b = APP.findInstructionMatch(text); if (b) await APP.runAbility(b, text); else APP.ui.toast('100% Instructions: no match.'); return; }
+      if (w >= 100) { const b = APP.findInstructionMatch(text); if (b) await APP.runAbility(b, text); else APP.ui.toast('No matching command.'); return; }
       if (w >= 70) { const b = APP.findInstructionMatch(text); if (b) { await APP.runAbility(b, text); return; } }
       if (w > 0 && /^(make.*pen|give.*pen|drawing gravity|toggle drawing gravity|جاذبية الرسم|spawn |احضر |جيبلي )/i.test(norm)) { const m = await APP.runInstructionMatch(text); if (m) return; }
       if (APP.ai?.runTurn) await APP.ai.runTurn(text, { ignoreInstructions: w <= 0, instWeight: w, source });
@@ -5033,9 +5128,7 @@
       const session = frame.session;
       const liveSources = new Set(session?.inputSources || []);
       let anyControllerActive = false;
-      for (const src of liveSources) {
-        if (src && !src.hand) { anyControllerActive = true; break; }
-      }
+      for (const src of liveSources) { if (src && !src.hand) { anyControllerActive = true; break; } }
       if (!anyControllerActive) {
         for (const e of xrControllers) {
           const sd = e.ctrl.userData.xrSource;
@@ -5050,8 +5143,7 @@
         const prevPinch = slot.pinching, prevGrip = slot.gripping, prevTrig = slot.trigger;
 
         if (!sourceStillLive) {
-          entry.hand.visible = false;
-          entry.grip.visible = false;
+          entry.hand.visible = false; entry.grip.visible = false;
           if (slot.xrController === entry.ctrl || !slot.active) clearInactiveSlot(slot);
           continue;
         }
@@ -5062,18 +5154,9 @@
         let hasLiveJointPose = false;
         if (!isCtrlSrc && !anyControllerActive && srcData.hand && typeof frame.getJointPose === 'function') {
           const xrWrist = srcData.hand.get('wrist');
-          if (xrWrist) {
-            try { hasLiveJointPose = !!frame.getJointPose(xrWrist, refSpace); } catch (_) { hasLiveJointPose = false; }
-          }
+          if (xrWrist) { try { hasLiveJointPose = !!frame.getJointPose(xrWrist, refSpace); } catch (_) { hasLiveJointPose = false; } }
         }
-        const handTrackedNow = !!(
-          !anyControllerActive &&
-          !isCtrlSrc &&
-          hasLiveJointPose &&
-          jIndex && jIndex.visible &&
-          jWrist && jWrist.visible &&
-          jWrist.position.lengthSq() > 1e-6
-        );
+        const handTrackedNow = !!(!anyControllerActive && !isCtrlSrc && hasLiveJointPose && jIndex && jIndex.visible && jWrist && jWrist.visible && jWrist.position.lengthSq() > 1e-6);
 
         let hasLiveCtrlPose = false;
         if (isCtrlSrc && (srcData.gripSpace || srcData.targetRaySpace)) {
@@ -5082,7 +5165,7 @@
         const controllerActiveNow = !!(isCtrlSrc && (hasLiveCtrlPose || entry.ctrl.visible));
 
         if (handTrackedNow) {
-          const jT = entry.hand.joints['thumb-tip'], jM = entry.hand.joints['middle-finger-tip'], jR = entry.hand.joints['ring-finger-tip'], jP =entry.hand.joints['pinky-finger-tip'];
+          const jT = entry.hand.joints['thumb-tip'], jM = entry.hand.joints['middle-finger-tip'], jR = entry.hand.joints['ring-finger-tip'], jP = entry.hand.joints['pinky-finger-tip'];
           slot.xrController = entry.ctrl; slot.xrHand = entry.hand;
           slot.active = true; slot.isHand = true; slot.isController = false;
           entry.grip.visible = false;
@@ -5099,8 +5182,7 @@
         } else if (controllerActiveNow) {
           slot.xrController = entry.ctrl;
           slot.isHand = false; slot.isController = true; slot.active = true;
-          entry.hand.visible = false;
-          entry.grip.visible = true;
+          entry.hand.visible = false; entry.grip.visible = true;
           if (srcData?.gamepad) slot.gamepad = srcData.gamepad;
           entry.ctrl.updateMatrixWorld(true); entry.ctrl.getWorldPosition(slot.pos); entry.ctrl.getWorldQuaternion(slot.quat);
           slot.rayQuat.copy(slot.quat); slot.dir.set(0, 0, -1).applyQuaternion(slot.quat).normalize(); slot.rayOrigin.copy(slot.pos); slot.rayDir.copy(slot.dir);
@@ -5108,8 +5190,7 @@
           slot.trigger = !!(src?.buttons?.[0] && (src.buttons[0].pressed || src.buttons[0].value > 0.35)) || isSelectDown[entry.idx]; slot.pinching = slot.trigger;
           slot.gripping = !!(src?.buttons?.[1] && (src.buttons[1].pressed || src.buttons[1].value > 0.35)) || isSqueezeDown[entry.idx];
         } else {
-          entry.hand.visible = false;
-          entry.grip.visible = false;
+          entry.hand.visible = false; entry.grip.visible = false;
           if (slot.xrController === entry.ctrl || !slot.active) clearInactiveSlot(slot);
           continue;
         }
@@ -5125,8 +5206,8 @@
             const e = APP.entities[i];
             if (!e || !e.group?.parent || !e.grabbable || e._drawingInProgress || e._drawingLocked || !isObjVisible(e.group)) continue;
             const bc = e.group.userData?._boundsCache?.bounds;
-            if (bc) { _raySphereC.set(bc.center[0], bc.center[1], bc.center[2]); }
-            else { e.group.getWorldPosition(_raySphereC); }
+            if (bc) _raySphereC.set(bc.center[0], bc.center[1], bc.center[2]);
+            else e.group.getWorldPosition(_raySphereC);
             const r = (bc ? bc.radius : (e.physics?.radius || 0.25)) + 0.16;
             if (xrRaycaster.ray.distanceSqToPoint(_raySphereC) <= r * r) _rayTargetsCache.push(e.group);
           }
@@ -5144,16 +5225,10 @@
             slot.rayLine.scale.set(1, 1, beamLen);
           }
           if (hitPoint) {
-            slot.hitDot.visible = true;
-            slot.hitDot.position.copy(hitPoint);
-            slot.hitDot.scale.setScalar(1.0);
+            slot.hitDot.visible = true; slot.hitDot.position.copy(hitPoint); slot.hitDot.scale.setScalar(1.0);
           } else if (!APP.laserVisible) {
-            slot.hitDot.visible = true;
-            slot.hitDot.position.copy(slot.rayOrigin).addScaledVector(slot.rayDir, 2.2);
-            slot.hitDot.scale.setScalar(0.7);
-          } else {
-            slot.hitDot.visible = false;
-          }
+            slot.hitDot.visible = true; slot.hitDot.position.copy(slot.rayOrigin).addScaledVector(slot.rayDir, 2.2); slot.hitDot.scale.setScalar(0.7);
+          } else slot.hitDot.visible = false;
         } else {
           slot.rayLine.visible = false; slot.hitDot.visible = false;
         }
@@ -5216,21 +5291,14 @@
           if (!b) {
             b = new CANNON.Body({ mass: 0, material: physDefaultMat });
             b.addShape(new CANNON.Box(new CANNON.Vec3(hx, 0.025, hz)));
-            b._lastSize = { hx, hz };
-            b._lastPos = { x: cx, y: cy, z: cz };
-            b.position.set(cx, cy, cz);
-            physicsWorld.addBody(b);
-            xrPlaneBodies.push(b);
+            b._lastSize = { hx, hz }; b._lastPos = { x: cx, y: cy, z: cz };
+            b.position.set(cx, cy, cz); physicsWorld.addBody(b); xrPlaneBodies.push(b);
           } else {
             if (!b._lastSize || Math.abs(b._lastSize.hx - hx) > 0.005 || Math.abs(b._lastSize.hz - hz) > 0.005) {
-              b.shapes[0].halfExtents.set(hx, 0.025, hz);
-              b.shapes[0].updateConvexPolyhedronRepresentation?.();
-              b.updateBoundingRadius();
-              b._lastSize = { hx, hz };
+              b.shapes[0].halfExtents.set(hx, 0.025, hz); b.shapes[0].updateConvexPolyhedronRepresentation?.(); b.updateBoundingRadius(); b._lastSize = { hx, hz };
             }
             if (!b._lastPos || Math.abs(b._lastPos.x - cx) > 0.003 || Math.abs(b._lastPos.y - cy) > 0.003 || Math.abs(b._lastPos.z - cz) > 0.003) {
-              b.position.set(cx, cy, cz);
-              b._lastPos = { x: cx, y: cy, z: cz };
+              b.position.set(cx, cy, cz); b._lastPos = { x: cx, y: cy, z: cz };
             }
           }
           hCount++;
@@ -5443,6 +5511,7 @@
             const pb = getAudioPlaybackTime(actAudio), secPb = Math.floor(pb);
             if (secPb !== _lastDomAudioSec) {
               _lastDomAudioSec = secPb;
+
               const d = actAudio.duration || actAudio.audioEl?.duration || 0;
               audioTimeEl.textContent = `${formatTimeSec(pb)}/${formatTimeSec(d)}`;
             }
@@ -5544,4 +5613,3 @@
   </script>
 </body>
 </html>
-
