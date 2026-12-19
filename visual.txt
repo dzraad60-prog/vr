@@ -2,14 +2,14 @@
 
 
 # ======================================================================
-# visual.txt — Smooth 90fps Filmic PBR Lighting, Dyno Splat + VSplat
+# visual.txt — Smooth 90fps Natural PBR Lighting, Dyno Splat + VSplat
 #              Real-Time Lights, "Basic" 360° Sky + Smooth Matte Floor,
-#              360° Importer, Quantum Dissolve VFX & Mini Panel Toolbar
+#              Safe 360° Importer, Quantum Dissolve VFX & Mini Toolbar
 # ======================================================================
 
 @ability: visual_world_fx
 @autorun
-@desc: Smooth 90fps realistic lighting (كشاف Spot & Sun, fast dirty-tracked shadows), real-time Dyno SPZ + VSplat lighting, "basic" 360° sky + smooth gray floor, 360° picture import, quantum spawn/delete dissolve VFX, and 2D+WebXR Mini Panel Toolbar.
+@desc: Smooth 90fps natural lighting (كشاف Spot & Sun, fast dirty-tracked shadows), real-time Dyno SPZ + VSplat lighting, "basic" 360° sky + smooth gray floor, safe 360° picture import, quantum spawn/delete dissolve VFX, and 2D+WebXR Mini Panel Toolbar.
 @match: dynamic light | visual panel | lighting panel | fx panel | blur | light bleed | grain | environment | passthrough | basic | sky | import 360 | matrix mode | matrix black | training environment | training mode | تدريب | construct mode | construct gray | default room | 360 | glb scene | splat | ply | spz | sog | vsplat | scene | realism | photorealism | smoke | clouds | mist | fog | bleed | glow | light edges | rim light | light rays | light shafts | god rays | shadows | point light | spot light | directional light | كشاف | شمس | animate lights | تحريك الاضواء | تحريك الأضواء | اضواء | metallic | roughness | الواقعية | بيئة ماتريكس | الغرفة البيضاء | الواقع المعزز
 @code:
 (async function () {
@@ -34,7 +34,7 @@
   const diag = {
     initialized: false, realismEnabled: false, xrActive: false,
     toneMapping: 'none', pmremReady: false, iblActive: false, iblSource: 'none',
-    lightAnalyzerSource: 'procedural', adaptedExposure: 1.0, brightLum: 1.0,
+    lightAnalyzerSource: 'procedural', adaptedExposure: 1.12, brightLum: 1.0,
     activeGLBEnv: '', activeSplatEnv: '', sparkReady: !!APP.spark, splatsLoaded: 0,
     patchedMaterialsCount: 0, convertedUnlitCount: 0,
     contactShadowsActive: 0, reflectionActive: false, splatShadowsActive: false,
@@ -49,7 +49,7 @@
   } : null;
 
   const origSceneEnv = scene.environment || APP.roomEnvTexture || null;
-  const origSceneEnvIntensity = typeof scene.environmentIntensity === 'number' ? scene.environmentIntensity : 0.42;
+  const origSceneEnvIntensity = typeof scene.environmentIntensity === 'number' ? scene.environmentIntensity : 0.48;
   const coreHemi = APP.ambientLight || APP.lights?.hemiLight || null;
   const coreDir = APP.dirLight || APP.lights?.dirLight || null;
   const origCoreLights = {
@@ -68,7 +68,7 @@
 
   const TUNE = {
     floorOffset: -0.02,
-    edge: 0.0, bleed: 0.42, grain: 0.14, blur: 0.0,
+    edge: 0.0, bleed: 0.40, grain: 0.14, blur: 0.0,
     shafts: false, shadows: false, shadowDepth: 0.72, smokeDensity: 0.0,
     shadowSource: 'spot', animateLights: true, lightHandlesVisible: false
   };
@@ -77,8 +77,8 @@
     uiOpen: APP.xrMode === 'none',
     uiCollapsed: false,
     colorPreset: 'campfire',
-    lightIntensity: 0.85,
-    dynamicDensity: 0.90,
+    lightIntensity: 0.78,
+    dynamicDensity: 0.82,
     dynamicSpeed: 0.85,
     hueShift: 0.0,
     saturation: 1.0,
@@ -115,14 +115,13 @@
   function initSharedDynoSystem(d) {
     if (dynoU) return;
     dynoU = {
-      dAmb:     d.dynoFloat(0.82),
+      dAmb:     d.dynoFloat(0.92),
       dDensity: d.dynoFloat(FX.dynamicDensity),
       dBleed:   d.dynoFloat(TUNE.bleed),
-      dRim:     d.dynoFloat(1.0),
       dRealism: d.dynoFloat(1.0),
       dTime:    d.dynoFloat(0.0),
       dCam:     d.dynoVec3(new THREE.Vector3(0, 1.5, 0)),
-      dSky:     d.dynoVec3(new THREE.Color(0x8fb4e8)),
+      dSky:     d.dynoVec3(new THREE.Vector3(0.56, 0.71, 0.91)),
       dLP0: d.dynoVec3(new THREE.Vector3()), dLP1: d.dynoVec3(new THREE.Vector3()), dLP2: d.dynoVec3(new THREE.Vector3()),
       dLC0: d.dynoVec3(new THREE.Vector3()), dLC1: d.dynoVec3(new THREE.Vector3()), dLC2: d.dynoVec3(new THREE.Vector3()),
       dLA0: d.dynoVec3(new THREE.Vector3()), dLA1: d.dynoVec3(new THREE.Vector3()), dLA2: d.dynoVec3(new THREE.Vector3())
@@ -131,7 +130,7 @@
     splatSharedDyno = new d.Dyno({
       inTypes: {
         gsplat: d.Gsplat,
-        uAmb: 'float', uDensity: 'float', uBleed: 'float', uRim: 'float', uRealism: 'float', uTime: 'float',
+        uAmb: 'float', uDensity: 'float', uBleed: 'float', uRealism: 'float', uTime: 'float',
         uDis: 'float', uDisMode: 'float', uMinY: 'float', uMaxY: 'float',
         uCam: 'vec3', uSky: 'vec3',
         uLP0: 'vec3', uLP1: 'vec3', uLP2: 'vec3',
@@ -145,13 +144,16 @@
         vec3 sc = ${i.gsplat}.scales;
         vec4 q  = ${i.gsplat}.quaternion;
 
-        // Derive true surface normal from shortest Gaussian ellipsoid axis rotated by quaternion
+        // Safe surface normal from shortest ellipsoid axis (NaN-proof)
         vec3 ax = (sc.x <= sc.y && sc.x <= sc.z) ? vec3(1.0, 0.0, 0.0) : ((sc.y <= sc.z) ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
         vec3 qv = cross(q.xyz, ax);
-        vec3 N = normalize(ax + 2.0 * (q.w * qv + cross(q.xyz, qv)));
-        vec3 V = normalize(${i.uCam} - wp);
+        vec3 rawN = ax + 2.0 * (q.w * qv + cross(q.xyz, qv));
+        float nLen = length(rawN);
+        vec3 N = nLen > 0.00001 ? rawN / nLen : vec3(0.0, 1.0, 0.0);
+        vec3 rawV = ${i.uCam} - wp;
+        float vLen = length(rawV);
+        vec3 V = vLen > 0.00001 ? rawV / vLen : vec3(0.0, 0.0, 1.0);
         if (dot(N, V) < 0.0) N = -N;
-        float ndv = clamp(dot(N, V), 0.0, 1.0);
 
         // Per-splat GPU quantum dissolve / materialize
         float nxD = 10.0;
@@ -160,7 +162,7 @@
           float h = clamp((wp.y - ${i.uMinY}) / max(0.05, ${i.uMaxY} - ${i.uMinY}), 0.0, 1.0);
           vec3 np = wp * 5.2;
           float n = fract(sin(dot(floor(np), vec3(127.1, 311.7, 74.7))) * 43758.5453) * 0.45 +
-                    0.5 + 0.5 * sin(wp.x * 11.0 + ${i.uTime} * 2.5) * cos(wp.z * 11.0 - ${i.uTime} * 2.0) * 0.55;
+                    (0.5 + 0.5 * sin(wp.x * 11.0 + ${i.uTime} * 2.5) * cos(wp.z * 11.0 - ${i.uTime} * 2.0)) * 0.55;
           float f = (dis ? 1.0 - h : h) * 0.62 + clamp(n, 0.0, 1.0) * 0.38;
           float e = (dis ? ${i.uDis} : 1.0 - ${i.uDis}) * 1.24 - 0.12;
           nxD = dis ? (f - e) : (e - f);
@@ -172,42 +174,45 @@
           }
         }
 
-        // Crisp filmic contrast (no shiny plastic wash!)
-        vec3 baseRgb = ${i.gsplat}.rgba.rgb;
+        // Natural, rich contrast (preserves natural midtones & shadow detail without darkening)
+        vec3 baseRgb = max(${i.gsplat}.rgba.rgb, vec3(0.0));
         if (${i.uRealism} > 0.5) {
-          vec3 crisp = smoothstep(vec3(-0.02), vec3(1.02), baseRgb);
-          baseRgb = mix(baseRgb, crisp, 0.26);
+          float lum = dot(baseRgb, vec3(0.299, 0.587, 0.114));
+          baseRgb = mix(vec3(lum), baseRgb, 1.08);
         }
 
-        // 3 Dynamic Moving Spot/Point Lights with soft wrap & natural silhouette bleed
+        // 3 Dynamic Moving Spot/Point Lights (soft natural wrap, zero plastic glare)
         vec3 lightSum = vec3(0.0);
-        float bleedTerm = pow(1.0 - ndv, 3.0) * (0.14 + ${i.uBleed} * 0.42);
-        float dens = 0.72 + 0.48 * ${i.uDensity};
+        float dens = 0.65 + 0.45 * ${i.uDensity};
+        float wrapBias = 0.35 + ${i.uBleed} * 0.42;
 
         vec3 d0 = wp - ${i.uLP0}; float l0 = length(d0);
-        float c0 = dot(d0 / max(l0, 0.0001), normalize(${i.uLA0} - ${i.uLP0} + vec3(0.0, -0.0001, 0.0)));
-        float sp0 = (0.28 + 0.72 * smoothstep(-0.22, 0.88, c0)) / (1.0 + l0 * l0 * 0.036) * dens;
-        float w0 = clamp((dot(N, -d0 / max(l0, 0.0001)) + 0.28 + ${i.uBleed} * 0.35) / (1.28 + ${i.uBleed} * 0.35), 0.0, 1.0);
-        lightSum += ${i.uLC0} * sp0 * (w0 * 1.48 + bleedTerm);
+        vec3 aim0 = ${i.uLA0} - ${i.uLP0}; float al0 = length(aim0);
+        float c0 = dot(d0 / max(l0, 0.0001), al0 > 0.0001 ? aim0 / al0 : vec3(0.0, -1.0, 0.0));
+        float sp0 = (0.34 + 0.66 * smoothstep(-0.25, 0.85, c0)) / (1.0 + l0 * l0 * 0.042) * dens;
+        float w0 = clamp((dot(N, -d0 / max(l0, 0.0001)) + wrapBias) / (1.0 + wrapBias), 0.0, 1.0);
+        lightSum += ${i.uLC0} * sp0 * w0 * 0.88;
 
         vec3 d1 = wp - ${i.uLP1}; float l1 = length(d1);
-        float c1 = dot(d1 / max(l1, 0.0001), normalize(${i.uLA1} - ${i.uLP1} + vec3(0.0, -0.0001, 0.0)));
-        float sp1 = (0.28 + 0.72 * smoothstep(-0.22, 0.88, c1)) / (1.0 + l1 * l1 * 0.036) * dens;
-        float w1 = clamp((dot(N, -d1 / max(l1, 0.0001)) + 0.28 + ${i.uBleed} * 0.35) / (1.28 + ${i.uBleed} * 0.35), 0.0, 1.0);
-        lightSum += ${i.uLC1} * sp1 * (w1 * 1.48 + bleedTerm);
+        vec3 aim1 = ${i.uLA1} - ${i.uLP1}; float al1 = length(aim1);
+        float c1 = dot(d1 / max(l1, 0.0001), al1 > 0.0001 ? aim1 / al1 : vec3(0.0, -1.0, 0.0));
+        float sp1 = (0.34 + 0.66 * smoothstep(-0.25, 0.85, c1)) / (1.0 + l1 * l1 * 0.042) * dens;
+        float w1 = clamp((dot(N, -d1 / max(l1, 0.0001)) + wrapBias) / (1.0 + wrapBias), 0.0, 1.0);
+        lightSum += ${i.uLC1} * sp1 * w1 * 0.88;
 
         vec3 d2 = wp - ${i.uLP2}; float l2 = length(d2);
-        float c2 = dot(d2 / max(l2, 0.0001), normalize(${i.uLA2} - ${i.uLP2} + vec3(0.0, -0.0001, 0.0)));
-        float sp2 = (0.28 + 0.72 * smoothstep(-0.22, 0.88, c2)) / (1.0 + l2 * l2 * 0.036) * dens;
-        float w2 = clamp((dot(N, -d2 / max(l2, 0.0001)) + 0.28 + ${i.uBleed} * 0.35) / (1.28 + ${i.uBleed} * 0.35), 0.0, 1.0);
-        lightSum += ${i.uLC2} * sp2 * (w2 * 1.48 + bleedTerm);
+        vec3 aim2 = ${i.uLA2} - ${i.uLP2}; float al2 = length(aim2);
+        float c2 = dot(d2 / max(l2, 0.0001), al2 > 0.0001 ? aim2 / al2 : vec3(0.0, -1.0, 0.0));
+        float sp2 = (0.34 + 0.66 * smoothstep(-0.25, 0.85, c2)) / (1.0 + l2 * l2 * 0.042) * dens;
+        float w2 = clamp((dot(N, -d2 / max(l2, 0.0001)) + wrapBias) / (1.0 + wrapBias), 0.0, 1.0);
+        lightSum += ${i.uLC2} * sp2 * w2 * 0.88;
 
-        vec3 outRgb = baseRgb * (${i.uAmb} + lightSum) + ${i.uSky} * pow(1.0 - ndv, 3.6) * 0.055 * ${i.uRim};
+        vec3 outRgb = baseRgb * (${i.uAmb} + lightSum);
         if (nxD < 1.0 && nxD >= 0.0) {
-          float edge = exp(-nxD * 22.0) * 2.6 + exp(-nxD * 90.0) * 3.2;
-          outRgb = outRgb * mix(0.22, 1.0, smoothstep(0.02, 0.16, nxD)) + vec3(0.05, 0.96, 0.82) * edge;
+          float edge = exp(-nxD * 22.0) * 2.5 + exp(-nxD * 90.0) * 3.0;
+          outRgb = outRgb * mix(0.24, 1.0, smoothstep(0.02, 0.16, nxD)) + vec3(0.05, 0.96, 0.82) * edge;
         }
-        ${o.gsplat}.rgba.rgb = outRgb;
+        ${o.gsplat}.rgba.rgb = clamp(outRgb, vec3(0.0), vec3(3.5));
       `)
     });
   }
@@ -225,7 +230,7 @@
         gsplat: splatSharedDyno.apply({
           gsplat,
           uAmb: dynoU.dAmb, uDensity: dynoU.dDensity, uBleed: dynoU.dBleed,
-          uRim: dynoU.dRim, uRealism: dynoU.dRealism, uTime: dynoU.dTime,
+          uRealism: dynoU.dRealism, uTime: dynoU.dTime,
           uDis: disState.dDis, uDisMode: disState.dMode, uMinY: disState.dMinY, uMaxY: disState.dMaxY,
           uCam: dynoU.dCam, uSky: dynoU.dSky,
           uLP0: dynoU.dLP0, uLP1: dynoU.dLP1, uLP2: dynoU.dLP2,
@@ -241,7 +246,7 @@
     try {
       const { SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode } = SparkMods;
       splatMulEdit = new SplatEdit({ name: 'NXR_SPLAT_AMBIENT_EDIT', rgbaBlendMode: SplatEditRgbaBlendMode.MULTIPLY, softEdge: 100.0 });
-      splatMulSdf = new SplatEditSdf({ type: SplatEditSdfType.SPHERE, radius: 120.0, opacity: 1.0, color: new THREE.Color(0.86, 0.86, 0.88) });
+      splatMulSdf = new SplatEditSdf({ type: SplatEditSdfType.SPHERE, radius: 120.0, opacity: 1.0, color: new THREE.Color(0.92, 0.92, 0.94) });
       splatMulEdit.add(splatMulSdf); scene.add(splatMulEdit);
 
       splatAddEdit = new SplatEdit({ name: 'NXR_SPLAT_DYNAMIC_LIGHTS', rgbaBlendMode: SplatEditRgbaBlendMode.ADD_RGBA, softEdge: 3.4 });
@@ -295,24 +300,17 @@
   const LN = 3;
   const lp = [0, 1, 2].map(() => new THREE.Vector3()), lc = [0, 1, 2].map(() => new THREE.Color(0, 0, 0));
   const la = [0, 1, 2].map(() => new THREE.Vector3());
-  const occ = [0, 1, 2, 3].map(() => new THREE.Vector4());
   let dynamicOn = true;
 
   const SPOT_GLSL = `
     float nxSpot(vec3 p, vec3 from, vec3 aim){
       vec3 L = p - from;
       float d = length(L);
-      float c = dot(L / max(d, 0.0001), normalize(aim - from + vec3(0.0, -0.0001, 0.0)));
+      vec3 aimD = aim - from;
+      float al = length(aimD);
+      float c = dot(L / max(d, 0.0001), al > 0.0001 ? aimD / al : vec3(0.0, -1.0, 0.0));
       float cone = smoothstep(-0.22, 0.88, c);
-      return (0.28 + 0.72 * cone) / (1.0 + d * d * 0.032);
-    }
-    float nxVis(vec3 p, vec3 from, vec4 o, float str){
-      if(o.w <= 0.0 || str <= 0.001) return 1.0;
-      vec3 s = from - p;
-      float t = clamp(dot(o.xyz - p, s) / max(dot(s, s), 0.0001), 0.0, 1.0);
-      if(t < 0.02) return 1.0;
-      float pen = smoothstep(o.w * 0.42, o.w * 1.12, length(p + s * t - o.xyz));
-      return mix(1.0 - 0.86 * str, 1.0, pen);
+      return (0.30 + 0.70 * cone) / (1.0 + d * d * 0.036);
     }
   `;
 
@@ -320,21 +318,17 @@
     uSky: { value: new THREE.Color(0x8fb4e8) },
     uGround: { value: new THREE.Color(0x4a3a30) },
     uRimCol: { value: new THREE.Color(0x9cd0ff) },
-    uRim: { value: 0 },
-    uAmb: { value: 0.76 },
+    uAmb: { value: 0.94 },
     uDensity: { value: FX.dynamicDensity },
     uBleed: { value: TUNE.bleed },
-    uShadowStr: { value: 0.0 },
     uBlur: { value: TUNE.blur },
     uRealism: { value: 1.0 },
     uLP: { value: lp },
     uLC: { value: lc },
-    uLA: { value: la },
-    uOcc: { value: occ }
+    uLA: { value: la }
   };
   const palTarget = { sky: fxEnv.uSky.value.clone(), ground: fxEnv.uGround.value.clone(), rim: fxEnv.uRimCol.value.clone() };
 
-  // Distinguish Spark splat nodes (SplatMesh/ExtSplats/PagedSplats) vs custom ShaderMaterial VSplat nodes
   function isSparkSplatNode(n) {
     if (!n) return false;
     if (n.isSplatMesh || (APP.SplatMesh && n instanceof APP.SplatMesh)) return true;
@@ -362,76 +356,73 @@
   const litSplats = new Set();
   const dynoAppliedNodes = new WeakMap();
 
-  function attachSplats() {
-    let hasPending = false;
-    for (const n of findSparkSplats(scene)) {
-      if (n.editable === false) n.editable = true;
-      if (!litSplats.has(n)) {
-        litSplats.add(n);
-        if (n.isInitialized === false && !n.userData._nxrWaitInit && n.initialized?.then) {
-          n.userData._nxrWaitInit = true;
-          n.initialized.then(() => { attachSplats(); }).catch(() => {});
-        }
+  function attachSingleSplatNode(n) {
+    if (!n || !diag.splatDynoReady || dynoAppliedNodes.has(n)) return;
+    if (n.editable === false) n.editable = true;
+    if (n.isInitialized === false) {
+      if (!n.userData._nxrWaitInit && n.initialized?.then) {
+        n.userData._nxrWaitInit = true;
+        n.initialized.then(() => { attachSingleSplatNode(n); }).catch(() => {});
       }
-      if (n.isInitialized === false) hasPending = true;
+      return;
+    }
+    try {
+      const blk = createSplatBlockForNode(n);
+      if (blk) {
+        if (!n.worldModifier) n.worldModifier = blk;
+        else if (Array.isArray(n.worldModifiers)) n.worldModifiers.push(blk);
+        else {
+          const prevMod = n.worldModifier;
+          n.worldModifier = SparkMods.dyno.dynoBlock(
+            { gsplat: SparkMods.dyno.Gsplat },
+            { gsplat: SparkMods.dyno.Gsplat },
+            ({ gsplat }) => blk.apply({ gsplat: prevMod.apply({ gsplat }).gsplat })
+          );
+        }
+        n.updateGenerator?.();
+        dynoAppliedNodes.set(n, blk);
+      }
+    } catch (e) {
+      diag.lastError = 'Dyno attach: ' + e.message;
+    }
+  }
 
-      if (diag.splatDynoReady && !dynoAppliedNodes.has(n)) {
-        try {
-          const blk = createSplatBlockForNode(n);
-          if (blk) {
-            if (!n.worldModifier) {
-              n.worldModifier = blk;
-            } else if (Array.isArray(n.worldModifiers)) {
-              n.worldModifiers.push(blk);
-            } else {
-              const prevMod = n.worldModifier;
-              n.worldModifier = SparkMods.dyno.dynoBlock(
-                { gsplat: SparkMods.dyno.Gsplat },
-                { gsplat: SparkMods.dyno.Gsplat },
-                ({ gsplat }) => blk.apply({ gsplat: prevMod.apply({ gsplat }).gsplat })
-              );
-            }
-            n.updateGenerator?.();
-            dynoAppliedNodes.set(n, blk);
-          }
-        } catch (e) {
-          diag.lastError = 'Dyno attach: ' + e.message;
-        }
-      }
+  function attachSplats() {
+    for (const n of findSparkSplats(scene)) {
+      litSplats.add(n);
+      attachSingleSplatNode(n);
     }
     diag.litSplats = litSplats.size;
-    return hasPending;
   }
 
   function updateRealtimeSplatLights(now) {
     const active = dynamicOn || realismEnabled;
 
-    // 1) Update 90fps Dyno Uniforms (zero CPU cost, affects ALL .spz, .ply, .sog, .splat & Spark .vsplat!)
     if (dynoU) {
       dynoU.dAmb.value = (active && dynamicOn)
-        ? THREE.MathUtils.lerp(0.90, 0.58, THREE.MathUtils.clamp(FX.dynamicDensity * 0.45, 0, 1))
-        : (realismEnabled ? 0.94 : 1.0);
+        ? THREE.MathUtils.lerp(0.98, 0.86, THREE.MathUtils.clamp(FX.dynamicDensity * 0.45, 0, 1))
+        : 1.0;
       dynoU.dDensity.value = FX.dynamicDensity;
       dynoU.dBleed.value = TUNE.bleed;
-      dynoU.dRim.value = realismEnabled ? 1.0 : 0.0;
       dynoU.dRealism.value = realismEnabled ? 1.0 : 0.0;
       dynoU.dTime.value = now;
       dynoU.dCam.value.copy(tmpCamPos);
-      dynoU.dSky.value.copy(fxEnv.uSky.value);
+      dynoU.dSky.value.set(fxEnv.uSky.value.r, fxEnv.uSky.value.g, fxEnv.uSky.value.b);
       dynoU.dLP0.value.copy(lp[0]); dynoU.dLP1.value.copy(lp[1]); dynoU.dLP2.value.copy(lp[2]);
-      dynoU.dLC0.value.copy(lc[0]); dynoU.dLC1.value.copy(lc[1]); dynoU.dLC2.value.copy(lc[2]);
+      dynoU.dLC0.value.set(lc[0].r, lc[0].g, lc[0].b);
+      dynoU.dLC1.value.set(lc[1].r, lc[1].g, lc[1].b);
+      dynoU.dLC2.value.set(lc[2].r, lc[2].g, lc[2].b);
       dynoU.dLA0.value.copy(la[0]); dynoU.dLA1.value.copy(la[1]); dynoU.dLA2.value.copy(la[2]);
     }
 
-    // 2) Fallback SplatEdit ONLY if Dyno was unavailable
     if (!diag.splatDynoReady && splatAddEdit && splatMulEdit) {
       splatAddEdit.visible = active && dynamicOn;
       splatMulEdit.visible = active;
       if (splatMulSdf) {
-        const ambV = active ? THREE.MathUtils.lerp(0.94, 0.68, THREE.MathUtils.clamp(FX.dynamicDensity * 0.45, 0, 1)) : 1.0;
+        const ambV = active ? THREE.MathUtils.lerp(0.98, 0.86, THREE.MathUtils.clamp(FX.dynamicDensity * 0.45, 0, 1)) : 1.0;
         splatMulSdf.color.setRGB(ambV, ambV, ambV);
       }
-      const boost = 1.45 * (0.65 + 0.55 * FX.dynamicDensity) * (1.0 + TUNE.bleed * 0.35);
+      const boost = 1.25 * (0.65 + 0.55 * FX.dynamicDensity) * (1.0 + TUNE.bleed * 0.35);
       for (let i = 0; i < splatLightSdfs.length; i++) {
         const sdf = splatLightSdfs[i];
         sdf.position.copy(lp[i]);
@@ -457,13 +448,13 @@
   }
 
   // ====================================================================
-  // 2. SMART DIRTY-TRACKED SHADOW RIG (90fps Smooth, Zero Stutter)
+  // 2. FAST VISIBLE SHADOWS (Dirty-Tracked PCF + Analytical Contact)
   // ====================================================================
   const dynLightGroup = new THREE.Group(); dynLightGroup.name = 'APP_DYNAMIC_LIGHTS_RIG'; dynLightGroup.visible = true; dynLightGroup.userData.skipRealism = true; scene.add(dynLightGroup);
 
-  const dynSpotLight = new THREE.SpotLight(0xfff1dc, 1.15, 16.0, 0.72, 0.88, 1.35);
-  dynSpotLight.position.set(1.6, 2.8, 1.2);
-  dynSpotLight.target.position.set(0, 0.4, -1.2);
+  const dynSpotLight = new THREE.SpotLight(0xfff4e6, 1.35, 16.0, 0.78, 0.85, 1.2);
+  dynSpotLight.position.set(1.8, 3.0, 1.4);
+  dynSpotLight.target.position.set(0, 0.3, -1.2);
   dynLightGroup.add(dynSpotLight, dynSpotLight.target);
 
   function setLightHandlesVisible() {}
@@ -479,11 +470,11 @@
     const sz = isMobileLike ? 512 : 768;
     if (light.shadow.mapSize.width !== sz) { light.shadow.mapSize.set(sz, sz); light.shadow.map?.dispose(); light.shadow.map = null; }
     const cam = light.shadow.camera;
-    if (light.isDirectionalLight) { cam.left = -3.8; cam.right = 3.8; cam.top = 3.8; cam.bottom = -3.8; cam.near = 0.3; cam.far = 15; }
-    else { cam.near = 0.3; cam.far = Math.min(12, Math.max(5, light.distance)); }
-    light.shadow.bias = -0.00045;
-    light.shadow.normalBias = 0.022;
-    light.shadow.radius = 2.6 + TUNE.blur * 2.4;
+    if (light.isDirectionalLight) { cam.left = -4.2; cam.right = 4.2; cam.top = 4.2; cam.bottom = -4.2; cam.near = 0.3; cam.far = 16; }
+    else { cam.near = 0.3; cam.far = 12; }
+    light.shadow.bias = -0.0007;
+    light.shadow.normalBias = 0.028;
+    light.shadow.radius = 2.0 + TUNE.blur * 2.0;
     light.shadow.intensity = THREE.MathUtils.clamp(TUNE.shadowDepth, 0.0, 1.0);
     cam.updateProjectionMatrix();
   }
@@ -502,7 +493,7 @@
     const sig = `${useSpot}_${TUNE.shadowDepth.toFixed(2)}_${TUNE.blur.toFixed(2)}`;
     if (!renderer.shadowMap.enabled || lastShadowSig !== sig) {
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap; // Fast & smooth (avoids PCFSoftShadowMap lag)
       configureShadowLight(dynSpotLight, useSpot);
       configureShadowLight(coreDir, !useSpot);
       lastShadowSig = sig;
@@ -510,12 +501,11 @@
     }
     renderer.shadowMap.autoUpdate = false;
 
-    // Only re-render shadow map when light moved noticeably or an entity changed, throttled to ~8-10Hz!
     const activeLPos = useSpot ? dynSpotLight.position : (coreDir ? coreDir.position : _lastDirShadowPos);
     const prevLPos = useSpot ? _lastSpotShadowPos : _lastDirShadowPos;
-    if (activeLPos.distanceToSquared(prevLPos) > 0.0064) shadowDirty = true;
+    if (activeLPos.distanceToSquared(prevLPos) > 0.015) shadowDirty = true;
 
-    const minIntervalMs = (inXR || isMobileLike || quality) ? 140 : 95;
+    const minIntervalMs = (inXR || isMobileLike || quality) ? 180 : 120;
     if (shadowDirty && (nowMs - lastShadowUpdateMs >= minIntervalMs)) {
       shadowDirty = false;
       lastShadowUpdateMs = nowMs;
@@ -525,7 +515,7 @@
   }
 
   // ====================================================================
-  // 3. CLEAN NATURAL IBL (Fast Zero-Freeze Procedural PMREM)
+  // 3. CLEAN NATURAL IBL (Fast Procedural PMREM)
   // ====================================================================
   let pmremGen = null, custom360PmremRT = null;
   const pmremCache = new Map();
@@ -549,9 +539,9 @@
       mesh.position.copy(pos); if (rot) mesh.rotation.copy(rot); envScene.add(mesh); disposables.push(geo, m);
     };
     if (modeName === 'matrix_black') {
-      envScene.background = new THREE.Color(0x030b07);
-      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x1f382b), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
-      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x052417), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
+      envScene.background = new THREE.Color(0x04120a);
+      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x284d3a), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
+      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x082e1e), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
     } else if (modeName === 'training') {
       envScene.background = new THREE.Color(0xdce4ed);
       addPanel(new THREE.PlaneGeometry(24, 24), new THREE.Color(0xf4f7fb), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
@@ -561,11 +551,11 @@
       addPanel(new THREE.PlaneGeometry(24, 24), new THREE.Color(0xd4eaff), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
       addPanel(new THREE.PlaneGeometry(24, 24), new THREE.Color(0x6e737a), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
     } else {
-      envScene.background = new THREE.Color(0x16202e);
-      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x52647a), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
-      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x1b222c), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
+      envScene.background = new THREE.Color(0x243142);
+      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x6e8299), new THREE.Vector3(0, 8.5, 0), new THREE.Euler(Math.PI / 2, 0, 0));
+      addPanel(new THREE.PlaneGeometry(18, 18), new THREE.Color(0x262f3b), new THREE.Vector3(0, -4.5, 0), new THREE.Euler(-Math.PI / 2, 0, 0));
     }
-    const side = modeName === 'matrix_black' ? [0x1dd68a, 0x0b7a55] : modeName === 'training' ? [0xbcd9ff, 0xffe6c4] : modeName === 'basic' ? [0xcce6ff, 0xffeccf] : [0x2f8fd0, 0xd08a48];
+    const side = modeName === 'matrix_black' ? [0x1dd68a, 0x0b7a55] : modeName === 'training' ? [0xbcd9ff, 0xffe6c4] : modeName === 'basic' ? [0xcce6ff, 0xffeccf] : [0x5098cf, 0xd4a46a];
     addPanel(new THREE.PlaneGeometry(5, 9), new THREE.Color(side[0]), new THREE.Vector3(-8, 2, 0), new THREE.Euler(0, Math.PI / 2, 0));
     addPanel(new THREE.PlaneGeometry(5, 9), new THREE.Color(side[1]), new THREE.Vector3(8, 2, 0), new THREE.Euler(0, -Math.PI / 2, 0));
     const rt = pmremGen.fromScene(envScene, 0.08);
@@ -589,7 +579,7 @@
         const prevMap = tex360.mapping; tex360.mapping = THREE.EquirectangularReflectionMapping;
         custom360PmremRT = pmremGen.fromEquirectangular(tex360); tex360.mapping = prevMap;
         scene.environment = custom360PmremRT.texture;
-        if ('environmentIntensity' in scene) scene.environmentIntensity = envName === 'basic' ? 0.28 : 0.24;
+        if ('environmentIntensity' in scene) scene.environmentIntensity = 0.36;
         diag.iblActive = true; diag.iblSource = envName; return;
       } catch (_) {}
     }
@@ -597,7 +587,7 @@
     const rt = buildProceduralEnvPMREM(key);
     if (rt) {
       scene.environment = rt.texture;
-      if ('environmentIntensity' in scene) scene.environmentIntensity = key === 'matrix_black' ? 0.18 : (key === 'training' || key === 'basic' ? 0.28 : 0.22);
+      if ('environmentIntensity' in scene) scene.environmentIntensity = key === 'matrix_black' ? 0.25 : 0.38;
       diag.iblActive = true; diag.iblSource = key;
     }
   }
@@ -685,7 +675,8 @@
     ].join('\n')
   });
 
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(95, 48, 28), skyMat);
+  // 48m radius safely stays inside any Three.js/WebXR camera.far plane!
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(48, 48, 28), skyMat);
   skyDome.name = 'APP_ENV_TRANSITION_DOME'; skyDome.frustumCulled = false; skyDome.renderOrder = -10; skyDome.userData.skipRealism = true;
   scene.add(skyDome);
 
@@ -693,12 +684,46 @@
   const glbEnvContainer = new THREE.Group(); glbEnvContainer.name = 'APP_GLB_ENV_CONTAINER'; scene.add(glbEnvContainer);
   const splatEnvContainer = new THREE.Group(); splatEnvContainer.name = 'APP_SPLAT_ENV_CONTAINER'; scene.add(splatEnvContainer);
 
-  const arFloor = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.ShadowMaterial({ opacity: 0.42, depthWrite: false }));
+  const arFloor = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.ShadowMaterial({ opacity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
   arFloor.rotation.x = -Math.PI / 2; arFloor.receiveShadow = true; arFloor.userData.skipRealism = true; envGroup.add(arFloor);
+
+  // Safe Image -> Canvas Resizer Loader (Handles huge 8K+ 360° panoramas & all formats reliably!)
+  async function loadImageAsSafeTexture(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const maxW = isMobileLike ? 2048 : 4096, maxH = isMobileLike ? 1024 : 2048;
+          let w = img.naturalWidth || img.width || 2048;
+          let h = img.naturalHeight || img.height || 1024;
+          let tex;
+          if (w > maxW || h > maxH) {
+            const scale = Math.min(maxW / w, maxH / h);
+            const cw = Math.max(256, Math.round(w * scale)), ch = Math.max(128, Math.round(h * scale));
+            const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+            const c = cv.getContext('2d'); c.drawImage(img, 0, 0, cw, ch);
+            tex = new THREE.CanvasTexture(cv);
+          } else {
+            tex = new THREE.Texture(img);
+          }
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.generateMipmaps = false;
+          tex.needsUpdate = true;
+          resolve(tex);
+        } catch (err) { reject(err); }
+      };
+      img.onerror = () => reject(new Error('Could not decode 360° image'));
+      img.src = url;
+    });
+  }
 
   let basicSkyUrl = 'assets/pictures/sky.jpg';
   let basicSkyTex = null;
-  const basicSkyLoader = new THREE.TextureLoader();
 
   async function loadBasicSkyTexture(srcOrName, applyNow = false) {
     let url = String(srcOrName || basicSkyUrl).trim();
@@ -707,10 +732,7 @@
       if (resolved) url = resolved;
     }
     try {
-      const tex = await basicSkyLoader.loadAsync(url);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.ClampToEdgeWrapping;
+      const tex = await loadImageAsSafeTexture(url);
       if (basicSkyTex && basicSkyTex !== tex && basicSkyTex !== skyUniforms.uTex360A.value && basicSkyTex !== skyUniforms.uTex360B.value) {
         basicSkyTex.dispose();
       }
@@ -776,7 +798,6 @@
         '  vec3 col=uBase*(0.94+0.12*det.g*uRealism);',
         '  col=mix(col,uMinor,gMin*0.40*uGridOpacity);',
         '  col=mix(uHorizonBg,mix(col,uMajor*(0.85+pulse*0.7),gMaj*0.85*uGridOpacity),fade*uOpacity);',
-        '  vec3 V=normalize(cameraPosition-vWPos); col+=uSky*pow(1.0-clamp(V.y,0.0,1.0),4.0)*0.10*uRealism*fade;',
         '  if(uReveal<0.999){ float R=uReveal*uReveal*48.0; if(distXZ>R) discard; col+=uRimCol*(exp(-(R-distXZ)*1.6)*1.8+exp(-(R-distXZ)*0.3)*gMaj); }',
         '  gl_FragColor=vec4(col, 1.0);',
         '#include <tonemapping_fragment>',
@@ -787,9 +808,9 @@
     return { mat, uniforms };
   }
 
-  // "Basic" Environment Floor: Smooth, Clean Matte Gray (Zero noise, Zero lines, Zero shine)
+  // "Basic" Environment Floor: Smooth, Clean Matte Gray (Zero noise, Zero shine)
   const basicFloorMat = new THREE.MeshStandardMaterial({
-    color: 0x70757d, roughness: 0.90, metalness: 0.0, transparent: true, opacity: 1.0
+    color: 0x70757d, roughness: 0.92, metalness: 0.0, transparent: true, opacity: 1.0
   });
   const basicFloor = new THREE.Mesh(new THREE.CircleGeometry(90, 48), basicFloorMat);
   basicFloor.rotation.x = -Math.PI / 2; basicFloor.position.y = TUNE.floorOffset - 0.003;
@@ -809,15 +830,15 @@
   const trainingFloor = new THREE.Mesh(new THREE.CircleGeometry(95, 48), trainingDeck.mat);
   trainingFloor.rotation.x = -Math.PI / 2; trainingFloor.position.y = TUNE.floorOffset - 0.003; trainingFloor.visible = false; trainingFloor.renderOrder = -2; trainingFloor.userData.skipRealism = true; envGroup.add(trainingFloor);
 
-  const deckShadowMat = new THREE.ShadowMaterial({ opacity: 0.42, depthWrite: false });
-  const deckShadowFloor = new THREE.Mesh(new THREE.CircleGeometry(16, 36), deckShadowMat);
-  deckShadowFloor.rotation.x = -Math.PI / 2; deckShadowFloor.position.y = TUNE.floorOffset; deckShadowFloor.receiveShadow = true; deckShadowFloor.renderOrder = -1; deckShadowFloor.userData.skipRealism = true; envGroup.add(deckShadowFloor);
+  const deckShadowMat = new THREE.ShadowMaterial({ opacity: 0.52, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  const deckShadowFloor = new THREE.Mesh(new THREE.CircleGeometry(18, 36), deckShadowMat);
+  deckShadowFloor.rotation.x = -Math.PI / 2; deckShadowFloor.position.y = TUNE.floorOffset + 0.004; deckShadowFloor.receiveShadow = true; deckShadowFloor.renderOrder = -1; deckShadowFloor.userData.skipRealism = true; envGroup.add(deckShadowFloor);
 
   const contactShadowGroup = new THREE.Group(); contactShadowGroup.name = 'APP_CONTACT_SHADOWS'; scene.add(contactShadowGroup);
   const contactShadowPool = [], contactShadowGeo = new THREE.PlaneGeometry(1, 1); contactShadowGeo.rotateX(-Math.PI / 2);
   function getContactShadowDisc(idx) {
     if (contactShadowPool[idx]) return contactShadowPool[idx];
-    const m = new THREE.Mesh(contactShadowGeo, new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.42, depthWrite: false }));
+    const m = new THREE.Mesh(contactShadowGeo, new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.45, depthWrite: false }));
     m.renderOrder = -1; m.visible = false; m.userData.skipRealism = true; contactShadowGroup.add(m); contactShadowPool[idx] = m; return m;
   }
   const tmpBox = new THREE.Box3(), tmpSize = new THREE.Vector3();
@@ -834,17 +855,17 @@
       if (!ent || !ent.meta || !ent.group || !ent.group.visible || !ent.group.parent || isDrawingOrFXEntity(ent, ent.group) || ent.category === 'scene') continue;
       if (!ent.meta._shadowFootprint) {
         worldBox(ent.group, tmpBox);
-        if (!tmpBox.isEmpty()) { tmpBox.getSize(tmpSize); ent.meta._shadowFootprint = { sx: Math.max(0.18, tmpSize.x * 1.1) / Math.max(0.001, ent.group.scale.x), sz: Math.max(0.18, tmpSize.z * 1.1) / Math.max(0.001, ent.group.scale.z), localMinY: (tmpBox.min.y - ent.group.position.y) / Math.max(0.001, ent.group.scale.y) }; }
-        else ent.meta._shadowFootprint = { sx: 0.42, sz: 0.42, localMinY: 0 };
+        if (!tmpBox.isEmpty()) { tmpBox.getSize(tmpSize); ent.meta._shadowFootprint = { sx: Math.max(0.22, tmpSize.x * 1.15) / Math.max(0.001, ent.group.scale.x), sz: Math.max(0.22, tmpSize.z * 1.15) / Math.max(0.001, ent.group.scale.z), localMinY: (tmpBox.min.y - ent.group.position.y) / Math.max(0.001, ent.group.scale.y) }; }
+        else ent.meta._shadowFootprint = { sx: 0.45, sz: 0.45, localMinY: 0 };
       }
       const fp = ent.meta._shadowFootprint, worldMinY = ent.group.position.y + fp.localMinY * ent.group.scale.y;
       const realSurfY = getRealFloorY(ent.group.position.x, ent.group.position.z, worldMinY) + TUNE.floorOffset;
-      const hAbove = Math.max(0, worldMinY - realSurfY); if (hAbove > 1.5) continue;
-      const disc = getContactShadowDisc(used++), spread = 1.0 + hAbove * 0.55;
-      disc.position.set(ent.group.position.x - bx * hAbove * 0.30, realSurfY + 0.002, ent.group.position.z - bz * hAbove * 0.30);
+      const hAbove = Math.max(0, worldMinY - realSurfY); if (hAbove > 1.8) continue;
+      const disc = getContactShadowDisc(used++), spread = 1.0 + hAbove * 0.50;
+      disc.position.set(ent.group.position.x - bx * hAbove * 0.34, realSurfY + 0.005, ent.group.position.z - bz * hAbove * 0.34);
       disc.scale.set(fp.sx * ent.group.scale.x * spread, 1, fp.sz * ent.group.scale.z * spread);
-      const lean = Math.hypot(bx, bz); disc.rotation.y = Math.atan2(bx, bz); disc.scale.z *= 1 + lean * 0.9; disc.position.x -= bx * disc.scale.x * 0.25; disc.position.z -= bz * disc.scale.x * 0.25;
-      disc.material.opacity = 1.15 * TUNE.shadowDepth * (currentEnv === 'training' ? 0.30 : 0.46) * (1.0 - THREE.MathUtils.smoothstep(hAbove, 0.0, 1.4));
+      const lean = Math.hypot(bx, bz); disc.rotation.y = Math.atan2(bx, bz); disc.scale.z *= 1 + lean * 0.85;
+      disc.material.opacity = 0.85 * TUNE.shadowDepth * (currentEnv === 'training' ? 0.38 : 0.58) * (1.0 - THREE.MathUtils.smoothstep(hAbove, 0.0, 1.7));
       disc.visible = true;
     }
     for (let i = used; i < contactShadowPool.length; i++) contactShadowPool[i].visible = false;
@@ -852,7 +873,7 @@
   }
 
   // ====================================================================
-  // 5. UNIFIED FILMIC PBR MESH + POINTS + CUSTOM VSPLAT SHADER PATCHING
+  // 5. NATURAL PBR MESH + POINTS + CUSTOM VSPLAT SHADER PATCHING
   // ====================================================================
   const matrixAtmoGroup = new THREE.Group(); matrixAtmoGroup.name = 'APP_MATRIX_ATMOSPHERE'; matrixAtmoGroup.visible = false; scene.add(matrixAtmoGroup);
   const moteCount = 56, motePos = new Float32Array(moteCount * 3), motePhase = new Float32Array(moteCount);
@@ -876,16 +897,12 @@
       return;
     }
     const useSpot = TUNE.shadowSource === 'spot';
-    if (coreHemi) coreHemi.intensity = currentEnv === 'matrix_black' ? 0.28 : (currentEnv === 'training' || currentEnv === 'basic' ? 0.46 : 0.34);
+    if (coreHemi) coreHemi.intensity = currentEnv === 'matrix_black' ? 0.38 : (currentEnv === 'training' || currentEnv === 'basic' ? 0.68 : 0.56);
     if (coreDir) {
-      coreDir.color.setHex(currentEnv === 'basic' ? 0xfff8ed : 0xfff4e6);
-      coreDir.intensity = (currentEnv === 'training' || currentEnv === 'basic') ? (useSpot ? 0.90 : 1.32) : (useSpot ? 0.68 : 1.25);
+      coreDir.color.setHex(currentEnv === 'basic' ? 0xfff8ed : 0xfff6ea);
+      coreDir.intensity = (currentEnv === 'training' || currentEnv === 'basic') ? (useSpot ? 0.96 : 1.38) : (useSpot ? 0.85 : 1.28);
     }
-    dynSpotLight.intensity = useSpot ? (currentEnv === 'training' || currentEnv === 'basic' ? 0.80 : 0.98) : 0.0;
-    if (dynamicOn && currentEnv !== 'training') {
-      if (coreHemi) coreHemi.intensity *= 0.78;
-      if (coreDir) coreDir.intensity *= 0.78;
-    }
+    dynSpotLight.intensity = useSpot ? (currentEnv === 'training' || currentEnv === 'basic' ? 1.15 : 1.35) : 0.0;
   }
 
   function convertUnlitIfEligible(obj, mat, allowUnlitUpgrade) {
@@ -895,7 +912,7 @@
       name: mat.name || 'converted_unlit', color: mat.color ? mat.color.clone() : new THREE.Color(0xffffff),
       map: mat.map || null, alphaMap: mat.alphaMap || null, alphaTest: mat.alphaTest || 0,
       transparent: Boolean(mat.transparent), opacity: typeof mat.opacity === 'number' ? mat.opacity : 1.0,
-      side: mat.side !== undefined ? mat.side : THREE.FrontSide, vertexColors: Boolean(mat.vertexColors), roughness: 0.82, metalness: 0.02
+      side: mat.side !== undefined ? mat.side : THREE.FrontSide, vertexColors: Boolean(mat.vertexColors), roughness: 0.88, metalness: 0.0
     });
     upgraded.userData = Object.assign({}, mat.userData || {}); delete upgraded.userData.proMatrixUniforms;
     diag.convertedUnlitCount++; return upgraded;
@@ -938,19 +955,23 @@
     let insertAt = 0;
     for (let i = 0; i < Math.min(lines.length, 24); i++) {
       const tr = lines[i].trim();
-      if (tr === '' || tr.startsWith('//') || tr.startsWith('#version') || tr.startsWith('#extension') || tr.startsWith('precision ')) {
-        insertAt = i + 1;
-      } else break;
+      if (tr === '' || tr.startsWith('//') || tr.startsWith('#version') || tr.startsWith('#extension') || tr.startsWith('precision ')) insertAt = i + 1;
+      else break;
     }
     lines.splice(insertAt, 0, headerCode);
     return lines.join('\n');
   }
 
-  // Handles custom ShaderMaterial / RawShaderMaterial VSplat & custom point/splat shaders (GLSL1 & GLSL3)!
   function patchCustomShaderMaterial(mat) {
     if (!mat || !mat.isShaderMaterial || mat.userData?.skipRealism || fxMats.has(mat)) return fxMats.get(mat) || null;
     if (!mat.vertexShader || !mat.fragmentShader) return null;
     if (!/\bvoid\s+main\s*\(/.test(mat.vertexShader) || !/\bvoid\s+main\s*\(/.test(mat.fragmentShader)) return null;
+
+    let posExpr = null;
+    for (const attr of ['center', 'aCenter', 'splatPos', 'splatCenter', 'aPos', 'offset', 'translation', 'position']) {
+      if (new RegExp(`\\b${attr}\\b`).test(mat.vertexShader)) { posExpr = `vec4(${attr}.xyz, 1.0)`; break; }
+    }
+    if (!posExpr) return null;
 
     const isGLSL3 = Boolean(mat.glslVersion === THREE.GLSL3 || /\bout\s+vec4\s+\w+\s*;/.test(mat.fragmentShader) || /^#version\s+300/m.test(mat.fragmentShader));
     let outColorVar = 'gl_FragColor';
@@ -959,17 +980,8 @@
       if (mOut) outColorVar = mOut[1];
       else if (/\bpc_fragColor\b/.test(mat.fragmentShader)) outColorVar = 'pc_fragColor';
       else return null;
-    } else if (!/\bgl_FragColor\b/.test(mat.fragmentShader)) {
-      return null;
-    }
+    } else if (!/\bgl_FragColor\b/.test(mat.fragmentShader)) return null;
 
-    let posExpr = 'vec4(0.0, 0.0, 0.0, 1.0)';
-    for (const attr of ['center', 'aCenter', 'splatPos', 'splatCenter', 'aPos', 'offset', 'translation', 'position']) {
-      if (new RegExp(`\\b${attr}\\b`).test(mat.vertexShader)) {
-        posExpr = `vec4(${attr}.xyz, 1.0)`;
-        break;
-      }
-    }
     const hasInstance = /\binstanceMatrix\b/.test(mat.vertexShader);
     const wPosExpr = hasInstance ? `(modelMatrix * instanceMatrix * ${posExpr}).xyz` : `(modelMatrix * ${posExpr}).xyz`;
 
@@ -978,18 +990,14 @@
     patchedShaders.set(mat, { origVS, origFS });
 
     const needModelMat = mat.isRawShaderMaterial && !/\buniform\s+mat4\s+modelMatrix\b/.test(origVS);
-    const vOutKw = isGLSL3 ? 'out' : 'varying';
-    const fInKw = isGLSL3 ? 'in' : 'varying';
+    const vOutKw = isGLSL3 ? 'out' : 'varying', fInKw = isGLSL3 ? 'in' : 'varying';
 
-    const vsHeader = `${needModelMat ? 'uniform mat4 modelMatrix;\n' : ''}${vOutKw} vec3 vNxrWPos;`;
-    mat.vertexShader = insertAfterShaderHeader(origVS.replace(/\bvoid\s+main\s*\(/, 'void _nxrOrigMain('), vsHeader) +
+    mat.vertexShader = insertAfterShaderHeader(origVS.replace(/\bvoid\s+main\s*\(/, 'void _nxrOrigMain('), `${needModelMat ? 'uniform mat4 modelMatrix;\n' : ''}${vOutKw} vec3 vNxrWPos;`) +
       `\nvoid main(){\n  _nxrOrigMain();\n  vNxrWPos = ${wPosExpr};\n}\n`;
 
     const fsHeader = [
-      'uniform vec3 uSky, uGround, uRimCol;',
-      'uniform float uRim, uAmb, uDensity, uBleed, uShadowStr, uRealism, uDissolve, uDissolveMode, uMinY, uMaxY, uTime;',
+      'uniform float uAmb, uDensity, uBleed, uRealism, uDissolve, uDissolveMode, uMinY, uMaxY, uTime;',
       'uniform vec3 uLP[3], uLC[3], uLA[3];',
-      'uniform vec4 uOcc[4];',
       `${fInKw} vec3 vNxrWPos;`,
       SPOT_GLSL,
       'float nxH(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }',
@@ -997,7 +1005,7 @@
     ].join('\n');
 
     mat.fragmentShader = insertAfterShaderHeader(origFS.replace(/\bvoid\s+main\s*\(/, 'void _nxrOrigMain('), fsHeader) +
-      `\nvoid main(){\n  _nxrOrigMain();\n  vec3 wp = vNxrWPos;\n  float nxD = 10.0;\n  if(uDissolve > 0.001){\n    bool dis = uDissolveMode > 0.5;\n    float h = clamp((wp.y - uMinY) / max(0.04, uMaxY - uMinY), 0.0, 1.0);\n    float n = 0.55*nxN(wp*6.5)+0.3*nxN(wp*17.5+uTime*0.5)+0.15*nxN(wp*42.0);\n    float f = (dis ? 1.0-h : h)*0.58 + n*0.42;\n    float e = (dis ? uDissolve : 1.0-uDissolve)*1.24 - 0.12;\n    nxD = dis ? f-e : e-f;\n    if(nxD < 0.0) discard;\n  }\n  vec3 sum = vec3(0.0);\n  for(int i=0; i<3; i++){\n    float sp = nxSpot(wp, uLP[i], uLA[i]) * (0.72 + 0.52 * uDensity);\n    sum += uLC[i] * sp * (1.20 + uBleed * 0.50);\n  }\n  vec3 baseC = ${outColorVar}.rgb;\n  if(uRealism > 0.5){ baseC = mix(baseC, smoothstep(vec3(-0.02), vec3(1.02), baseC), 0.24); }\n  ${outColorVar}.rgb = baseC * (uAmb + sum) + uRim * uSky * 0.06 * ${outColorVar}.a;\n  if(nxD < 1.0){\n    ${outColorVar}.rgb *= mix(0.20, 1.0, smoothstep(0.02, 0.16, nxD));\n    ${outColorVar}.rgb += vec3(0.04, 0.94, 0.78) * exp(-nxD * 22.0) * 2.4 + vec3(2.8) * exp(-nxD * 95.0);\n  }\n}\n`;
+      `\nvoid main(){\n  _nxrOrigMain();\n  vec3 wp = vNxrWPos;\n  float nxD = 10.0;\n  if(uDissolve > 0.001){\n    bool dis = uDissolveMode > 0.5;\n    float h = clamp((wp.y - uMinY) / max(0.04, uMaxY - uMinY), 0.0, 1.0);\n    float n = 0.55*nxN(wp*6.5)+0.3*nxN(wp*17.5+uTime*0.5)+0.15*nxN(wp*42.0);\n    float f = (dis ? 1.0-h : h)*0.58 + n*0.42;\n    float e = (dis ? uDissolve : 1.0-uDissolve)*1.24 - 0.12;\n    nxD = dis ? f-e : e-f;\n    if(nxD < 0.0) discard;\n  }\n  vec3 sum = vec3(0.0);\n  for(int i=0; i<3; i++){\n    float sp = nxSpot(wp, uLP[i], uLA[i]) * (0.68 + 0.45 * uDensity);\n    sum += uLC[i] * sp * (0.85 + uBleed * 0.30);\n  }\n  vec3 baseC = max(${outColorVar}.rgb, vec3(0.0));\n  ${outColorVar}.rgb = baseC * (uAmb + sum);\n  if(nxD < 1.0){\n    ${outColorVar}.rgb *= mix(0.24, 1.0, smoothstep(0.02, 0.16, nxD));\n    ${outColorVar}.rgb += vec3(0.04, 0.94, 0.78) * exp(-nxD * 22.0) * 2.4 + vec3(2.8) * exp(-nxD * 95.0);\n  }\n}\n`;
 
     if (!mat.uniforms) mat.uniforms = {};
     Object.assign(mat.uniforms, uniforms, fxEnv);
@@ -1026,11 +1034,11 @@
 
     const keyStr = typeof baseKey === 'function' ? baseKey.call(mat) : '';
     const kindTag = std ? 's' : (litMesh ? 'l' : (mat.isPointsMaterial ? 'p' : 'b'));
-    mat.customProgramCacheKey = () => keyStr + '|nxr_fx9_' + kindTag;
+    mat.customProgramCacheKey = () => keyStr + '|nxr_fx10_' + kindTag;
 
     mat.onBeforeCompile = function (shader, r) {
       if (typeof baseCompile === 'function') baseCompile.call(mat, shader, r);
-      Object.assign(shader.uniforms, uniforms, fxEnv, { uDetailTex: { value: detailTex } });
+      Object.assign(shader.uniforms, uniforms, fxEnv);
 
       shader.vertexShader = shader.vertexShader
         .replace('void main() {', 'varying vec3 vNxrWPos;\nvoid main() {')
@@ -1044,52 +1052,39 @@
         ].join('\n'));
 
       let head = [
-        'uniform vec3 uSky, uGround, uRimCol;',
-        'uniform float uRim, uAmb, uDensity, uBleed, uShadowStr, uBlur, uRealism;',
+        'uniform float uAmb, uDensity, uBleed, uBlur, uRealism;',
         'uniform float uDissolve, uDissolveMode, uMinY, uMaxY, uTime;',
-        'uniform vec3 uLP[3], uLC[3], uLA[3]; uniform vec4 uOcc[4];',
-        'uniform sampler2D uDetailTex;',
+        'uniform vec3 uLP[3], uLC[3], uLA[3];',
         'varying vec3 vNxrWPos;',
         SPOT_GLSL,
         'float nxH(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }',
         'float nxN(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(mix(nxH(i),nxH(i+vec3(1,0,0)),f.x),mix(nxH(i+vec3(0,1,0)),nxH(i+vec3(1,1,0)),f.x),f.y),mix(mix(nxH(i+vec3(0,0,1)),nxH(i+vec3(1,0,1)),f.x),mix(nxH(i+vec3(0,1,1)),nxH(i+vec3(1,1,1)),f.x),f.y),f.z); }\n'
       ].join('\n');
 
+      // Pure natural lighting: Three.js PBR base stays bright & matte-authentic; dynamic lights add soft wrap diffuse & natural bleed without shiny glaze!
       let body = '';
       if (litMesh) {
-        // True physical roughness/F0 (no shiny plastic glaze!) + micro-detail crispness + natural light bleed
-        const roughExpr = std ? 'clamp(roughnessFactor + uBlur * 0.18, 0.08, 1.0)' : 'clamp(0.76 + uBlur * 0.18, 0.08, 1.0)';
+        const roughExpr = std ? 'clamp(roughnessFactor + uBlur * 0.14, 0.12, 1.0)' : '0.85';
         const metalExpr = std ? 'metalnessFactor' : '0.0';
         body += `{
           vec3 N = normalize(normal);
           vec3 V = normalize(vViewPosition);
           vec3 wp = vNxrWPos;
-          float ndv = clamp(dot(N, V), 0.0, 1.0);
-          float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.4);
           float roughV = ${roughExpr};
-          float gloss = (1.0 - roughV) * (1.0 - roughV);
+          float gloss = pow(max(0.0, 1.0 - roughV), 3.0);
           float metalV = ${metalExpr};
-          vec3 R = inverseTransformDirection(reflect(-V, N), viewMatrix);
-          vec3 refl = mix(uGround, uSky, smoothstep(-0.35, 0.55, R.y));
-          float micro = (texture2D(uDetailTex, wp.xz * 1.4 + wp.y * 0.7).r - 0.5) * 0.06 * uRealism * roughV;
-          outgoingLight *= (uAmb + micro);
-          if(uRealism > 0.5){
-            outgoingLight = mix(outgoingLight, smoothstep(vec3(-0.02), vec3(1.02), outgoingLight), 0.18);
-          }
-          outgoingLight += uRim * (refl * fres * gloss * 0.16 + uRimCol * pow(1.0 - ndv, 3.6) * (0.04 + uBleed * 0.16));
+          outgoingLight *= uAmb;
           vec3 diffTint = diffuseColor.rgb * (1.0 - metalV);
           vec3 specTint = mix(vec3(0.04), diffuseColor.rgb, metalV);
-          float specPow = mix(96.0, 14.0, roughV);
+          float specPow = mix(84.0, 16.0, roughV);
           for(int i=0; i<3; i++){
             vec3 L = normalize((viewMatrix * vec4(uLP[i], 1.0)).xyz + vViewPosition);
             vec3 H = normalize(L + V);
             float nl = dot(N, L);
-            float wrap = clamp((nl + 0.16 + uBleed * 0.36) / (1.16 + uBleed * 0.36), 0.0, 1.0);
-            float spec = pow(max(dot(N, H), 0.0), specPow) * gloss * 0.85;
-            float sp = nxSpot(wp, uLP[i], uLA[i]) * (0.68 + 0.48 * uDensity);
-            float vis = (i == 0 && uShadowStr > 0.01) ? (nxVis(wp, uLP[0], uOcc[0], uShadowStr) * nxVis(wp, uLP[0], uOcc[1], uShadowStr)) : 1.0;
-            vec3 bleedEdge = uLC[i] * pow(1.0 - ndv, 3.2) * (0.12 + uBleed * 0.46);
-            outgoingLight += uLC[i] * sp * vis * (diffTint * wrap * 1.44 + specTint * spec + bleedEdge);
+            float wrap = clamp((nl + 0.25 + uBleed * 0.42) / (1.25 + uBleed * 0.42), 0.0, 1.0);
+            float spec = pow(max(dot(N, H), 0.0), specPow) * gloss * 0.36;
+            float sp = nxSpot(wp, uLP[i], uLA[i]) * (0.65 + 0.45 * uDensity);
+            outgoingLight += uLC[i] * sp * (diffTint * wrap * 1.10 + specTint * spec);
           }
         }\n`;
       } else {
@@ -1097,9 +1092,8 @@
           vec3 wp = vNxrWPos;
           outgoingLight *= uAmb;
           for(int i=0; i<3; i++){
-            float sp = nxSpot(wp, uLP[i], uLA[i]) * (0.68 + 0.48 * uDensity);
-            float vis = (i == 0 && uShadowStr > 0.01) ? nxVis(wp, uLP[0], uOcc[0], uShadowStr) : 1.0;
-            outgoingLight += diffuseColor.rgb * uLC[i] * sp * vis * (0.95 + uBleed * 0.34);
+            float sp = nxSpot(wp, uLP[i], uLA[i]) * (0.65 + 0.45 * uDensity);
+            outgoingLight += diffuseColor.rgb * uLC[i] * sp * (0.78 + uBleed * 0.26);
           }
         }\n`;
       }
@@ -1117,7 +1111,7 @@
         }`);
 
       body += `if(nxD < 1.0){
-        outgoingLight *= mix(0.18, 1.0, smoothstep(0.02, 0.16, nxD));
+        outgoingLight *= mix(0.22, 1.0, smoothstep(0.02, 0.16, nxD));
         float scan = smoothstep(0.80, 1.0, sin(vNxrWPos.y * 190.0 - uTime * 9.0)) * (1.0 - smoothstep(0.0, 0.24, nxD));
         float pulseEdge = exp(-nxD * 22.0) * (2.6 + 0.8 * sin(uTime * 14.0));
         vec3 holoCol = mix(vec3(0.02, 0.96, 0.76), vec3(0.24, 0.76, 1.0), 0.5 + 0.5 * sin(vNxrWPos.x * 12.0 + uTime * 4.0));
@@ -1158,13 +1152,7 @@
   function restoreUnlit() { unlitOrig.forEach((m, o) => { o.material = m; }); unlitOrig.clear(); }
   patchFx(basicFloorMat);
 
-  let lastSceneCountSig = '';
-  function scanAndPatchSceneMaterials(force = false) {
-    let totalEntChildren = 0;
-    for (const ent of APP.entities || []) if (ent?.group) totalEntChildren += ent.group.children.length;
-    const sig = `${(APP.entities || []).length}_${totalEntChildren}_${scene.children.length}_${glbEnvContainer.children.length}_${splatEnvContainer.children.length}`;
-    if (!force && sig === lastSceneCountSig) { attachSplats(); return; }
-    lastSceneCountSig = sig;
+  function scanAndPatchSceneMaterials() {
     for (const ent of APP.entities || []) if (ent?.group) patchHierarchyMaterials(ent.group, ent);
     patchHierarchyMaterials(glbEnvContainer, { category: 'env_glb' });
     patchHierarchyMaterials(splatEnvContainer, { category: 'env_glb' });
@@ -1184,14 +1172,13 @@
       while (head.length < 2048) { const { done, value } = await reader.read(); if (done) break; head += dec.decode(value.subarray(0, 4096), { stream: true }); }
       reader.cancel().catch(() => {});
       return head.startsWith('ply') && !head.includes('f_dc_0') && !head.includes('scale_0') && !head.includes('rot_0') && !head.includes('packed_position');
-    }
-    catch (_) { return false; }
+    } catch (_) { return false; }
   }
   async function loadStandardPLYMesh(url) {
     const { PLYLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/loaders/PLYLoader.js');
     const geo = await new PLYLoader().loadAsync(url); geo.computeVertexNormals();
     const hasColors = Boolean(geo.attributes.color);
-    if (geo.index) return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: hasColors, roughness: 0.82, metalness: 0.02 }));
+    if (geo.index) return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: hasColors, roughness: 0.88, metalness: 0.0 }));
     return new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.015, vertexColors: hasColors, color: hasColors ? 0xffffff : 0x94a3b8 }));
   }
   async function loadGaussianOrPLY(nameOrUrl) {
@@ -1249,12 +1236,12 @@
     scene.add(root); trainingSet.root = root;
 
     const platformGrp = new THREE.Group(); platformGrp.name = 'WHITE_CERAMIC_PLATFORM';
-    const ceramicTopGeo = new THREE.CylinderGeometry(3.05, 3.12, 0.014, 56), ceramicMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.72, metalness: 0.0 });
+    const ceramicTopGeo = new THREE.CylinderGeometry(3.05, 3.12, 0.014, 56), ceramicMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.78, metalness: 0.0 });
     const ceramicTop = new THREE.Mesh(ceramicTopGeo, ceramicMat); ceramicTop.position.set(0, 0.007, -1.65); ceramicTop.receiveShadow = true; ceramicTop.castShadow = false;
     const rimGeo = new THREE.TorusGeometry(3.08, 0.010, 10, 56); rimGeo.rotateX(Math.PI / 2);
-    const rimMesh = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55, metalness: 0.25 })); rimMesh.position.set(0, 0.011, -1.65);
+    const rimMesh = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.62, metalness: 0.15 })); rimMesh.position.set(0, 0.011, -1.65);
     const innerRingGeo = new THREE.RingGeometry(2.55, 2.57, 56); innerRingGeo.rotateX(-Math.PI / 2);
-    const innerRing = new THREE.Mesh(innerRingGeo, new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.65, metalness: 0.05 })); innerRing.position.set(0, 0.0148, -1.65);
+    const innerRing = new THREE.Mesh(innerRingGeo, new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.75, metalness: 0.02 })); innerRing.position.set(0, 0.0148, -1.65);
     platformGrp.add(ceramicTop, rimMesh, innerRing); root.add(platformGrp); trainingSet.platform = platformGrp;
 
     const signCanvas = document.createElement('canvas'); signCanvas.width = 1024; signCanvas.height = 360;
@@ -1262,7 +1249,7 @@
     sctx.direction = 'rtl'; sctx.textAlign = 'center'; sctx.textBaseline = 'middle'; sctx.font = 'bold 210px "Noto Naskh Arabic", "Noto Sans Arabic", Arial, sans-serif';
     sctx.fillStyle = '#1e293b'; sctx.fillText('تدريب', 512, 184);
     const signTex = new THREE.CanvasTexture(signCanvas); if (THREE.SRGBColorSpace) signTex.colorSpace = THREE.SRGBColorSpace;
-    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.72, metalness: 0.0 }), frameMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.58, metalness: 0.15 });
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.78, metalness: 0.0 }), frameMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65, metalness: 0.10 });
     const signBackGeo = new THREE.BoxGeometry(2.52, 0.92, 0.07), signBack = new THREE.Mesh(signBackGeo, frameMat); signBack.position.set(0, 2.20, -4.55); signBack.castShadow = true; signBack.receiveShadow = true;
     const signFaceGeo = new THREE.PlaneGeometry(2.38, 0.80), signFace = new THREE.Mesh(signFaceGeo, signMat); signFace.position.set(0, 2.20, -4.51);
     root.add(signBack, signFace);
@@ -1274,13 +1261,12 @@
     if (trainingSet.root) {
       const wasVis = trainingSet.root.visible;
       trainingSet.root.visible = !!visible;
-      if (visible && !wasVis && animateIn) materializeObject(trainingSet.root, { duration: 1.4 });
+      if (visible && !wasVis && animateIn) materializeObject(trainingSet.root, { duration: 1.3 });
     }
   }
 
-  const envTransition = { active: false, age: 0, duration: 2.2, fromEnv: 'default', toEnv: 'default' };
-  let active360Video = null, active360VideoTex = null;
-  let pendingVideo = null, envToken = 0;
+  const envTransition = { active: false, age: 0, duration: 2.0, fromEnv: 'default', toEnv: 'default' };
+  let active360Video = null, active360VideoTex = null, pendingVideo = null, envToken = 0;
   const retiring = new Set();
   function freeVideo(v) { if (!v) return; try { v.video.pause(); v.video.removeAttribute('src'); v.video.load(); v.tex?.dispose(); } catch (_) {} }
   function retireVideo() { if (!active360Video) return; freeVideo(pendingVideo); pendingVideo = { video: active360Video, tex: active360VideoTex }; active360Video = null; active360VideoTex = null; }
@@ -1292,7 +1278,7 @@
       ch.parent.remove(ch); cancelAnims(ch);
       if (immediate) { dropEnvObject(ch); continue; }
       scene.add(ch); retiring.add(ch);
-      dissolveObject(ch, { duration: 1.25, removeOnDone: false, onComplete: () => dropEnvObject(ch) });
+      dissolveObject(ch, { duration: 1.2, removeOnDone: false, onComplete: () => dropEnvObject(ch) });
       ch.userData.skipRealism = true;
     }
     currentGLBEnvName = ''; diag.activeGLBEnv = ''; currentSplatEnvName = ''; diag.activeSplatEnv = '';
@@ -1334,7 +1320,7 @@
 
     diag.reflectionActive = false;
     deckShadowFloor.visible = (showMatrix || showTraining || showBasic) && realismEnabled && TUNE.shadows;
-    deckShadowMat.opacity = (showMatrix ? 0.48 : 0.32) * TUNE.shadowDepth * progress;
+    deckShadowMat.opacity = (showMatrix ? 0.56 : 0.44) * TUNE.shadowDepth * progress;
 
     matrixAtmoGroup.visible = showMatrix && realismEnabled; moteUniforms.uOpacity.value = progress;
     scene.fog = null;
@@ -1362,7 +1348,7 @@
     currentEnv = nextEnv; APP.activeEnv = currentEnv;
 
     const hp = APP.headPos || new THREE.Vector3(0, 1.4, 0);
-    spawnOpticalFilaments(new THREE.Vector3(hp.x, Math.max(0.9, hp.y - 0.2), hp.z), new THREE.Vector3(5, 2.6, 5), false, 1.4, false);
+    spawnOpticalFilaments(new THREE.Vector3(hp.x, Math.max(0.9, hp.y - 0.2), hp.z), new THREE.Vector3(5, 2.6, 5), false, 1.3, false);
 
     applyEnvironmentIBL(currentEnv, tex360 || (nextEnv === 'basic' ? basicSkyTex : null)); syncFloorVisibility(0.05, true);
     APP.emit?.('visual:env_changed', currentEnv); APP.toolbar?.syncState?.(); updateEnvPickerUI();
@@ -1395,13 +1381,12 @@
   async function set360Environment(nameOrUrl, displayLabel = '') {
     let url = String(nameOrUrl || '').trim();
     if (/\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)) return await set360VideoEnvironment(url);
-    if (!/^(https?:|blob:|data:|\.\/)/i.test(url)) {
+    if (!/^(https?:|blob:|data:|\.\/|assets\/)/i.test(url)) {
       const imgUrl = await resolveAssetUrl(url, ['jpg', 'jpeg', 'png', 'webp'], APP.importedImages);
       if (imgUrl) url = imgUrl; else { const vidUrl = await resolveAssetUrl(url, ['mp4', 'webm', 'mov'], APP.importedVideos); if (vidUrl) return await set360VideoEnvironment(vidUrl); return { ok: false, error: `360 "${nameOrUrl}" not found.` }; }
     }
     try {
-      const tex = await new THREE.TextureLoader().loadAsync(url);
-      tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+      const tex = await loadImageAsSafeTexture(url);
       current360Name = displayLabel || String(nameOrUrl);
       beginEnvironmentTransition('360:' + current360Name, tex, false);
       return { ok: true, env: currentEnv };
@@ -1421,7 +1406,7 @@
       const box = new THREE.Box3().setFromObject(root);
       if (!box.isEmpty()) { const size = new THREE.Vector3(), center = new THREE.Vector3(); box.getSize(size); box.getCenter(center); const maxDim = Math.max(size.x, size.y, size.z) || 1; if (maxDim < 4.5) root.scale.multiplyScalar(14.0 / maxDim); root.updateMatrixWorld(true); const box2 = new THREE.Box3().setFromObject(root); box2.getCenter(center); root.position.x -= center.x; root.position.z -= center.z; root.position.y -= box2.min.y; }
       glbEnvContainer.add(root); patchHierarchyMaterials(glbEnvContainer, { category: 'env_glb' });
-      materializeObject(root, { duration: 1.5 });
+      materializeObject(root, { duration: 1.4 });
       currentGLBEnvName = String(nameOrUrl); beginEnvironmentTransition('glb:' + currentGLBEnvName, null); diag.activeGLBEnv = currentGLBEnvName;
       syncFloorVisibility(1.0);
       APP.emit?.('visual:env_changed', currentEnv); APP.toolbar?.syncState?.(); updateEnvPickerUI(); APP.ui?.setStatus?.('Ready', 'ok');
@@ -1442,7 +1427,7 @@
     splatEnvContainer.add(grp);
     patchHierarchyMaterials(splatEnvContainer, { category: 'env_glb' });
     attachSplats();
-    materializeObject(grp, { duration: 1.5 });
+    materializeObject(grp, { duration: 1.4 });
     currentSplatEnvName = String(nameOrUrl); beginEnvironmentTransition('splat:' + currentSplatEnvName, null); diag.activeSplatEnv = currentSplatEnvName;
     applyEnvironmentIBL('default', null); syncFloorVisibility(1.0);
     APP.emit?.('visual:env_changed', currentEnv); APP.toolbar?.syncState?.(); updateEnvPickerUI();
@@ -1451,10 +1436,7 @@
 
   async function setBasicSky(urlOrName) {
     const res = await loadBasicSkyTexture(urlOrName || 'assets/pictures/sky.jpg', currentEnv === 'basic');
-    if (res.ok && currentEnv === 'basic') {
-      refreshAllUI();
-      APP.ui?.toast?.('Basic 360° Sky Updated', 1500);
-    }
+    if (res.ok && currentEnv === 'basic') { refreshAllUI(); APP.ui?.toast?.('Basic 360° Sky Updated', 1500); }
     return res;
   }
 
@@ -1476,7 +1458,7 @@
       const imgUrl = await resolveAssetUrl(clean, ['jpg', 'jpeg', 'png', 'webp'], APP.importedImages); if (imgUrl) return await set360Environment(clean);
       target = 'default';
     }
-    if (target === 'basic' && !basicSkyTex) loadBasicSkyTexture(basicSkyUrl, true).catch(() => {});
+    if (target === 'basic' && !basicSkyTex) await loadBasicSkyTexture(basicSkyUrl, true).catch(() => {});
     if (target !== currentEnv || envTransition.active) beginEnvironmentTransition(target, target === 'basic' ? basicSkyTex : null, false);
     else { applyEnvironmentIBL(currentEnv, target === 'basic' ? basicSkyTex : null); syncFloorVisibility(1.0); }
     return currentEnv;
@@ -1530,12 +1512,16 @@
   let realismBtn = null, envBtn = null, envMenu = null, panel2D = null, skyFileInput = null, skyImportTarget = '360';
 
   function promptImport360Sky(targetMode = '360') {
+    if (APP.xrMode !== 'none' || renderer?.xr?.isPresenting) {
+      APP.ui?.toast?.('Use the Desktop panel to pick a 360° file from disk.', 2400);
+      return;
+    }
     skyImportTarget = targetMode;
     if (!skyFileInput) {
       skyFileInput = document.createElement('input');
       skyFileInput.type = 'file';
-      skyFileInput.accept = 'image/*,.jpg,.jpeg,.png,.webp,.hdr';
-      skyFileInput.style.display = 'none';
+      skyFileInput.accept = 'image/*,.jpg,.jpeg,.png,.webp,.avif';
+      skyFileInput.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
       skyFileInput.onchange = async () => {
         const f = skyFileInput.files?.[0];
         skyFileInput.value = '';
@@ -1543,15 +1529,22 @@
         const url = URL.createObjectURL(f);
         const cleanName = f.name.replace(/\.[^.]+$/, '').toLowerCase();
         APP.importedImages.set(cleanName, { name: f.name, cleanName, url });
-        if (skyImportTarget === 'basic' || currentEnv === 'basic') {
-          await setBasicSky(url);
-          if (currentEnv !== 'basic') await setEnvironment('basic');
-          APP.ui?.toast?.(`Basic 360° Sky Imported: ${f.name}`, 2000);
-        } else {
-          await set360Environment(url, f.name);
-          APP.ui?.toast?.(`360° Sky Imported: ${f.name}`, 2000);
+        APP.ui?.toast?.(`Loading 360° Sky: ${f.name}...`, 1500);
+        try {
+          if (skyImportTarget === 'basic' || currentEnv === 'basic') {
+            const r = await setBasicSky(url);
+            if (!r.ok) { APP.ui?.toast?.(r.error || '360° import failed', 2600); return; }
+            if (currentEnv !== 'basic') await setEnvironment('basic');
+            APP.ui?.toast?.(`Basic 360° Sky Active: ${f.name}`, 2000);
+          } else {
+            const r = await set360Environment(url, f.name);
+            if (!r.ok) { APP.ui?.toast?.(r.error || '360° import failed', 2600); return; }
+            APP.ui?.toast?.(`360° Sky Active: ${f.name}`, 2000);
+          }
+          refreshAllUI();
+        } catch (err) {
+          APP.ui?.toast?.('360° import error: ' + err.message, 2600);
         }
-        refreshAllUI();
       };
       document.body?.appendChild(skyFileInput);
     }
@@ -1615,7 +1608,12 @@
     Object.assign(eBtn.style, { position: 'fixed', bottom: '56px', right: '16px', zIndex: '2147483647', display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', borderRadius: '999px', border: '1px solid rgba(56, 189, 248, 0.55)', background: 'rgba(10, 18, 30, 0.85)', color: '#e0f2fe', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
     const menu = document.createElement('div'); menu.id = 'wxr-env-picker-menu';
     Object.assign(menu.style, { position: 'fixed', bottom: '134px', right: '16px', zIndex: '2147483647', display: 'none', flexDirection: 'column', gap: '2px', minWidth: '275px', maxHeight: '390px', overflowY: 'auto', padding: '8px', borderRadius: '12px', border: '1px solid rgba(56, 189, 248, 0.45)', background: 'rgba(8, 15, 26, 0.96)', fontFamily: 'system-ui, sans-serif' });
-    eBtn.addEventListener('click', async (e) => { e.stopPropagation(); if (menu.style.display === 'flex') { menu.style.display = 'none'; return; } await scanExtendedRepoAssets(); populateEnvMenu(); menu.style.display = 'flex'; });
+    eBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (menu.style.display === 'flex') { menu.style.display = 'none'; return; }
+      populateEnvMenu(); menu.style.display = 'flex';
+      scanExtendedRepoAssets().then(() => { if (menu.style.display === 'flex') populateEnvMenu(); });
+    });
     document.body.appendChild(menu); document.body.appendChild(eBtn); envBtn = eBtn; envMenu = menu;
     const btn = document.createElement('button'); btn.id = 'wxr-realism-toggle-btn'; btn.type = 'button';
     Object.assign(btn.style, { position: 'fixed', bottom: '16px', right: '16px', zIndex: '2147483647', display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 13px', borderRadius: '999px', border: '1px solid rgba(148, 163, 184, 0.45)', background: 'rgba(15, 23, 42, 0.80)', color: '#cbd5e1', fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontWeight: '600', cursor: 'pointer' });
@@ -1631,15 +1629,15 @@
   function applyOpticalBlurCSS() {
     if (!renderer?.domElement) return;
     const inXR = APP.xrMode !== 'none' || Boolean(renderer?.xr?.isPresenting);
-    const px = (!inXR && realismEnabled && TUNE.blur > 0.01) ? (TUNE.blur * 3.0).toFixed(2) : '0';
+    const px = (!inXR && realismEnabled && TUNE.blur > 0.02) ? (TUNE.blur * 2.5).toFixed(2) : '0';
     renderer.domElement.style.filter = Number(px) > 0 ? `blur(${px}px)` : '';
   }
 
   function resetFXSettings() {
-    FX.colorPreset = 'campfire'; FX.lightIntensity = 0.85; FX.dynamicDensity = 0.90;
+    FX.colorPreset = 'campfire'; FX.lightIntensity = 0.78; FX.dynamicDensity = 0.82;
     FX.dynamicSpeed = 0.85; FX.hueShift = 0.0; FX.saturation = 1.0; FX.dynamicsOn = true;
     TUNE.animateLights = true; TUNE.shadows = false; TUNE.shadowDepth = 0.72;
-    TUNE.shadowSource = 'spot'; TUNE.bleed = 0.42; TUNE.grain = 0.14; TUNE.blur = 0.0;
+    TUNE.shadowSource = 'spot'; TUNE.bleed = 0.40; TUNE.grain = 0.14; TUNE.blur = 0.0;
     grainOn = true; dynamicOn = true;
     lastShadowSig = ''; shadowDirty = true;
     syncLightingForEnv(); applyOpticalBlurCSS(); refreshAllUI();
@@ -1821,8 +1819,7 @@
     [['default', 'AR/Default'], ['basic', 'Basic Sky'], ['matrix_black', 'Matrix'], ['training', 'Training']].forEach(([eid, elbl], i) => {
       addBtn3D('env_' + eid, 24 + i * 204, 524, 194, 42, elbl, currentEnv === eid, () => { setEnvironment(eid).then(() => refreshAllUI()); }, '#38bdf8');
     });
-    addBtn3D('imp_360', 24, 582, 396, 44, '🖼️ Import 360° Picture', false, () => { promptImport360Sky(currentEnv === 'basic' ? 'basic' : '360'); }, '#38bdf8');
-    addBtn3D('tg_real', 436, 582, 400, 44, `Realism: ${realismEnabled ? 'ON' : 'OFF'}`, realismEnabled, () => { toggleRealism().then(() => refreshAllUI()); }, '#00e682');
+    addBtn3D('tg_real', 24, 582, 812, 44, `Natural Realism: ${realismEnabled ? 'ON' : 'OFF'}`, realismEnabled, () => { toggleRealism().then(() => refreshAllUI()); }, '#00e682');
     utex.needsUpdate = true;
   }
 
@@ -1918,13 +1915,12 @@
 
     if (realismEnabled) {
       TUNE.shadows = false;
-      fxEnv.uShadowStr.value = 0.0;
       await ensureSparkExtensions();
-      fxEnv.uRim.value = 1; lastShadowSig = ''; shadowDirty = true;
-      if (renderer) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.04; }
-      scanAndPatchSceneMaterials(true);
+      lastShadowSig = ''; shadowDirty = true;
+      if (renderer) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; }
+      scanAndPatchSceneMaterials();
     } else {
-      fxEnv.uRim.value = 0; restoreUnlit();
+      restoreUnlit();
       if (renderer?.shadowMap) renderer.shadowMap.autoUpdate = true;
       configureShadowLight(dynSpotLight, false);
       configureShadowLight(coreDir, false);
@@ -1947,40 +1943,22 @@
 
   // ====================================================================
   // 10. QUANTUM HOLO-FORGE GENERATION & DISSOLVE VFX
-  //     (Excludes Drawing Meshes & Works on Both Meshes and Splats!)
   // ====================================================================
   const genGroup = new THREE.Group(); genGroup.name = 'APP_AI_GEN_HOLOGRAM'; genGroup.visible = false; scene.add(genGroup);
   const genCoreUniforms = { uTime: { value: 0 } };
   const genCoreOrb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.11, 24, 18),
+    new THREE.SphereGeometry(0.11, 20, 14),
     new THREE.ShaderMaterial({
       uniforms: genCoreUniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: 'varying vec3 vN, vV;\nvoid main(){ vN=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }',
-      fragmentShader: [
-        'uniform float uTime; varying vec3 vN, vV;',
-        'void main(){',
-        '  float ndv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);',
-        '  float rim = pow(1.0 - ndv, 2.2);',
-        '  float core = pow(ndv, 3.0) * 0.65;',
-        '  float pulse = 0.78 + 0.22 * sin(uTime * 6.0);',
-        '  vec3 col = mix(vec3(0.02, 0.94, 0.76), vec3(0.45, 0.88, 1.0), rim) * (rim * 1.4 + core) * pulse;',
-        '  gl_FragColor = vec4(col, clamp((rim + core) * 0.92, 0.0, 1.0));',
-        '}'
-      ].join('\n')
+      fragmentShader: 'uniform float uTime; varying vec3 vN, vV;\nvoid main(){ float ndv=clamp(abs(dot(normalize(vN),normalize(vV))),0.0,1.0); float rim=pow(1.0-ndv,2.2); float core=pow(ndv,3.0)*0.65; float p=0.78+0.22*sin(uTime*6.0); gl_FragColor=vec4(mix(vec3(0.02,0.94,0.76),vec3(0.45,0.88,1.0),rim)*(rim*1.4+core)*p, clamp((rim+core)*0.92,0.0,1.0)); }'
     })
   );
-  const genOuterShell = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.32, 1),
-    new THREE.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false })
-  );
-  const genRingA = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.005, 8, 56), new THREE.MeshBasicMaterial({ color: 0x00f5b8, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const genRingB = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.004, 8, 56), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const genRingC = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.004, 8, 48), new THREE.MeshBasicMaterial({ color: 0xa7f3d0, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const genScanBeam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.28, 0.08, 36, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0x5efce8, side: THREE.DoubleSide, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false })
-  );
-  const genPtsCount = 240, genPos = new Float32Array(genPtsCount * 3), genPhase = new Float32Array(genPtsCount);
+  const genOuterShell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 1), new THREE.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const genRingA = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.005, 8, 48), new THREE.MeshBasicMaterial({ color: 0x00f5b8, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const genRingB = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.004, 8, 48), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const genScanBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0x5efce8, side: THREE.DoubleSide, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const genPtsCount = 160, genPos = new Float32Array(genPtsCount * 3), genPhase = new Float32Array(genPtsCount);
   for (let i = 0; i < genPtsCount; i++) {
     const a = Math.random() * Math.PI * 2, r = 0.08 + Math.random() * 0.34;
     genPos[i * 3] = Math.cos(a) * r; genPos[i * 3 + 1] = (Math.random() - 0.5) * 0.62; genPos[i * 3 + 2] = Math.sin(a) * r;
@@ -1997,7 +1975,7 @@
   });
   const genPts = new THREE.Points(genPtsGeo, genPtsMat);
   const genLight = new THREE.PointLight(0x22f2c8, 1.8, 3.8);
-  genGroup.add(genCoreOrb, genOuterShell, genRingA, genRingB, genRingC, genScanBeam, genPts, genLight);
+  genGroup.add(genCoreOrb, genOuterShell, genRingA, genRingB, genScanBeam, genPts, genLight);
   genGroup.traverse((n) => { n.userData.skipRealism = true; });
   let genActive = false, genCount = 0;
 
@@ -2018,10 +1996,10 @@
     return box;
   }
 
-  const sparkCount = isMobileLike ? 200 : 380, sparkGeo = new THREE.BufferGeometry(), seeds = new Float32Array(sparkCount * 4);
+  const sparkCount = isMobileLike ? 180 : 320, sparkGeo = new THREE.BufferGeometry(), seeds = new Float32Array(sparkCount * 4);
   for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(sparkCount * 3), 3)); sparkGeo.setAttribute('seed', new THREE.BufferAttribute(seeds, 4));
-  const ringGeo = new THREE.TorusGeometry(1, 0.0085, 8, 64); ringGeo.rotateX(Math.PI / 2);
+  const ringGeo = new THREE.TorusGeometry(1, 0.0085, 8, 56); ringGeo.rotateX(Math.PI / 2);
 
   function makeBurst() {
     const u = { uMin: { value: new THREE.Vector3() }, uExt: { value: new THREE.Vector3() }, uP: { value: 0 }, uDis: { value: 0 }, uPx: { value: 18 * Math.min(2, window.devicePixelRatio || 1) } };
@@ -2064,14 +2042,8 @@
     for (const u of a.uniforms) { u.uDissolve.value = disVal; u.uTime.value = now; }
     for (const s of a.splats) {
       const ds = splatDisStateMap.get(s);
-      if (ds) {
-        ds.dDis.value = disVal;
-        ds.dMode.value = a.dis ? 1.0 : 0.0;
-        ds.dMinY.value = a.minY;
-        ds.dMaxY.value = a.maxY;
-      } else {
-        s.opacity = (s.userData.nxrOpacity ?? 1) * (a.dis ? (1 - t) : t);
-      }
+      if (ds) { ds.dDis.value = disVal; ds.dMode.value = a.dis ? 1.0 : 0.0; ds.dMinY.value = a.minY; ds.dMaxY.value = a.maxY; }
+      else s.opacity = (s.userData.nxrOpacity ?? 1) * (a.dis ? (1 - t) : t);
     }
   }
 
@@ -2080,11 +2052,7 @@
       if (activeAnims[i].obj === obj) {
         const a = activeAnims.splice(i, 1)[0];
         for (const u of a.uniforms) u.uDissolve.value = 0;
-        for (const s of a.splats) {
-          const ds = splatDisStateMap.get(s);
-          if (ds) ds.dDis.value = 0;
-          s.opacity = (s.userData.nxrOpacity ?? 1);
-        }
+        for (const s of a.splats) { const ds = splatDisStateMap.get(s); if (ds) ds.dDis.value = 0; s.opacity = (s.userData.nxrOpacity ?? 1); }
       }
     }
   }
@@ -2143,38 +2111,40 @@
   function dissolveAndRemove(rootObj, onComplete) { dissolveObject(rootObj, { removeOnDone: true, onComplete }); }
 
   // ====================================================================
-  // 11. REALISM LAYER (Zero Splat Rebuild, Zero Plastic Shine, 90fps)
+  // 11. REALISM LAYER (Lightweight Film Grain, 90fps Smooth)
   // ====================================================================
   let grainOn = true, quality = 0, slowTime = 0, fastTime = 0, frameAvg = 0.016, dynBtn = null;
   const wow = new THREE.Group(); wow.name = 'APP_WOW_LAYER'; wow.userData.skipRealism = true; scene.add(wow);
-  const wowU = { uT: { value: 0 }, uGrain: { value: 0 }, uBleed: { value: 0 }, uBlur: { value: 0 }, uIsAR: { value: 0 } };
+  const wowU = { uT: { value: 0 }, uGrain: { value: 0 } };
   const anchor = new THREE.Vector3(), tmpAnchorTarget = new THREE.Vector3();
-  function fxObject(obj, order) { obj.frustumCulled = false; obj.renderOrder = order; obj.visible = false; obj.userData.skipRealism = true; obj.raycast = () => {}; wow.add(obj); return obj; }
 
-  const screen = fxObject(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: wowU, transparent: true, depthWrite: false, depthTest: false,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    vertexShader: 'varying vec2 vP;\nvoid main(){ vP=position.xy; gl_Position=vec4(position.xy,0.0,1.0); }',
-    fragmentShader: [
-      'uniform float uT, uGrain, uBleed, uBlur, uIsAR; varying vec2 vP;',
-      'float gHash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
-      'void main(){',
-      '  float r2 = dot(vP, vP);',
-      '  float n = gHash(gl_FragCoord.xy + fract(uT * 23.7) * 131.0) - 0.5;',
-      '  float gr = n * uGrain * 0.12;',
-      '  float vig = (1.0 - uIsAR) * smoothstep(0.65, 2.15, r2) * (0.09 + uBlur * 0.22);',
-      '  gl_FragColor = vec4(vec3(max(gr, 0.0)), clamp(vig + max(-gr, 0.0), 0.0, 0.42));',
-      '}'
-    ].join('\n')
-  })), 10000);
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      uniforms: wowU, transparent: true, depthWrite: false, depthTest: false,
+      vertexShader: 'varying vec2 vP;\nvoid main(){ vP=position.xy; gl_Position=vec4(position.xy,0.0,1.0); }',
+      fragmentShader: [
+        'uniform float uT, uGrain; varying vec2 vP;',
+        'float gHash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
+        'void main(){',
+        '  float n = gHash(gl_FragCoord.xy + fract(uT * 23.7) * 131.0) - 0.5;',
+        '  float a = abs(n) * uGrain * 0.11;',
+        '  if(a < 0.002) discard;',
+        '  gl_FragColor = vec4(vec3(n > 0.0 ? 1.0 : 0.0), a);',
+        '}'
+      ].join('\n')
+    })
+  );
+  screen.frustumCulled = false; screen.renderOrder = 10000; screen.visible = false; screen.userData.skipRealism = true; screen.raycast = () => {};
+  wow.add(screen);
 
   const PRESET_HUES = {
-    campfire: [[0.06, 0.88, 0.52], [0.10, 0.84, 0.54], [0.60, 0.42, 0.36]],
-    colorful: [[0.94, 0.84, 0.52], [0.50, 0.86, 0.50], [0.11, 0.88, 0.52]],
-    aurora:   [[0.40, 0.82, 0.48], [0.53, 0.85, 0.50], [0.76, 0.80, 0.52]],
-    sunset:   [[0.09, 0.90, 0.52], [0.97, 0.84, 0.52], [0.66, 0.56, 0.42]],
-    cyber:    [[0.52, 0.92, 0.52], [0.87, 0.90, 0.52], [0.73, 0.85, 0.50]],
-    studio:   [[0.09, 0.28, 0.52], [0.12, 0.10, 0.52], [0.58, 0.32, 0.50]]
+    campfire: [[0.06, 0.85, 0.52], [0.10, 0.80, 0.54], [0.60, 0.40, 0.36]],
+    colorful: [[0.94, 0.82, 0.52], [0.50, 0.84, 0.50], [0.11, 0.85, 0.52]],
+    aurora:   [[0.40, 0.80, 0.48], [0.53, 0.82, 0.50], [0.76, 0.78, 0.52]],
+    sunset:   [[0.09, 0.88, 0.52], [0.97, 0.82, 0.52], [0.66, 0.52, 0.42]],
+    cyber:    [[0.52, 0.90, 0.52], [0.87, 0.88, 0.52], [0.73, 0.82, 0.50]],
+    studio:   [[0.09, 0.24, 0.52], [0.12, 0.10, 0.52], [0.58, 0.28, 0.50]]
   };
 
   let dynamicTime = 0, anchorReset = true;
@@ -2190,7 +2160,7 @@
     const t = dynamicTime;
     const preset = PRESET_HUES[FX.colorPreset] || PRESET_HUES.campfire;
     const isMovingHue = FX.colorPreset === 'colorful' || FX.colorPreset === 'aurora';
-    const baseStr = FX.lightIntensity * 0.52;
+    const baseStr = FX.lightIntensity * 0.48;
 
     for (let i = 0; i < LN; i++) {
       const a = i * 2.094 + t * 0.45 + Math.sin(t * 0.6 + i) * 0.25;
@@ -2204,70 +2174,43 @@
       const p = preset[i];
       const hue = (p[0] + FX.hueShift + (isMovingHue ? t * 0.025 : 0.0)) % 1.0;
       const sat = THREE.MathUtils.clamp(p[1] * FX.saturation, 0.0, 1.0);
-      const flicker = spd > 0.01 ? (0.78 + 0.14 * Math.sin(t * 6.8 + i * 2.1) + 0.08 * Math.cos(t * 13.4 + i * 4.3)) : 1.0;
+      const flicker = spd > 0.01 ? (0.80 + 0.12 * Math.sin(t * 6.8 + i * 2.1) + 0.08 * Math.cos(t * 13.4 + i * 4.3)) : 1.0;
       lc[i].setHSL(hue, sat, p[2]);
       if (currentEnv === 'matrix_black' && FX.colorPreset === 'campfire') lc[i].setHSL((0.36 + i * 0.06 + FX.hueShift) % 1.0, sat, 0.48);
       lc[i].multiplyScalar(baseStr * flicker);
     }
 
     if (TUNE.shadowSource === 'spot') {
-      dynSpotLight.position.set(anchor.x + Math.cos(t * 0.28 + 0.6) * 1.75, floorY + 2.75, anchor.z + Math.sin(t * 0.28 + 0.6) * 1.75);
-      dynSpotLight.target.position.set(anchor.x, floorY + 0.35, anchor.z);
+      dynSpotLight.position.set(anchor.x + Math.cos(t * 0.28 + 0.6) * 1.75, floorY + 2.85, anchor.z + Math.sin(t * 0.28 + 0.6) * 1.75);
+      dynSpotLight.target.position.set(anchor.x, floorY + 0.30, anchor.z);
       dynSpotLight.target.updateMatrixWorld();
     }
   }
 
-  const casterInfo = new WeakMap(), casterBox = new THREE.Box3();
-  function updateCasters() {
-    if (!TUNE.shadows || TUNE.shadowDepth <= 0.02) return;
-    const list = [];
-    for (const e of APP.entities || []) {
-      if (!e?.group?.visible || !e.group.parent || isDrawingOrFXEntity(e, e.group) || ['scene', 'gaussian_splat'].includes(e.category)) continue;
-      let info = casterInfo.get(e.group);
-      if (!info) {
-        worldBox(e.group, casterBox); if (casterBox.isEmpty()) continue;
-        const size = casterBox.getSize(new THREE.Vector3()), k = e.group.scale.x || 1;
-        info = { off: casterBox.getCenter(new THREE.Vector3()).sub(e.group.position).divideScalar(k), r: Math.max(size.x, size.y, size.z) * 0.45 / k };
-        casterInfo.set(e.group, info);
-      }
-      const k = e.group.scale.x, c = info.off.clone().multiplyScalar(k).add(e.group.position);
-      list.push({ c, r: info.r * k, d: c.distanceToSquared(anchor) });
-    }
-    list.sort((a, b) => a.d - b.d);
-    occ.forEach((o, i) => { const e = list[i]; if (e) o.set(e.c.x, e.c.y, e.c.z, e.r); else o.set(0, 0, 0, 0); });
-  }
-
-  let casterClock = 1, splatScan = 9;
+  let splatScan = 0;
   function wowUpdate(dt, now, floorY, inXR) {
     frameAvg += (Math.min(0.2, dt || 0.016) - frameAvg) * 0.05;
     if (frameAvg > (inXR ? 0.028 : 0.048)) { slowTime += dt; fastTime = 0; if (slowTime > 2.5) quality = 1; }
     else if (frameAvg < (inXR ? 0.018 : 0.030)) { fastTime += dt; slowTime = 0; if (fastTime > 3.0) quality = 0; }
     diag.perfLevel = quality;
 
-    const inAR = APP.xrMode === 'ar' || !!APP.isAR;
     wowU.uT.value = now;
-    wowU.uIsAR.value = inAR ? 1.0 : 0.0;
-    wowU.uGrain.value = (realismEnabled && grainOn && !quality) ? TUNE.grain : 0.0;
-    wowU.uBleed.value = realismEnabled ? TUNE.bleed : 0.0;
-    wowU.uBlur.value = realismEnabled ? TUNE.blur : 0.0;
-    screen.visible = realismEnabled && !quality && ((grainOn && wowU.uGrain.value > 0.01) || (!inAR && wowU.uBlur.value > 0.01));
+    wowU.uGrain.value = (realismEnabled && grainOn && !quality && !inXR) ? TUNE.grain : 0.0;
+    screen.visible = wowU.uGrain.value > 0.01;
 
     fxEnv.uDensity.value = FX.dynamicDensity;
     fxEnv.uBleed.value = TUNE.bleed;
-    fxEnv.uShadowStr.value = TUNE.shadows ? TUNE.shadowDepth : 0.0;
     fxEnv.uBlur.value = TUNE.blur;
     fxEnv.uAmb.value = (dynamicOn || realismEnabled)
-      ? THREE.MathUtils.lerp(0.90, 0.56, THREE.MathUtils.clamp(FX.dynamicDensity * 0.48, 0, 1))
+      ? THREE.MathUtils.lerp(0.98, 0.88, THREE.MathUtils.clamp(FX.dynamicDensity * 0.45, 0, 1))
       : 1.0;
 
     if (dynamicOn) moveLights(dt, floorY);
     else lc.forEach((c) => c.setRGB(0, 0, 0));
 
-    if ((casterClock += dt) > 0.16) { casterClock = 0; updateCasters(); }
-    if ((splatScan += dt) > 1.2) {
+    if ((splatScan += dt) > 1.8) {
       splatScan = 0;
-      const pending = attachSplats();
-      if (pending) splatScan = 0.80;
+      attachSplats();
       updateDynButton();
     }
 
@@ -2284,8 +2227,8 @@
   function setDynamicLights(on) {
     const next = (typeof on === 'boolean') ? on : !dynamicOn;
     dynamicOn = next; FX.dynamicsOn = next; TUNE.animateLights = next;
-    quality = 0; slowTime = 0; fastTime = 0; anchorReset = true; splatScan = 9;
-    if (dynamicOn) scanAndPatchSceneMaterials(true);
+    quality = 0; slowTime = 0; fastTime = 0; anchorReset = true;
+    if (dynamicOn) scanAndPatchSceneMaterials();
     syncLightingForEnv(); updateDynButton();
     return dynamicOn;
   }
@@ -2293,7 +2236,7 @@
   // ====================================================================
   // 12. PER-FRAME UPDATE
   // ====================================================================
-  let lastMatScan = 0, lastShadowDisc = 0;
+  let lastShadowDisc = 0;
   const tmpCamPos = new THREE.Vector3(), tmpCamPosB = new THREE.Vector3(), tmpCamDir = new THREE.Vector3();
 
   function getActiveCameraInfo(cam) {
@@ -2324,8 +2267,8 @@
       studioFloor.position.set(APP.headPos.x, floorBaseY - 0.003, APP.headPos.z);
       matrixFloor.position.set(APP.headPos.x, floorBaseY - 0.003, APP.headPos.z);
       trainingFloor.position.set(APP.headPos.x, floorBaseY - 0.003, APP.headPos.z);
-      deckShadowFloor.position.set(APP.headPos.x, floorBaseY, APP.headPos.z);
-      arFloor.position.set(APP.headPos.x, floorBaseY + 0.001, APP.headPos.z);
+      deckShadowFloor.position.set(APP.headPos.x, floorBaseY + 0.004, APP.headPos.z);
+      arFloor.position.set(APP.headPos.x, floorBaseY + 0.004, APP.headPos.z);
       if (trainingSet.root && Number.isFinite(floorBaseY)) {
         const dy = floorBaseY - trainingSet.anchorY;
         if (Math.abs(dy) > 0.0005) { trainingSet.root.position.y += dy; trainingSet.anchorY = floorBaseY; }
@@ -2349,10 +2292,8 @@
         coreDir.target.updateMatrixWorld();
       }
       syncShadows(inXR, nowMs);
-      if (TUNE.shadows && nowMs - lastShadowDisc > 66) { lastShadowDisc = nowMs; updateContactShadows(); }
+      if (TUNE.shadows && nowMs - lastShadowDisc > 50) { lastShadowDisc = nowMs; updateContactShadows(); }
     }
-
-    if ((realismEnabled || dynamicOn) && now - lastMatScan > 1.4) { lastMatScan = now; scanAndPatchSceneMaterials(false); }
 
     try { wowUpdate(delta, now, floorBaseY, inXR); }
     catch (e) { if (diag.lastError !== e.message) console.error('[VisualRealism]', e); diag.lastError = e.message; }
@@ -2366,14 +2307,13 @@
       genOuterShell.rotation.y = now * 0.95; genOuterShell.rotation.x = Math.sin(now * 0.75) * 0.32;
       genRingA.rotation.x = now * 1.45; genRingA.rotation.y = now * 0.85;
       genRingB.rotation.y = -now * 1.25; genRingB.rotation.z = now * 0.68;
-      genRingC.rotation.x = -now * 1.75; genRingC.rotation.z = -now * 0.95;
       genScanBeam.position.y = Math.sin(now * 3.2) * 0.27;
       genLight.intensity = 1.4 + Math.sin(now * 6.4) * 0.45;
     }
 
     const ease = 1 - Math.exp(-delta * 0.65), c = fxEnv.uSky.value;
     c.lerp(palTarget.sky, ease); fxEnv.uGround.value.lerp(palTarget.ground, ease); fxEnv.uRimCol.value.lerp(palTarget.rim, ease);
-    if (realismEnabled && coreHemi) { coreHemi.color.copy(c).lerp(white, 0.45); coreHemi.groundColor.copy(fxEnv.uGround.value); }
+    if (realismEnabled && coreHemi) { coreHemi.color.copy(c).lerp(white, 0.55); coreHemi.groundColor.copy(fxEnv.uGround.value); }
 
     if (envTransition.active) {
       envTransition.age += delta; const t = Math.min(1, envTransition.age / envTransition.duration);
@@ -2432,14 +2372,10 @@
       ent.group.userData._nxrMaterialized = true;
       materializeObject(ent.group);
     }
-    setTimeout(() => {
-      if (ent.group?.parent && !ent.group.userData?._nxrDissolving) { patchHierarchyMaterials(ent.group, ent); attachSplats(); }
-    }, 450);
     lastShadowSig = ''; shadowDirty = true;
     if (realismEnabled && TUNE.shadows) updateContactShadows();
   }
 
-  // Automatic Dissolve VFX when deleting any object (excludes drawing strokes!)
   const origRemoveEntity = typeof APP.removeEntity === 'function' ? APP.removeEntity : null;
   const origDeleteEntity = typeof APP.deleteEntity === 'function' ? APP.deleteEntity : null;
 
@@ -2447,7 +2383,7 @@
     if (!ent || !ent.group || isDrawingOrFXEntity(ent, ent.group) || ent.group.userData?._nxrDissolving) {
       return originalFn ? originalFn.call(APP, ent, ...extraArgs) : undefined;
     }
-    const grp = ent.group;
+    const grp= ent.group;
     grp.userData._nxrDissolving = true;
     grp.traverse((n) => { n.raycast = () => {}; });
     let res;
@@ -2535,7 +2471,6 @@
       m.needsUpdate = true;
     });
     patchedMatList.clear();
-    fxEnv.uRim.value = 0;
 
     burstPool.forEach((b) => { scene.remove(b.pts, b.ringA, b.ringB); b.pts.material.dispose(); b.ringA.material.dispose(); b.ringB.material.dispose(); });
     sparkGeo.dispose(); ringGeo.dispose();
@@ -2603,7 +2538,7 @@
     setLightHandlesVisible,
     setColorPreset: (p) => { if (PRESET_HUES[p]) { FX.colorPreset = p; refreshAllUI(); } },
     toggleUI, redrawUI: refreshAllUI, resetFXSettings,
-    fxState: FX, tune: TUNE, refreshMaterials: () => { scanAndPatchSceneMaterials(true); },
+    fxState: FX, tune: TUNE, refreshMaterials: () => { scanAndPatchSceneMaterials(); },
     getDiagnostics: () => Object.assign({}, diag),
     getLightField: () => ({ source: envField.source, brightDir: envField.brightDir.toArray(), brightCol: envField.brightCol.toArray() }),
     applyDissolveShader, dissolveAndRemove, materializeObject, dissolveObject, startGenerationFX, stopGenerationFX, update
